@@ -47,6 +47,7 @@ from .volcanism import EARTH_NEW_CRUST_AREA, Volcanism
 
 EARTH_CONT_VOL = 7.0e15     # aire × épaisseur de la croûte continentale terrestre [m²·km]
 EARTH_Q_CORE = 0.066        # flux de chaleur à la limite noyau-manteau terrestre [W/m²]
+BIO_FLUX_TAU_MYR = 30.0     # temps de réponse des flux biogéochimiques (nutriments, sédiments) [Ma]
 
 
 @dataclass
@@ -505,12 +506,12 @@ class Simulation:
                 brep = self.bio.step(t_new, dt, env, stress_hint=", ".join(hint[:2]))
                 for cat, msg in brep.events:
                     self._add(t_new, cat, msg, 1 if cat in ("évolution", "extinction") else 2)
-                bio_fluxes = brep.fluxes if brep.alive else {}
+                bio_fluxes = self._relax_fluxes(bio_fluxes, brep.fluxes if brep.alive else {}, dt)
                 if not self.bio.alive and self.bio.refuge is None and not self.flags.get("life_dead"):
                     self.flags["life_dead"] = True
                     self._add(t_new, "extinction", "Plus aucun être vivant ne subsiste sur la planète.", 1)
             else:
-                bio_fluxes = {}
+                bio_fluxes = self._relax_fluxes(bio_fluxes, {}, dt)
 
             # ------------------------------------------------------------- chronique
             self._state_events(t_new, s, ist, cl, arep, ocean_mask, has_ocean, had_ocean, liquid_frac, recent,
@@ -556,6 +557,22 @@ class Simulation:
                                 snapshots=self.snapshots, species=species, fate=self.fate, end_time=t,
                                 summary=summary, grid=self.grid, runtime_s=runtime,
                                 transitions=dict(self.bio.transitions) if self.bio else {})
+
+    @staticmethod
+    def _relax_fluxes(old, new, dt, tau=BIO_FLUX_TAU_MYR):
+        """Flux biogéochimiques transmis à l'atmosphère, relaxés vers ceux de la biosphère.
+
+        Les stocks de nutriments de l'océan et des sédiments répondent en quelques dizaines de Ma :
+        sans ce délai, un monde proche du seuil d'oxygénation basculerait à chaque pas.
+        """
+        w = 1.0 - float(np.exp(-dt / tau))
+        out = dict(new)
+        for k in ("org_burial", "ch4_production", "ch4_o2_neutral", "h2_uptake"):
+            a, b = (old or {}).get(k, 0.0), new.get(k, 0.0)
+            v = a + w * (b - a)
+            if v > 1e-12 * max(abs(a), 1.0) or k in new:
+                out[k] = v
+        return out
 
     # ============================================================ apparition de la vie
     def _bio_env(self, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant):
@@ -671,12 +688,22 @@ class Simulation:
         hot = has_ocean and cl.T_mean > 333.0
         if hot and not F.get("hot_ocean"):
             F["hot_ocean"] = True
-            self._add(t, "climat", f"Océan chaud sous une atmosphère épaisse de CO2 ({cl.T_mean-273.15:.0f} °C).", 2,
-                      throttle_key="hot", throttle_myr=500)
+            # chaleur due au CO2 (jeune planète, volcanisme) ou à l'étoile qui brille davantage
+            F["hot_by_co2"] = arep.p_co2 > 0.05
+            if F["hot_by_co2"]:
+                msg = f"Océan chaud sous une atmosphère épaisse de CO2 ({cl.T_mean-273.15:.0f} °C)."
+            else:
+                msg = (f"Océan chaud : l'étoile, devenue plus brillante, réchauffe la planète "
+                       f"({cl.T_mean-273.15:.0f} °C).")
+            self._add(t, "climat", msg, 2, throttle_key="hot", throttle_myr=500)
         elif F.get("hot_ocean") and 275.0 < cl.T_mean < 315.0:
             F["hot_ocean"] = False
-            self._add(t, "climat", f"L'altération des roches a retiré le CO2 : le climat devient tempéré "
-                                   f"({cl.T_mean-273.15:.0f} °C).", 2, throttle_key="temperate", throttle_myr=500)
+            if F.get("hot_by_co2"):
+                msg = (f"L'altération des roches a retiré le CO2 : le climat devient tempéré "
+                       f"({cl.T_mean-273.15:.0f} °C).")
+            else:
+                msg = f"Le climat redevient tempéré ({cl.T_mean-273.15:.0f} °C)."
+            self._add(t, "climat", msg, 2, throttle_key="temperate", throttle_myr=500)
         # atmosphère
         if arep.f_o2 > 1e-3 and not F.get("goe"):
             F["goe"] = True

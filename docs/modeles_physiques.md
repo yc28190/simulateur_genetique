@@ -231,6 +231,12 @@ W_fond_marin ∝ expansion · (pCO2/p0)^0,23 · exp[...] · (1 − 0,8 · glace 
   pas un puits net. Son oxydation consomme l'O2 libéré lors de la synthèse de cette matière, qui n'est pas
   compté dans les sources : seul l'enfouissement l'est. Le compter comme puits ferait payer deux fois le
   même O2, et rendrait la Grande Oxydation presque impossible.
+* Les électrons sont conservés. Hors photosynthèse oxygénique, qui casse l'eau, la biosphère ne crée pas de
+  pouvoir réducteur : elle transforme en CH4 (4 H2 → CH4) le H2 volcanique qu'elle consomme. Le méthane
+  biologique compté comme puits est donc borné par ce H2.
+* Sous un air riche en O2, la matière organique est davantage oxydée avant d'être enfouie. L'efficacité
+  d'enfouissement vaut 1 / (1 + (f_O2 / 0,15)²). Cette rétroaction régule le niveau d'oxygène ; elle est
+  appliquée implicitement dans le bilan, pour ne pas osciller d'un pas à l'autre.
 * Quand les sources l'emportent durablement, l'O2 s'accumule : c'est la **Grande Oxydation**. Dès quelques
   millièmes de bar d'O2, une couche d'ozone filtre les UV, ce qui permet de coloniser les terres.
 
@@ -339,8 +345,10 @@ Un génome compte 16 loci de 16 bits.
   biomasse d'une cellule est donc limitée par ses ressources.
 * **Efficacité.** L'efficacité e combine l'activité enzymatique et la tolérance locale : température
   (gaussienne autour de T_opt), UV, toxicité de l'O2, dessiccation sur les terres et coûts métaboliques de
-  chaque fonction. La toxicité de l'O2 est calculée par cellule : près des sources hydrothermales, les
-  fluides réduits gardent des refuges anoxiques, où les anaérobes survivent à la Grande Oxydation. Une grande taille est coûteuse, sauf avec la respiration aérobie, qui la rend avantageuse.
+  chaque fonction. La toxicité de l'O2 est calculée par cellule. Près des sources hydrothermales, les
+  fluides réduits gardent des refuges anoxiques ; et partout sous le fond marin, quelques centimètres de
+  sédiment restent anoxiques. Les anaérobes survivent ainsi à la Grande Oxydation. Les photosynthétiseurs
+  oxygéniques, qui fabriquent l'O2 dans leurs propres cellules, sont en partie protégés contre lui. Une grande taille est coûteuse, sauf avec la respiration aérobie, qui la rend avantageuse.
 * **Sélection naturelle.** C'est une dynamique de réplicateur : les génotypes les mieux adaptés localement
   remplacent les autres.
 * **Dispersion et transport.** Les organismes se dispersent entre cellules voisines, selon leur gène de
@@ -361,6 +369,9 @@ Un génome compte 16 loci de 16 bits.
 **Rétroactions sur la planète.**
 
 * L'enfouissement de carbone organique est une source d'O2.
+* Les flux transmis à l'atmosphère (enfouissement, méthane, consommation de H2) suivent ceux de la
+  biosphère avec un temps de réponse de 30 Ma, celui des stocks de nutriments et des sédiments. Sans ce
+  délai, un monde proche du seuil d'oxygénation basculerait à chaque pas de temps.
 * Les méthanogènes produisent du CH4 (effet de serre) et les chimiotrophes consomment du H2.
 * La végétation terrestre assombrit l'albédo et accélère l'altération des roches, donc refroidit le climat.
 

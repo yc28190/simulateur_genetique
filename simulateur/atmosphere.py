@@ -47,6 +47,11 @@ W_LAND_EARTH = 6.0e18          # mol/Myr : altération des silicates terrestre (
 W_SEA_EARTH = 1.5e18
 K_W_LAND = W_LAND_EARTH / 8.9e13
 EA_WEATHERING = 45000.0
+def burial_efficiency(f_o2):
+    """Part de la matière organique enfouie qui échappe à l'oxydation, selon l'O2 de l'air."""
+    return 1.0 / (1.0 + (f_o2 / 0.15) ** 2)
+
+
 TAU_VOLC_CARBON = 15.0          # Myr : temps de transit du carbone volcanique vers l'atmosphère
 
 
@@ -170,7 +175,10 @@ class Atmosphere:
                 wl, ws = wl * f, ws * f
             return wl * water_ok, ws * water_ok
 
-        org_burial = bio.get("org_burial", 0.0)
+        # sous un air riche en O2, la matière organique est davantage dégradée avant d'être enfouie :
+        # rétroaction qui régule l'oxygène (appliquée implicitement dans le bilan d'O2 ci-dessous)
+        org_burial_pot = bio.get("org_burial", 0.0)
+        org_burial = org_burial_pot * burial_efficiency(self.n["O2"] / max(self.total_moles(), 1.0))
         C_old = self.n["CO2"]
         # résolution implicite : C_new = C_old + dt (F_out - W(C_new) - burial)
         # le CO2 ne peut pas chuter de plus d'un facteur e en ~3 Ma (temps de mélange de
@@ -210,7 +218,7 @@ class Atmosphere:
         S_h2 = volc.h2_mol_myr + volc.co_mol_myr            # CO ≈ réducteur équivalent à H2
         S_h2 *= (1.0 - bio.get("h2_uptake", 0.0))
         S_ch4 = volc.ch4_abiotic_mol_myr + bio.get("ch4_production", 0.0)
-        P_o2 = org_burial + bio.get("o2_extra", 0.0)
+        P_o2 = bio.get("o2_extra", 0.0)
 
         # échappement d'hydrogène (diffusion) et de l'eau (serre humide)
         A_cm2 = self.A * 1e4
@@ -236,16 +244,23 @@ class Atmosphere:
 
         # bilan O2 implicite
         n_pal = 0.21 * max(n_tot, 1.8e20 * self.A / 5.1e14)
-        S_ch4_net = max(S_ch4 - bio.get("ch4_o2_neutral", 0.0), 0.0)
+        # Conservation des électrons : hors photosynthèse oxygénique (qui casse l'eau), la biosphère
+        # ne crée pas de pouvoir réducteur ; elle ne fait que transformer en CH4 (4 H2 -> CH4) le H2
+        # volcanique qu'elle consomme. Le CH4 biologique « réducteur » est donc borné par ce H2.
+        h2_consumed = (volc.h2_mol_myr + volc.co_mol_myr) * bio.get("h2_uptake", 0.0)
+        ch4_bio_red = min(max(bio.get("ch4_production", 0.0) - bio.get("ch4_o2_neutral", 0.0), 0.0),
+                          0.25 * h2_consumed)
+        S_ch4_net = volc.ch4_abiotic_mol_myr + ch4_bio_red
         R_red = 0.5 * S_h2 + 2.0 * S_ch4_net + volc.fe_oxidation_capacity_mol_myr
         k_ow = 7.0e18 * float((land * cell_area).sum()) / 1.5e14 + 1e17
 
         def o2_resid(n):
             h = n / (n + 1e-9 * n_pal)
             W_ox = k_ow * np.sqrt(max(n, 0) / n_pal)
-            return n - self.n["O2"] - dt * (P_o2 - R_red * h - W_ox)
+            P = P_o2 + org_burial_pot * burial_efficiency(n / n_tot)
+            return n - self.n["O2"] - dt * (P - R_red * h - W_ox)
 
-        lo, hi = 0.0, self.n["O2"] + dt * P_o2 + 1.0
+        lo, hi = 0.0, self.n["O2"] + dt * (P_o2 + org_burial_pot) + 1.0
         for _ in range(80):
             mid = 0.5 * (lo + hi)
             if o2_resid(mid) > 0:
@@ -279,7 +294,7 @@ class Atmosphere:
             p_co2=p["CO2"], p_o2=p["O2"], p_ch4=p["CH4"], p_h2=p["H2"], p_n2=p["N2"],
             p_dry=sum(p.values()), f_o2=self.mixing("O2"),
             weathering_land=wl, weathering_sea=ws, volcanic_co2=F_out,
-            o2_source=P_o2, o2_abiotic=O_from_escape, o2_reductant_sink=R_red, h_escape_mol_myr=h_esc,
+            o2_source=P_o2 + org_burial_pot * burial_efficiency(f_o2), o2_abiotic=O_from_escape, o2_reductant_sink=R_red, h_escape_mol_myr=h_esc,
             water_lost_kg=water_lost_kg, stripped_bar=frac * self.p_dry(),
             uv_surface=self.uv_surface(), carbon_to_mantle=carbon_to_mantle,
             regime_o2="oxique" if self.mixing("O2") > 1e-3 else "anoxique",

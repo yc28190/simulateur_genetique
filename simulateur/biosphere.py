@@ -374,11 +374,15 @@ class Biosphere:
                 + 0.3 * ph["hetero"] * ph["ps1"] * ph["ps2"])
         f_cost = np.clip(1.0 - cost, 0.05, 1.0)
         f_size = (1.0 - 0.35 * ph["size"]) * (1.0 + 1.5 * ph["size"] * aer)
-        tol = 1.0 - (1.0 - ph["o2_tol"]) * (1.0 - 0.85 * ph["resp"])
+        # les photosynthétiseurs oxygéniques produisent l'O2 dans leurs propres cellules : ils
+        # possèdent des défenses (catalases, superoxyde dismutases) qui les rendent en partie tolérants
+        tol = 1.0 - (1.0 - ph["o2_tol"]) * (1.0 - 0.85 * ph["resp"]) * (1.0 - 0.6 * a_ox)
         # toxicité de l'O2 par cellule : les sources hydrothermales (fluides réduits) et les
         # sédiments qui les entourent restent des refuges anoxiques
         o2_cell = f_o2 * np.where(ocean, 1.0 - 0.97 * np.clip(env.vents, 0.0, 1.0), 1.0)
         f_tox = np.exp(-(o2_cell[None, :] / 2e-3) * ((1.0 - tol) ** 2)[:, None])
+        # sous quelques centimètres de sédiment, le fond marin reste anoxique partout
+        f_tox = np.where(ocean[None, :], np.maximum(f_tox, 0.03), f_tox)
         # la respiration profite aussi aux autotrophes (énergie tirée de leurs propres réserves)
         f_strain = f_cost * f_size * (1.0 + 0.3 * aer) * (0.85 + 0.3 * ph["nutrient"] * (1 - nut_glob))
         uvp = ph["uv_prot"]
@@ -476,6 +480,8 @@ class Biosphere:
         veg = (B * veg_w[:, None]).sum(axis=0) * land
         self.vegetation = np.clip(veg / 0.5, 0.0, 1.0)
         rep.fluxes = {
+            # enfouissement potentiel ; l'atmosphère y applique l'efficacité d'enfouissement, qui
+            # baisse quand l'O2 abonde (voir atmosphere.burial_efficiency)
             "org_burial": ORG_BURIAL_EARTH * ox_rel * (0.6 + 0.4 * (1 - o2_av)),
             "ch4_production": float(ch4),
             # méthane issu de matière organique faite par photosynthèse oxygénique : son oxydation

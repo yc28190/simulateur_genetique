@@ -15,9 +15,9 @@ CATEGORIES = {
 
 def format_time(t_myr: float) -> str:
     """Temps depuis la naissance de l'étoile, lisible."""
-    if t_myr < 1.0:
+    if t_myr < 0.9995:
         return f"{t_myr*1000:.0f} ka"
-    if t_myr < 1000.0:
+    if t_myr < 999.5:
         return f"{t_myr:.0f} Ma"
     return f"{t_myr/1000:.2f} Ga"
 

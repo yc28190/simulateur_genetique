@@ -119,13 +119,16 @@ write_report(res, "sorties/essai")
 Voici le bilan de 16 graines (1 à 16) en préréglage `rapide`, sur les 4 premiers milliards d'années :
 
 * toutes les planètes ont eu des océans ;
-* la vie est apparue sur 13 d'entre elles, entre 130 Ma et 3 Ga après la formation ;
-* la photosynthèse oxygénique est apparue sur 10 ;
-* l'oxygène s'est accumulé dans l'air (Grande Oxydation) sur 3, entre 0,6 et 1,6 Ga après l'apparition de
-  la photosynthèse oxygénique. Sur les autres, il n'en a pas encore eu le temps, ou les puits l'emportent.
+* la vie est apparue sur 13 d'entre elles, entre 130 Ma et 3 Ga après la formation de l'étoile ;
+* la photosynthèse oxygénique est apparue sur 6 ;
+* l'oxygène s'est accumulé dans l'air (Grande Oxydation) sur 3, de 0,7 à 1,3 Ga après l'apparition de la
+  photosynthèse oxygénique. Sur les autres, l'oxygène ne fait que des « bouffées » passagères ;
+* sur une planète, la respiration aérobie puis les cellules complexes sont apparues avant 4 Ga ;
+* une planète trop chaude a accumulé de l'oxygène sans la vie : la vapeur d'eau, cassée par les UV, perd
+  son hydrogène dans l'espace.
 
-Les cellules complexes et la multicellularité exigent de l'oxygène : elles n'apparaissent qu'après la Grande
-Oxydation, souvent bien au-delà de 4 Ga.
+Les cellules complexes et la multicellularité exigent de l'oxygène. Elles n'apparaissent donc qu'après la
+Grande Oxydation, souvent après une longue période pauvre en oxygène, comme le Protérozoïque terrestre.
 
 Ces chiffres sont indicatifs : ils changent avec la version du modèle et avec le préréglage.
 
