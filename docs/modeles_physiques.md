@@ -165,7 +165,9 @@ Q (1 − α_p) − OLR(T) + D ∇²T + H_océan = 0
   * La réflexion par les nuages augmente dans les climats chauds et humides (+0,10 entre 22 et 62 °C).
     Cette rétroaction négative, observée dans les modèles 3D (Wolf et Toon 2015), retarde la serre
     humide.
-  * Une brume organique apparaît quand CH4/CO2 dépasse 0,1.
+  * Une brume organique apparaît quand CH4/CO2 dépasse 0,1 et que le méthane est abondant
+    (≳ 10⁻⁴ bar). Sans ce second seuil, des traces de CH4 sous un CO2 épuisé suffiraient à créer une
+    brume, et un faux second équilibre climatique.
   * La rétroaction glace-albédo permet les **glaciations globales** (« Terre boule de neige »). Sous la
     banquise, l'océan reste liquide : la chaleur interne limite l'épaisseur de glace à h = k ΔT / q.
     L'océan ne gèle jusqu'au fond que s'il est moins profond que h.
@@ -225,6 +227,10 @@ W_fond_marin ∝ expansion · (pCO2/p0)^0,23 · exp[...] · (1 − 0,8 · glace 
 * Sources : enfouissement du carbone organique (photosynthèse) et échappement de l'hydrogène.
 * Puits : gaz volcaniques réduits (H2, CO), oxydation de la croûte neuve, altération oxydante et oxydation
   du méthane.
+* Le méthane que les microbes tirent de la matière organique produite par photosynthèse oxygénique n'est
+  pas un puits net. Son oxydation consomme l'O2 libéré lors de la synthèse de cette matière, qui n'est pas
+  compté dans les sources : seul l'enfouissement l'est. Le compter comme puits ferait payer deux fois le
+  même O2, et rendrait la Grande Oxydation presque impossible.
 * Quand les sources l'emportent durablement, l'O2 s'accumule : c'est la **Grande Oxydation**. Dès quelques
   millièmes de bar d'O2, une couche d'ozone filtre les UV, ce qui permet de coloniser les terres.
 
@@ -288,7 +294,9 @@ taux (par Ma) = 0,6 · Σ_réacteurs  expression · amphiphiles · (1 + 0,5 · p
 * À chaque pas, la vie apparaît avec une probabilité 1 − exp(−taux · dt).
 
 Aux sources hydrothermales, la serpentinisation des roches fournit du H2 sur place, même sous une atmosphère
-peu réductrice.
+peu réductrice. Une source a une température tirée entre 47 et 102 °C, mais toujours supérieure d'au moins
+15 °C à celle de l'océan voisin. Dans un océan trop chaud (emballement de l'effet de serre), la chimie
+s'arrête donc.
 
 Les sites bougent avec la tectonique. Un réacteur dont le site change de nature disparaît : une source
 dont le plancher a émergé, ou une mare noyée par la mer. Un réacteur qui n'a plus de site du même type à
@@ -331,7 +339,8 @@ Un génome compte 16 loci de 16 bits.
   biomasse d'une cellule est donc limitée par ses ressources.
 * **Efficacité.** L'efficacité e combine l'activité enzymatique et la tolérance locale : température
   (gaussienne autour de T_opt), UV, toxicité de l'O2, dessiccation sur les terres et coûts métaboliques de
-  chaque fonction. Une grande taille est coûteuse, sauf avec la respiration aérobie, qui la rend avantageuse.
+  chaque fonction. La toxicité de l'O2 est calculée par cellule : près des sources hydrothermales, les
+  fluides réduits gardent des refuges anoxiques, où les anaérobes survivent à la Grande Oxydation. Une grande taille est coûteuse, sauf avec la respiration aérobie, qui la rend avantageuse.
 * **Sélection naturelle.** C'est une dynamique de réplicateur : les génotypes les mieux adaptés localement
   remplacent les autres.
 * **Dispersion et transport.** Les organismes se dispersent entre cellules voisines, selon leur gène de
@@ -344,7 +353,9 @@ Un génome compte 16 loci de 16 bits.
 * **Grandes transitions.** Elles sont détectées quand un phénotype atteint un seuil de biomasse : chimiotrophie,
   méthanogenèse, photosynthèses, respiration, cellules complexes, multicellularité, tapis terrestres,
   plantes, animaux et grands animaux. Les plus complexes exigent de l'oxygène.
-* **Extinctions.** Un impact ou un changement climatique brutal peut tuer une grande partie des espèces. Une
+* **Extinctions.** Un impact ou un changement climatique brutal peut tuer une grande partie des espèces.
+  Lors d'un hiver d'impact, les petits organismes résistent bien mieux que les grands ; la chronique
+  indique la part de biomasse réellement détruite. Une
   extinction de masse est déclarée quand plus de 30 % des espèces disparaissent en un pas.
 
 **Rétroactions sur la planète.**

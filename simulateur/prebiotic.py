@@ -349,7 +349,9 @@ class PrebioticWorld:
     def env_for(self, r: Reactor, *, T, reductant, f_o2, uv):
         Tc = float(T.ravel()[r.cell])
         if r.kind == "vent":
-            Tr = r.T_site
+            # le fluide hydrothermal se mélange à l'eau de mer : la source ne peut être plus
+            # froide que l'océan qui l'entoure
+            Tr = max(r.T_site, Tc + 15.0)
             # la serpentinisation des roches du plancher produit du H2 sur place,
             # même sous une atmosphère peu réductrice
             return ReactorEnv(T=Tr, energy=1.0, reductant=max(reductant, 0.6), oxidant=f_o2, wetdry=False,

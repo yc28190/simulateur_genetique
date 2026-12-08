@@ -63,6 +63,7 @@ class AtmosphereReport:
     weathering_sea: float = 0.0
     volcanic_co2: float = 0.0
     o2_source: float = 0.0
+    o2_abiotic: float = 0.0          # part de la source d'O2 due à la photolyse de l'eau (mol/Ma)
     o2_reductant_sink: float = 0.0
     h_escape_mol_myr: float = 0.0
     water_lost_kg: float = 0.0
@@ -235,7 +236,8 @@ class Atmosphere:
 
         # bilan O2 implicite
         n_pal = 0.21 * max(n_tot, 1.8e20 * self.A / 5.1e14)
-        R_red = 0.5 * S_h2 + 2.0 * S_ch4 + volc.fe_oxidation_capacity_mol_myr
+        S_ch4_net = max(S_ch4 - bio.get("ch4_o2_neutral", 0.0), 0.0)
+        R_red = 0.5 * S_h2 + 2.0 * S_ch4_net + volc.fe_oxidation_capacity_mol_myr
         k_ow = 7.0e18 * float((land * cell_area).sum()) / 1.5e14 + 1e17
 
         def o2_resid(n):
@@ -277,7 +279,7 @@ class Atmosphere:
             p_co2=p["CO2"], p_o2=p["O2"], p_ch4=p["CH4"], p_h2=p["H2"], p_n2=p["N2"],
             p_dry=sum(p.values()), f_o2=self.mixing("O2"),
             weathering_land=wl, weathering_sea=ws, volcanic_co2=F_out,
-            o2_source=P_o2, o2_reductant_sink=R_red, h_escape_mol_myr=h_esc,
+            o2_source=P_o2, o2_abiotic=O_from_escape, o2_reductant_sink=R_red, h_escape_mol_myr=h_esc,
             water_lost_kg=water_lost_kg, stripped_bar=frac * self.p_dry(),
             uv_surface=self.uv_surface(), carbon_to_mantle=carbon_to_mantle,
             regime_o2="oxique" if self.mixing("O2") > 1e-3 else "anoxique",

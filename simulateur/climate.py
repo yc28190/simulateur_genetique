@@ -282,10 +282,11 @@ class Climate:
         # des nuages vue dans les modèles 3D, qui retarde la serre humide)
         ac = CLOUD_ALBEDO + CLOUD_WARM_EXTRA * np.clip((T0 - 295.0) / 40.0, 0.0, 1.0)
         alpha = ac + (1 - ac) ** 2 * a_s / (1 - ac * a_s)
-        # brume organique (rapport CH4/CO2 élevé, type Titan / Archéen)
+        # brume organique (rapport CH4/CO2 élevé, type Titan / Archéen) : il faut aussi beaucoup
+        # de méthane (≳ 1e-4 bar), sinon des traces de CH4 sous un CO2 épuisé suffiraient
         if p_co2 > 0:
             r = p_ch4 / p_co2
-            alpha = alpha + 0.15 * np.clip((r - 0.1) / 0.5, 0.0, 1.0)
+            alpha = alpha + 0.15 * np.clip((r - 0.1) / 0.5, 0.0, 1.0) * np.clip(p_ch4 / 3e-4, 0.0, 1.0)
         # atmosphère de vapeur épaisse : diffusion Rayleigh et nuages
         if p_vap > 1.0:
             alpha = np.maximum(alpha, 0.3 + 0.25 * (1 - np.exp(-p_vap / 30.0)))

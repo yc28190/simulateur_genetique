@@ -366,9 +366,9 @@ class Simulation:
                         else:
                             n = self.bio.catastrophe(t_new, imp.kill_fraction)
                             if n > 0:
-                                self._add(t_new, "extinction", f"Hiver d'impact : {imp.kill_fraction*100:.0f} % des "
-                                                               f"grands organismes périssent, {n} espèce(s) "
-                                                               f"disparaissent.", 2 if n >= 5 else 3)
+                                self._add(t_new, "extinction", f"Hiver d'impact (bolide de {imp.diameter_km:.0f} km) : "
+                                                               f"{self.bio.last_kill*100:.0f} % de la biomasse périt, "
+                                                               f"{n} espèce(s) disparaissent.", 2 if n >= 5 else 3)
                 if imp.ocean_vaporized > 0.9:
                     self.prebio.reactors = []
             if self.destroyed:
@@ -681,17 +681,26 @@ class Simulation:
         if arep.f_o2 > 1e-3 and not F.get("goe"):
             F["goe"] = True
             recent["goe"] = t
-            oxygenic = self.bio is not None and "oxy" in self.bio.transitions
+            alive = self.bio is not None and self.bio.alive
+            # photosynthèse oxygénique active au pas précédent (la vie a pu succomber à ce pas)
+            oxygenic = self.bio is not None and "oxy" in self.bio.transitions and arep.o2_source > arep.o2_abiotic
+            # l'oxygène est biologique si la photosynthèse fournit l'essentiel de la source
+            biotic = oxygenic and arep.o2_abiotic < 0.5 * arep.o2_source
             if not F.get("goe_ever"):
                 F["goe_ever"] = True
-                if oxygenic:
+                if biotic:
                     self._add(t, "atmosphère", f"GRANDE OXYDATION : l'oxygène produit par la vie dépasse les puits "
                                                f"volcaniques et s'accumule dans l'air ({arep.p_o2*1e3:.1f} mbar d'O2). "
                                                f"Le méthane s'effondre.", 1)
                 else:
-                    alive = self.bio is not None and self.bio.alive
-                    who = ("la vie, qui ne pratique pas la photosynthèse oxygénique, n'y est pour rien"
-                           if alive else "sans aucune vie")
+                    if oxygenic:
+                        who = "bien plus vite que ne le produit la photosynthèse"
+                    elif alive:
+                        who = "la vie, qui ne pratique pas la photosynthèse oxygénique, n'y est pour rien"
+                    elif self.bio is not None:
+                        who = "alors que la vie a disparu"
+                    else:
+                        who = "sans aucune vie"
                     self._add(t, "atmosphère", f"Oxygène abiotique : la vapeur d'eau photolysée perd son hydrogène "
                                                f"dans l'espace et l'oxygène s'accumule ({arep.p_o2*1e3:.0f} mbar d'O2), "
                                                f"{who}.", 1)

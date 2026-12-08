@@ -62,15 +62,17 @@ python -m simulateur --seed 42 --preset rapide
 | `--no-animation` | ne produit pas le GIF animé |
 | `--quiet` | n'affiche que le résumé final |
 
-Ordres de grandeur du temps de calcul pour une vie complète d'étoile solaire, sur un cœur de processeur :
+Ordres de grandeur du temps de calcul pour toute la vie d'une étoile solaire (environ 12 Ga), sur un cœur de
+processeur, figures et rapport compris :
 
 | préréglage | grille | durée typique |
 |---|---|---|
-| `rapide` | 32 × 64 | 3 à 6 minutes |
-| `standard` | 48 × 96 | 10 à 20 minutes |
-| `fin` | 64 × 128 | une heure environ |
+| `rapide` | 32 × 64 | 1 à 2 minutes |
+| `standard` (par défaut) | 48 × 96 | 8 à 10 minutes |
+| `fin` | 64 × 128 | 30 minutes à 1 heure (estimation) |
 
 Ces durées sont plus longues quand la vie apparaît, car la biosphère représente l'essentiel du calcul.
+Elles sont plus courtes pour une planète morte, sèche ou engloutie tôt.
 
 Exemples :
 
@@ -111,6 +113,21 @@ write_report(res, "sorties/essai")
 | `especes.csv` | toutes les espèces apparues : parent, dates, mode de vie, organisation, génome fondateur |
 | `resume.json` | résumé, configuration complète et liste des événements |
 | `figures/` | cartes (relief, température, courants, pluie, plaques, biomasse), séquence du relief, séries, phylogénie, géophysique, accrétion et animation |
+
+## Ce que l'on observe
+
+Voici le bilan de 16 graines (1 à 16) en préréglage `rapide`, sur les 4 premiers milliards d'années :
+
+* toutes les planètes ont eu des océans ;
+* la vie est apparue sur 13 d'entre elles, entre 130 Ma et 3 Ga après la formation ;
+* la photosynthèse oxygénique est apparue sur 10 ;
+* l'oxygène s'est accumulé dans l'air (Grande Oxydation) sur 3, entre 0,6 et 1,6 Ga après l'apparition de
+  la photosynthèse oxygénique. Sur les autres, il n'en a pas encore eu le temps, ou les puits l'emportent.
+
+Les cellules complexes et la multicellularité exigent de l'oxygène : elles n'apparaissent qu'après la Grande
+Oxydation, souvent bien au-delà de 4 Ga.
+
+Ces chiffres sont indicatifs : ils changent avec la version du modèle et avec le préréglage.
 
 ## Organisation du code
 

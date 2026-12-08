@@ -139,6 +139,7 @@ class Biosphere:
         self.guild_map = np.full(C, -1, dtype=np.int8)
         self.history_species: list[tuple] = []
         self._ph = None
+        self.last_kill = 0.0          # fraction de la biomasse tuée par la dernière catastrophe
 
     # =================================================================== origine
     def seed(self, t, cell, kind, T_site, sequences, env: BioEnv):
@@ -374,9 +375,12 @@ class Biosphere:
         f_cost = np.clip(1.0 - cost, 0.05, 1.0)
         f_size = (1.0 - 0.35 * ph["size"]) * (1.0 + 1.5 * ph["size"] * aer)
         tol = 1.0 - (1.0 - ph["o2_tol"]) * (1.0 - 0.85 * ph["resp"])
-        f_tox = np.exp(-(f_o2 / 2e-3) * (1.0 - tol) ** 2)
+        # toxicité de l'O2 par cellule : les sources hydrothermales (fluides réduits) et les
+        # sédiments qui les entourent restent des refuges anoxiques
+        o2_cell = f_o2 * np.where(ocean, 1.0 - 0.97 * np.clip(env.vents, 0.0, 1.0), 1.0)
+        f_tox = np.exp(-(o2_cell[None, :] / 2e-3) * ((1.0 - tol) ** 2)[:, None])
         # la respiration profite aussi aux autotrophes (énergie tirée de leurs propres réserves)
-        f_strain = f_cost * f_size * f_tox * (1.0 + 0.3 * aer) * (0.85 + 0.3 * ph["nutrient"] * (1 - nut_glob))
+        f_strain = f_cost * f_size * (1.0 + 0.3 * aer) * (0.85 + 0.3 * ph["nutrient"] * (1 - nut_glob))
         uvp = ph["uv_prot"]
         hab_oc = np.exp(-0.4 * env.uv * (1.0 - uvp))
         hab_land = ph["desicc"] ** 3 * np.exp(-4.0 * env.uv * (1.0 - uvp))
@@ -387,7 +391,7 @@ class Biosphere:
         theta = np.exp(-((Tc - ph["T_opt"][:, None]) / ph["T_width"][:, None]) ** 2)
         theta *= (1.0 - 0.4 * (ph["T_width"][:, None] - 4.0) / 36.0)
         hab = np.where(ocean[None, :], hab_oc[:, None], np.where(land[None, :], hab_land[:, None], 0.0))
-        F = theta * hab * f_strain[:, None]
+        F = theta * hab * f_strain[:, None] * f_tox
         F[:, (T_eff < 235.0) | (T_eff > 400.0)] = 0.0
 
         # --------------------------------------------------------------- dispersion
@@ -465,7 +469,8 @@ class Biosphere:
         h2_uptake = float(np.clip(0.9 * cov_h2 + 3.0 * anox_frac, 0.0, 0.95))
         ox_rel = P_ox / P_EARTH_REF
         has_meth = float(np.clip(meth_cov * 20.0, 0.0, 1.0))
-        ch4 = 0.25 * env.h2_supply * min(meth_cov * 1.5, 0.95) + CH4_BIO_EARTH * (P_tot / P_EARTH_REF) * has_meth * 0.3
+        ch4_org = CH4_BIO_EARTH * (P_tot / P_EARTH_REF) * has_meth * 0.3
+        ch4 = 0.25 * env.h2_supply * min(meth_cov * 1.5, 0.95) + ch4_org
         # végétation : producteurs terrestres (les grands organismes comptent plus que les tapis microbiens)
         veg_w = (0.2 + 0.8 * ph["size"]) * oxy
         veg = (B * veg_w[:, None]).sum(axis=0) * land
@@ -473,6 +478,9 @@ class Biosphere:
         rep.fluxes = {
             "org_burial": ORG_BURIAL_EARTH * ox_rel * (0.6 + 0.4 * (1 - o2_av)),
             "ch4_production": float(ch4),
+            # méthane issu de matière organique faite par photosynthèse oxygénique : son oxydation
+            # consomme l'O2 libéré lors de la synthèse de cette matière, sans puits net
+            "ch4_o2_neutral": float(ch4_org * P_ox / max(P_tot, 1e-30)),
             "h2_uptake": h2_uptake,
             "vegetation": self.vegetation.reshape(self.grid.shape),
             "org_remineralized": 0.0,
@@ -674,11 +682,13 @@ class Biosphere:
     # ----------------------------------------------------------------- catastrophes
     def catastrophe(self, t, kill_fraction, center_cell=None, radius_cells=None):
         """Crise biologique (impact, etc.) : mortalité et extinctions sélectives."""
+        self.last_kill = 0.0
         if self.B.shape[0] == 0 or kill_fraction <= 0:
             return 0
         rng = self.rng
         k = float(np.clip(kill_fraction, 0.0, 1.0))
         if k >= 0.9999:
+            self.last_kill = 1.0
             return self.sterilize(t)
         ph = self.phenotypes()
         # les petits organismes (spores, microbes du sous-sol) survivent bien mieux
@@ -689,8 +699,12 @@ class Biosphere:
         survive = rng.uniform(size=len(p_ext)) > p_ext
         if not survive.any():
             survive[int(np.argmax(self.B.sum(axis=1)))] = True
+        before = float((self.B * self.weights[None, :]).sum())
         self.B *= (1.0 - 0.9 * k_s)[:, None].astype(np.float32)
-        return self._remove(survive, t)
+        n = self._remove(survive, t)
+        after = float((self.B * self.weights[None, :]).sum()) if self.B.shape[0] else 0.0
+        self.last_kill = 1.0 - after / max(before, 1e-30)
+        return n
 
     def sterilize(self, t):
         """Stérilisation de la surface : seuls des chimiotrophes profonds peuvent survivre."""
