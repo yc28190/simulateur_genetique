@@ -1,0 +1,606 @@
+"""Tectonique des plaques sur la sphère.
+
+Chaque plaque est un corps rigide en rotation autour d'un pôle d'Euler. Elle
+garde sa propre carte « de référence » (épaisseur de croûte, âge, nature
+continentale ou océanique, édifices volcaniques, rugosité) et une rotation
+cumulée Q. À chaque pas :
+
+1. on fait tourner chaque plaque (Q ← R(ω dt) Q) ;
+2. chaque cellule de la grille globale demande à chaque plaque si elle la
+   recouvre (lecture de la carte de référence en Qᵀx) ;
+3. **0 plaque** → divergence : une dorsale crée de la croûte océanique neuve ;
+   **2 plaques ou plus** → convergence : la croûte océanique la plus vieille
+   (la plus dense) plonge en subduction ; la croûte continentale, trop
+   légère pour plonger, s'empile (collision, chaîne de montagnes) ;
+4. la subduction nourrit des arcs volcaniques qui épaississent la croûte :
+   les arcs insulaires deviennent peu à peu de la croûte continentale
+   (c'est ainsi que naissent les premiers continents) ;
+5. les points chauds, fixes dans le manteau, construisent des chaînes
+   d'îles sur les plaques qui défilent au-dessus ;
+6. l'érosion (pilotée par les précipitations) aplanit les reliefs et
+   transporte des sédiments vers les marges.
+
+L'altitude résulte de l'isostasie : relation âge-profondeur des fonds
+océaniques (refroidissement de la lithosphère, d ≈ 2.6 km + 0.345 √âge) et
+équilibre d'Airy pour la croûte continentale.
+
+Les plaques se fragmentent (rifting, favorisé sous les supercontinents qui
+isolent thermiquement le manteau) et fusionnent (petites plaques absorbées).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .grid import SphericalGrid, rotation_matrix, random_unit_vector
+
+FIELDS = ("thick", "birth", "cont", "rough", "volc")
+
+
+class Plate:
+    def __init__(self, pid: int, axis: np.ndarray, speed_factor: float, size: int):
+        self.pid = pid
+        self.axis = axis / np.linalg.norm(axis)
+        self.speed_factor = speed_factor
+        self.ang_speed = 0.0          # rad/Myr
+        self.Q = np.eye(3)
+        self.owned = np.zeros(size, dtype=bool)
+        self.thick = np.zeros(size, dtype=np.float32)
+        self.birth = np.zeros(size, dtype=np.float32)
+        self.cont = np.zeros(size, dtype=bool)
+        self.rough = np.zeros(size, dtype=np.float32)
+        self.volc = np.zeros(size, dtype=np.float32)
+
+    def rotation_angle(self) -> float:
+        c = (np.trace(self.Q) - 1.0) / 2.0
+        return float(np.arccos(np.clip(c, -1.0, 1.0)))
+
+
+@dataclass
+class Hotspot:
+    xyz: np.ndarray
+    strength: float
+    birth: float
+    life: float
+
+
+@dataclass
+class TectonicReport:
+    new_crust_cells: np.ndarray            # indices aplatis
+    new_crust_area: float                  # m²
+    subduction_cells: np.ndarray
+    subducted_area: float                  # m²
+    subducted_cont_arc_cells: np.ndarray
+    arc_cells: np.ndarray
+    collision_cells: np.ndarray
+    hotspot_cells: list                    # (indice, force)
+    lips: list = field(default_factory=list)   # (indice central, volume m³)
+    rifts: list = field(default_factory=list)  # messages
+    n_plates: int = 0
+
+
+class Tectonics:
+    REF_CONT_THICK = 35.0      # km
+    OCEAN_BASE_THICK = 7.0
+    RECYCLING = 0.006          # km/Myr : perte de croûte continentale (sédiments subduits)
+
+    def __init__(self, grid: SphericalGrid, radius_m: float, rng: np.random.Generator,
+                 t0: float, h_crust_km: float, n_plates: int = 12):
+        self.grid = grid
+        self.R = radius_m
+        self.rng = rng
+        C = grid.size
+        self.area = grid.area(radius_m).ravel()
+        self.thick = np.full(C, h_crust_km, dtype=np.float32)
+        self.birth = (t0 - rng.uniform(0, 40, C)).astype(np.float32)
+        self.cont = np.zeros(C, dtype=bool)
+        self.rough = grid.random_field(rng, smooth_passes=2, octaves=4).ravel().astype(np.float32)
+        self.volc = np.zeros(C, dtype=np.float32)
+        self.plate_id = np.zeros(C, dtype=np.int32)
+        self.plates: dict[int, Plate] = {}
+        self.next_pid = 0
+        self.hotspots: list[Hotspot] = []
+        self.last_rebase = t0
+        self.erosion_factor = np.ones(C)
+        self.frozen = False
+        self.collision_memory: dict = {}     # (pid, pid) -> cellules en collision (mémoire ~20 Myr)
+        self.rift_pairs: dict = {}           # (pid, pid) -> date du rifting (pas de suture immédiate)
+        self._init_plates(n_plates)
+
+    # ------------------------------------------------------------------ outils
+    def _new_plate(self, axis=None, speed_factor=None) -> Plate:
+        if axis is None:
+            axis = random_unit_vector(self.rng)
+        if speed_factor is None:
+            speed_factor = float(self.rng.uniform(0.6, 1.4))
+        p = Plate(self.next_pid, axis, speed_factor, self.grid.size)
+        self.plates[p.pid] = p
+        self.next_pid += 1
+        return p
+
+    def _init_plates(self, n):
+        seeds = np.array([random_unit_vector(self.rng) for _ in range(n)])
+        warp = self.grid.random_field(self.rng, smooth_passes=4, octaves=3).ravel() * 0.08
+        warp2 = self.grid.random_field(self.rng, smooth_passes=4, octaves=3).ravel() * 0.08
+        x = self.grid.xyz_flat + np.stack([warp, warp2, -warp], axis=1)
+        d = x @ seeds.T
+        weights = self.rng.uniform(0.85, 1.15, n)
+        assign = np.argmax(d * weights[None, :], axis=1)
+        for k in range(n):
+            p = self._new_plate()
+            self.plate_id[assign == k] = p.pid
+        self.rebase()
+
+    def rebase(self):
+        """Réinitialise les cartes de référence des plaques sur la grille globale."""
+        for pid, p in list(self.plates.items()):
+            mask = self.plate_id == pid
+            if not mask.any():
+                del self.plates[pid]
+                continue
+            p.Q = np.eye(3)
+            p.owned = mask.copy()
+            p.thick = self.thick.copy()
+            p.birth = self.birth.copy()
+            p.cont = self.cont.copy()
+            p.rough = self.rough.copy()
+            p.volc = self.volc.copy()
+
+    def cont_volume(self) -> float:
+        return float((self.area * self.thick * self.cont).sum())
+
+    def plate_areas(self):
+        return {pid: float(self.area[self.plate_id == pid].sum()) for pid in self.plates}
+
+    # --------------------------------------------------------------- altitude
+    def elevation(self, t: float) -> np.ndarray:
+        """Altitude [m] par rapport au niveau de référence (crête de dorsale = -2.6 km)."""
+        age = np.clip(t - self.birth, 0.0, None)
+        depth = np.minimum(2600.0 + 345.0 * np.sqrt(age), 5800.0)
+        dh = self.thick - self.OCEAN_BASE_THICK
+        e_oc = -depth + dh * 1000.0 * 0.12 + self.volc * 600.0
+        e_ct = 400.0 + (self.thick - self.REF_CONT_THICK) * 1000.0 * 0.15 + self.volc * 300.0
+        amp = np.where(self.cont, 450.0, 200.0)
+        e = np.where(self.cont, e_ct, e_oc) + self.rough * amp
+        return e.reshape(self.grid.shape)
+
+    # -------------------------------------------------------------------- pas
+    def step(self, t: float, dt: float, plate_speed_cm_yr: float, h_new_km: float,
+             regime: str, core_flux_rel: float = 1.0, arc_melt: float = 1.0) -> TectonicReport:
+        grid = self.grid
+        rng = self.rng
+        C = grid.size
+        self._h_new = h_new_km
+        self._t_now = t
+        prev_plate = self.plate_id.copy()
+        vol_before = self.cont_volume()
+
+        # vitesses angulaires : les plaques océaniques (traction des panneaux plongeants) vont plus vite
+        v_m_myr = plate_speed_cm_yr * 1e4
+        if regime == "stagnant":
+            v_m_myr *= 0.0
+        pids = list(self.plates.keys())
+        for pid in pids:
+            p = self.plates[pid]
+            m = self.plate_id == pid
+            ofrac = 1.0 - (self.cont[m].mean() if m.any() else 0.0)
+            target = v_m_myr / self.R * p.speed_factor * (0.35 + 1.0 * ofrac)
+            p.ang_speed = 0.7 * p.ang_speed + 0.3 * target
+            p.axis = p.axis + 0.03 * np.sqrt(dt) * rng.standard_normal(3)
+            p.axis /= np.linalg.norm(p.axis)
+            p.Q = rotation_matrix(p.axis, p.ang_speed * dt) @ p.Q
+
+        # lecture de chaque plaque sur la grille globale
+        P = len(pids)
+        ref_idx = np.empty((P, C), dtype=np.int64)
+        own = np.zeros((P, C), dtype=bool)
+        for k, pid in enumerate(pids):
+            p = self.plates[pid]
+            src = grid.xyz_flat @ p.Q
+            ref_idx[k] = grid.index_of(src)
+            own[k] = p.owned[ref_idx[k]]
+        claims = own.sum(axis=0)
+
+        cand_thick = np.empty((P, C), dtype=np.float32)
+        cand_birth = np.empty((P, C), dtype=np.float32)
+        cand_cont = np.empty((P, C), dtype=bool)
+        cand_rough = np.empty((P, C), dtype=np.float32)
+        cand_volc = np.empty((P, C), dtype=np.float32)
+        for k, pid in enumerate(pids):
+            p = self.plates[pid]
+            ri = ref_idx[k]
+            cand_thick[k] = p.thick[ri]
+            cand_birth[k] = p.birth[ri]
+            cand_cont[k] = p.cont[ri]
+            cand_rough[k] = p.rough[ri]
+            cand_volc[k] = p.volc[ri]
+        age = np.clip(t - cand_birth, 0, 4000)
+        # la croûte continentale ne plonge pas ; parmi les croûtes océaniques, la plus
+        # vieille (froide, dense) plonge, mais une croûte épaissie (arc, plateau) résiste
+        score = np.where(cand_cont, 1e4 + cand_thick, 5000.0 - age + 15.0 * np.clip(cand_thick - 7.0, 0, None))
+        score = np.where(own, score, -np.inf)
+        win = np.argmax(score, axis=0)
+        cols = np.arange(C)
+        claimed = claims > 0
+
+        new_thick = cand_thick[win, cols]
+        new_birth = cand_birth[win, cols]
+        new_cont = cand_cont[win, cols]
+        new_rough = cand_rough[win, cols]
+        new_volc = cand_volc[win, cols]
+        pid_arr = np.array(pids)
+        new_pid = pid_arr[win]
+
+        # convergence
+        sub_mask = np.zeros(C, dtype=bool)
+        coll_mask = np.zeros(C, dtype=bool)
+        cont_over = np.zeros(C, dtype=bool)
+        add_thick = np.zeros(C, dtype=np.float32)
+        collision_pairs: dict = {}
+        multi = claims >= 2
+        if multi.any():
+            for k, pid in enumerate(pids):
+                lose = multi & own[k] & (win != k)
+                if not lose.any():
+                    continue
+                cells = np.flatnonzero(lose)
+                lc = cand_cont[k, cells]
+                # collision continentale : la croûte s'empile (conservation)
+                cc = cells[lc]
+                if cc.size:
+                    add_thick[cc] += cand_thick[k, cc]
+                    coll_mask[cc] = True
+                    for w, n in zip(*np.unique(win[cc], return_counts=True)):
+                        key = (pids[int(w)], pid)
+                        collision_pairs[key] = collision_pairs.get(key, 0) + int(n)
+                # subduction océanique
+                sc = cells[~lc]
+                if sc.size:
+                    sub_mask[sc] = True
+                self.plates[pid].owned[ref_idx[k, cells]] = False
+        cont_over = sub_mask & new_cont
+        new_thick = new_thick + add_thick
+        new_cont = new_cont | (add_thick > 0)
+
+        # divergence : nouvelle croûte océanique
+        gap = ~claimed
+        gap_cells = np.flatnonzero(gap)
+        if gap_cells.size:
+            gp = prev_plate[gap_cells]
+            valid = np.isin(gp, pid_arr)
+            # sinon : plaque majoritaire parmi les voisins revendiqués
+            if (~valid).any():
+                pid2d = np.where(claimed, new_pid, -1).reshape(grid.shape)
+                cand = np.stack([grid.shift_east(pid2d), grid.shift_west(pid2d),
+                                 grid.shift_north(pid2d), grid.shift_south(pid2d)]).reshape(4, -1)
+                for c in gap_cells[~valid]:
+                    opts = cand[:, c][cand[:, c] >= 0]
+                    gp[np.searchsorted(gap_cells, c)] = opts[0] if opts.size else pid_arr[rng.integers(P)]
+            new_pid[gap_cells] = gp
+            new_thick[gap_cells] = h_new_km
+            new_birth[gap_cells] = t
+            new_cont[gap_cells] = False
+            new_rough[gap_cells] = rng.standard_normal(gap_cells.size).astype(np.float32) * 0.8
+            new_volc[gap_cells] = 0.0
+
+        self.plate_id = new_pid.astype(np.int32)
+        self.thick = new_thick.astype(np.float32)
+        self.birth = new_birth.astype(np.float32)
+        self.cont = new_cont
+        self.rough = new_rough.astype(np.float32)
+        self.volc = new_volc.astype(np.float32)
+
+        # correction de conservation de la croûte continentale (erreurs de rééchantillonnage)
+        vol_after = self.cont_volume()
+        if vol_after > 0 and vol_before > 0:
+            ratio = np.clip(vol_before / max(vol_after, 1e-9), 0.9, 1.1)
+            self.thick[self.cont] *= ratio
+
+        # arcs volcaniques au-dessus des zones de subduction
+        arc_mask = np.zeros(C, dtype=bool)
+        if sub_mask.any() and regime != "stagnant":
+            sub2d = sub_mask.reshape(grid.shape)
+            near = grid.dilate(sub2d, 1).ravel()
+            same_plate = np.zeros(C, dtype=bool)
+            pid2d = self.plate_id.reshape(grid.shape)
+            for sh in (grid.shift_east, grid.shift_west, grid.shift_north, grid.shift_south):
+                neigh_sub = sh(sub2d).ravel()
+                neigh_pid = sh(pid2d).ravel()
+                same_plate |= neigh_sub & (neigh_pid == self.plate_id)
+            arc_mask = (sub_mask | (near & same_plate))
+            rate = 0.035 * np.sqrt(max(plate_speed_cm_yr, 0.1) / 5.0) * arc_melt
+            grow = arc_mask & (self.thick < 50.0)
+            self.thick[grow] += rate * dt
+            self.volc[arc_mask & ~self.cont] += 0.05 * dt
+            # érosion tectonique : la plaque plongeante rabote la marge continentale
+            sub_cont = (sub_mask | (near & same_plate)) & self.cont
+            self.thick[sub_cont] = np.maximum(self.thick[sub_cont] - 0.03 * dt * np.sqrt(max(plate_speed_cm_yr, 0.1) / 5.0), 10.0)
+
+        # points chauds
+        hs_cells = self._update_hotspots(t, dt, core_flux_rel)
+        for idx, strength in hs_cells:
+            if self.cont[idx]:
+                self.volc[idx] += 0.2 * strength * dt       # trapps / dômes continentaux
+            else:
+                self.volc[idx] += 1.0 * strength * dt       # volcan-bouclier océanique
+                self.thick[idx] += 0.3 * strength * dt
+            nb = self._neighbors(idx)
+            self.volc[nb] += 0.25 * strength * dt
+        np.minimum(self.volc, 12.0, out=self.volc)
+
+        # grandes provinces magmatiques (LIP)
+        lips = []
+        p_lip = 1.0 - np.exp(-dt * 0.008 * min(core_flux_rel, 3.0))
+        if rng.uniform() < p_lip:
+            center = random_unit_vector(rng)
+            dots = grid.xyz_flat @ center
+            region = dots > np.cos(np.radians(rng.uniform(5, 12)))
+            vol = float(rng.uniform(0.5, 4.0) * 1e15)
+            area = float(self.area[region].sum()) + 1.0
+            self.thick[region] += vol / area / 1000.0
+            self.volc[region & ~self.cont] += vol / area / 1000.0 * 0.5
+            lips.append((int(grid.index_of(center[None, :])[0]), vol))
+
+        # subsidence des édifices volcaniques océaniques (guyots)
+        self.volc *= np.float32(np.exp(-dt / 60.0))
+        self.volc[self.cont] *= np.float32(np.exp(-dt / 30.0))
+
+        # maturation des arcs insulaires en croûte continentale : il faut ~12 km de
+        # croûte retravaillée (felsique) au-delà de la croûte océanique normale
+        newly = (~self.cont) & arc_mask & (self.thick > h_new_km + 12.0)
+        if newly.any():
+            self.cont[newly] = True
+
+        # érosion et étalement gravitaire
+        self._erode(dt)
+
+        rifts = self._suture(collision_pairs, t, dt)
+        rifts += self._reorganize(t, dt, plate_speed_cm_yr, regime)
+        if rifts or max(p.rotation_angle() for p in self.plates.values()) > 2.5 * grid.dlat:
+            self.rebase()
+        else:
+            self._write_back(ref_idx, pids)
+
+        new_area = float(self.area[gap_cells].sum()) if gap_cells.size else 0.0
+        sub_cells = np.flatnonzero(sub_mask)
+        return TectonicReport(
+            new_crust_cells=gap_cells,
+            new_crust_area=new_area,
+            subduction_cells=sub_cells,
+            subducted_area=float(self.area[sub_cells].sum()),
+            subducted_cont_arc_cells=np.flatnonzero(cont_over),
+            arc_cells=np.flatnonzero(arc_mask),
+            collision_cells=np.flatnonzero(coll_mask),
+            hotspot_cells=hs_cells,
+            lips=lips,
+            rifts=rifts,
+            n_plates=len(self.plates),
+        )
+
+    # ----------------------------------------------------------- sous-routines
+    def _neighbors(self, idx):
+        nlon = self.grid.nlon
+        j, i = divmod(int(idx), nlon)
+        out = [j * nlon + (i + 1) % nlon, j * nlon + (i - 1) % nlon]
+        if j + 1 < self.grid.nlat:
+            out.append((j + 1) * nlon + i)
+        if j > 0:
+            out.append((j - 1) * nlon + i)
+        return np.array(out)
+
+    def _write_back(self, ref_idx, pids):
+        for k, pid in enumerate(pids):
+            if pid not in self.plates:
+                continue
+            p = self.plates[pid]
+            m = self.plate_id == pid
+            ri = ref_idx[k][m]
+            p.owned[ri] = True
+            p.thick[ri] = self.thick[m]
+            p.birth[ri] = self.birth[m]
+            p.cont[ri] = self.cont[m]
+            p.rough[ri] = self.rough[m]
+            p.volc[ri] = self.volc[m]
+
+    def _update_hotspots(self, t, dt, core_flux_rel):
+        rng = self.rng
+        self.hotspots = [h for h in self.hotspots if t - h.birth < h.life]
+        target = int(np.clip(round(4 + 10 * core_flux_rel), 0, 30))
+        if len(self.hotspots) < target and rng.uniform() < 1 - np.exp(-dt / 20.0):
+            for _ in range(target - len(self.hotspots)):
+                if rng.uniform() < 0.5:
+                    self.hotspots.append(Hotspot(random_unit_vector(rng), float(rng.lognormal(np.log(0.2), 0.6)),
+                                                 t, float(rng.uniform(80, 300))))
+        out = []
+        for h in self.hotspots:
+            idx = int(self.grid.index_of(h.xyz[None, :])[0])
+            out.append((idx, h.strength))
+        return out
+
+    def _erode(self, dt):
+        """Érosion et effondrement gravitaire des reliefs (conservatif).
+
+        1. La croûte au-delà de 60 km s'effondre : l'excès est redistribué
+           aux cellules continentales voisines (étalement des chaînes de collision).
+        2. L'excès d'épaisseur au-dessus de 38 km diffuse (forme flux,
+           pondérée par les aires) : les montagnes s'aplanissent et la matière
+           s'étale vers les marges passives de la même plaque, qui deviennent
+           continentales (croissance des continents en surface).
+        3. Délamination des racines restant trop épaisses (> 80 km)."""
+        grid = self.grid
+        cont2d = self.cont.reshape(grid.shape)
+        if not cont2d.any():
+            return
+        th = self.thick.reshape(grid.shape).astype(float)
+        area = self.area.reshape(grid.shape)
+        shifts = (grid.shift_east, grid.shift_west, grid.shift_north, grid.shift_south)
+
+        # 1. effondrement des surépaisseurs (vers les voisins continentaux)
+        cmask = cont2d.astype(float)
+        for _ in range(4):
+            ex = np.clip(th - 60.0, 0.0, None) * cmask
+            if not ex.any():
+                break
+            n_cont = sum(sh(cmask) for sh in shifts)
+            give = 0.5 * ex * area * (n_cont > 0)
+            th -= give / area
+            share = np.where(n_cont > 0, give / np.maximum(n_cont, 1), 0.0)
+            # chaque voisin continental reçoit une part égale du volume cédé
+            for sh, inv in ((grid.shift_east, grid.shift_west), (grid.shift_west, grid.shift_east),
+                            (grid.shift_north, grid.shift_south), (grid.shift_south, grid.shift_north)):
+                th += cmask * sh(share * inv(cmask)) / area
+
+        # 2. diffusion de l'excès > 38 km, forme flux
+        ef = self.erosion_factor.reshape(grid.shape)
+        kappa = 1.5e-4 * (0.3 + 0.7 * ef)          # [1/Myr] sur la sphère unité
+        cz = np.maximum(grid.COSLAT, 0.3)
+        d2x = (cz * grid.dlon) ** 2
+        cosc = np.maximum(grid.coslat, 1e-6)[:, None]
+        cn = grid.cos_faces[1:][:, None] / cosc / grid.dlat ** 2
+        cs = grid.cos_faces[:-1][:, None] / cosc / grid.dlat ** 2
+        nsub = int(np.ceil(float(kappa.max()) * dt / (0.2 * float(d2x.min()))))
+        nsub = max(1, min(nsub, 40))
+        h = dt / nsub
+        cm = cont2d.astype(float)
+        pid = self.plate_id.reshape(grid.shape)
+        # faces actives : touchant un continent, à l'intérieur d'une même plaque
+        # (marges passives ; on n'étale pas vers une plaque qui plonge)
+        act = {}
+        for name, sh in (("e", grid.shift_east), ("w", grid.shift_west),
+                         ("n", grid.shift_north), ("s", grid.shift_south)):
+            act[name] = np.maximum(cm, sh(cm)) * (sh(pid) == pid) * 0.5 * (kappa + sh(kappa))
+        for _ in range(nsub):
+            ex = np.clip(th - 38.0, 0.0, None)
+            div = ((act["e"] * (grid.shift_east(ex) - ex) + act["w"] * (grid.shift_west(ex) - ex)) / d2x
+                   + act["n"] * cn * (grid.shift_north(ex) - ex) + act["s"] * cs * (grid.shift_south(ex) - ex))
+            th = th + h * div
+        # les marges qui ont reçu assez de matériel deviennent continentales
+        grown = (~cont2d) & (th > getattr(self, "_h_new", 7.0) + 12.0) & grid.dilate(cont2d, 1)
+        if grown.any():
+            self.cont[grown.ravel()] = True
+
+        # 3. délamination
+        excess = np.clip(th - 80.0, 0.0, None)
+        th -= excess * (1.0 - np.exp(-dt / 40.0))
+
+        # 4. recyclage : l'érosion des continents produit des sédiments qui partent en
+        #    subduction ; les marges trop amincies redeviennent de la croûte océanique.
+        #    Avec la croissance par les arcs, cela donne un volume continental à l'équilibre.
+        th = np.where(cont2d, th - self.RECYCLING * dt * (th / 35.0) * (0.3 + 0.7 * ef), th)
+        thin = cont2d & (th < getattr(self, "_h_new", 7.0) + 6.0)
+        if thin.any():
+            self.cont[thin.ravel()] = False
+            self.birth[thin.ravel()] = np.float32(self._t_now)
+        self.thick = th.ravel().astype(np.float32)
+
+    def _suture(self, pairs, t, dt):
+        """Collision continentale prolongée : les deux plaques se soudent.
+
+        La suture exige une collision soutenue (mémoire de ~20 Myr), n'a pas
+        lieu entre deux plaques issues d'un rifting récent, et ne crée pas de
+        plaque couvrant plus de 45 % de la planète."""
+        msgs = []
+        decay = np.exp(-dt / 20.0)
+        mem = {k: v * decay for k, v in self.collision_memory.items() if v * decay > 0.5}
+        for (pw, pl), n in pairs.items():
+            key = (min(pw, pl), max(pw, pl))
+            mem[key] = mem.get(key, 0.0) + n
+        self.collision_memory = mem
+        thresh = max(6.0, 0.004 * self.grid.size)
+        total = float(self.area.sum())
+        areas = None
+        for key, n in sorted(mem.items(), key=lambda kv: -kv[1]):
+            a, b = key
+            if n < thresh or a not in self.plates or b not in self.plates:
+                continue
+            if t - self.rift_pairs.get(key, -1e9) < 150.0:
+                continue
+            if areas is None:
+                areas = self.plate_areas()
+            if (areas.get(a, 0) + areas.get(b, 0)) / total > 0.45:
+                continue
+            big, small = (a, b) if areas.get(a, 0) >= areas.get(b, 0) else (b, a)
+            self.plate_id[self.plate_id == small] = big
+            del self.plates[small]
+            areas[big] = areas.get(big, 0) + areas.pop(small, 0)
+            self.collision_memory.pop(key, None)
+            msgs.append(("suture", big, small))
+        return msgs
+
+    def _reorganize(self, t, dt, speed, regime):
+        """Rifting et fusion de plaques. Retourne une liste de messages."""
+        rng = self.rng
+        msgs = []
+        self._t_now = t
+        if regime == "stagnant":
+            return msgs
+        total = self.area.sum()
+        areas = self.plate_areas()
+        cont_total = float((self.area * self.cont).sum()) + 1.0
+        target_n = int(np.clip(round(6 + 6 * np.sqrt(max(speed, 0.1) / 5.0)), 5, 16))
+        n = len(self.plates)
+        # fusion des plaques trop petites
+        for pid, a in sorted(areas.items(), key=lambda kv: kv[1]):
+            if len(self.plates) <= 3:
+                break
+            if a / total < 0.006 or (len(self.plates) > target_n + 3 and a / total < 0.03):
+                m = (self.plate_id == pid).reshape(self.grid.shape)
+                ring = self.grid.dilate(m, 1) & ~m
+                neigh = self.plate_id.reshape(self.grid.shape)[ring]
+                neigh = neigh[neigh != pid]
+                if neigh.size == 0:
+                    continue
+                vals, counts = np.unique(neigh, return_counts=True)
+                into = int(vals[np.argmax(counts)])
+                self.plate_id[self.plate_id == pid] = into
+                del self.plates[pid]
+                msgs.append(("merge", pid, into))
+        # rifting
+        areas = self.plate_areas()
+        for pid, a in list(areas.items()):
+            frac = a / total
+            m = self.plate_id == pid
+            cfrac = float((self.area * self.cont * m).sum()) / cont_total
+            rate = 0.004 * (frac / 0.12) ** 2 * (1 + 3 * max(cfrac - 0.4, 0) / 0.6)
+            rate *= 1.0 + 1.5 * max(target_n - len(self.plates), 0)
+            if frac > 0.04 and rng.uniform() < 1 - np.exp(-rate * dt):
+                msg = self._split(pid, speed)
+                if msg:
+                    msgs.append(msg)
+        return msgs
+
+    def _split(self, pid, speed):
+        rng = self.rng
+        grid = self.grid
+        m = self.plate_id == pid
+        pts = grid.xyz_flat[m]
+        c = pts.sum(axis=0)
+        if np.linalg.norm(c) < 1e-9:
+            return None
+        c /= np.linalg.norm(c)
+        r = random_unit_vector(rng)
+        n = r - (r @ c) * c
+        n /= np.linalg.norm(n)
+        noise = grid.random_field(rng, smooth_passes=3, octaves=2).ravel() * 0.12
+        side = ((grid.xyz_flat @ n) + noise > 0) & m
+        if side.sum() < 0.2 * m.sum() or side.sum() > 0.8 * m.sum():
+            return None
+        old = self.plates[pid]
+        a = np.cross(c, n)
+        a /= np.linalg.norm(a)
+        rel = max(speed, 1.0) * 1e4 / self.R * rng.uniform(0.5, 1.2)       # rad/Myr
+        w_old = old.axis * old.ang_speed
+        w_new = w_old + a * rel
+        w_old2 = w_old - a * rel * 0.5
+        new = self._new_plate(axis=w_new if np.linalg.norm(w_new) > 0 else a)
+        new.ang_speed = float(np.linalg.norm(w_new))
+        if np.linalg.norm(w_old2) > 1e-12:
+            old.axis = w_old2 / np.linalg.norm(w_old2)
+            old.ang_speed = float(np.linalg.norm(w_old2))
+        self.plate_id[side] = new.pid
+        self.rift_pairs[(min(pid, new.pid), max(pid, new.pid))] = self._t_now
+        split_cont = float((self.area * self.cont * side).sum())
+        rest_cont = float((self.area * self.cont * (m & ~side)).sum())
+        return ("rift", pid, new.pid, split_cont, rest_cont)

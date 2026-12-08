@@ -1,0 +1,54 @@
+"""Test de bout en bout : une petite simulation complète et reproductible."""
+
+import numpy as np
+
+from simulateur.config import make_config
+from simulateur.simulation import Simulation
+
+
+def _petite(seed=11):
+    return make_config("rapide", seed=seed, nlat=16, nlon=32, n_embryos=14, accretion_sim_years=300.0,
+                       max_time_myr=400.0, dt_myr=10.0, dt_early_myr=5.0, climate_iterations=40,
+                       prebiotic_reactors=2, prebiotic_steps=4, max_strains=40, verbose=False)
+
+
+def test_simulation_complete_reproductible():
+    r1 = Simulation(_petite()).run()
+    r2 = Simulation(_petite()).run()
+    assert r1.planet_name == r2.planet_name
+    assert r1.history.n > 5
+    assert np.allclose(r1.history["T_mean"], r2.history["T_mean"], equal_nan=True)
+    assert len(r1.chronicle.events) > 5
+    assert r1.snapshots
+    assert r1.summary["masse (M⊕)"] > 0
+
+
+def test_rapport(tmp_path):
+    from simulateur.report import write_report
+    res = Simulation(_petite(3)).run()
+    page, images, data = write_report(res, str(tmp_path), animation=False)
+    assert (tmp_path / "rapport.html").exists()
+    assert "series" in images and "historique" in data
+
+
+def test_reproductible_entre_processus():
+    """Même graine => même planète, quel que soit l'ordre de hachage de Python."""
+    import os
+    import subprocess
+    import sys
+    # graine 2 : planète océanique, la chimie prébiotique tourne (sensible à l'ordre des sets)
+    code = ("from tests.test_simulation import _petite\n"
+            "from simulateur.simulation import Simulation\n"
+            "s = Simulation(_petite(2))\n"
+            "r = s.run()\n"
+            "assert s.prebio.total_reactor_time > 0\n"
+            "print(r.planet_name, len(r.chronicle.events), repr(round(float(r.history['T_mean'][-1]), 6)),"
+            " sum(x.n_catalyzed for x in s.prebio.reactors), s.prebio.max_length,"
+            " r.summary.get('apparition de la vie'))\n")
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    outs = []
+    for hs in ("1", "2"):
+        env = dict(os.environ, PYTHONHASHSEED=hs, PYTHONPATH=root)
+        outs.append(subprocess.run([sys.executable, "-c", code], cwd=root, env=env, capture_output=True,
+                                   text=True, check=True).stdout)
+    assert outs[0] == outs[1]

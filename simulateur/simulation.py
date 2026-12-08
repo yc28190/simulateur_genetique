@@ -1,0 +1,827 @@
+"""Orchestrateur : de la poussière du disque à la destruction de la planète.
+
+Déroulement
+-----------
+1. **Étoile** : modèle d'évolution (luminosité, rayon, masse, XUV).
+2. **Accrétion** : N-corps des embryons planétaires ; impacts géants, lune,
+   rotation, obliquité, eau apportée par les embryons lointains.
+3. **Formation** : différenciation noyau/manteau, océan de magma, volatils.
+4. **Boucle principale** (pas de temps adaptatif, en millions d'années) :
+   intérieur → tectonique → impacts → niveau marin → volcanisme → climat →
+   courants océaniques → atmosphère → chimie prébiotique → biosphère.
+   Chaque module lit l'état des autres : tout est couplé (le volcanisme
+   alimente l'effet de serre, l'altération des roches le retire, la vie
+   change l'atmosphère, le climat change la vie, …).
+5. **Fin** : engloutissement par l'étoile géante rouge, vaporisation par une
+   supernova, impact destructeur — ou survie gelée autour d'une naine blanche.
+
+Le temps ``t`` est compté en millions d'années (Ma) depuis la naissance de
+l'étoile.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .accretion import run_accretion
+from .atmosphere import W_LAND_EARTH, Atmosphere
+from .biosphere import GUILDS, BioEnv, Biosphere
+from .climate import Climate
+from .config import RandomStreams, SimConfig
+from .constants import (AU, EARTH_OCEAN_MASS, L_SUN, M_EARTH, M_SUN, R_EARTH, R_SUN, RHO_SEAWATER,
+                        SIGMA_SB)
+from .events import Chronicle, History, format_time
+from .formation import form_planet
+from .grid import SphericalGrid
+from .impacts import ImpactModel
+from .interior import REGIME_NAMES, Interior
+from .names import NameGenerator
+from .ocean import OceanCirculation, solve_sea_level
+from .prebiotic import SITE_NAMES, PrebioticWorld
+from .star import PHASE_NAMES, Star
+from .tectonics import Tectonics
+from .volcanism import EARTH_NEW_CRUST_AREA, Volcanism
+
+EARTH_CONT_VOL = 7.0e15     # aire × épaisseur de la croûte continentale terrestre [m²·km]
+EARTH_Q_CORE = 0.066        # flux de chaleur à la limite noyau-manteau terrestre [W/m²]
+
+
+@dataclass
+class Snapshot:
+    time: float
+    elevation: np.ndarray
+    sea_level: float
+    ocean: np.ndarray
+    T: np.ndarray
+    ice: np.ndarray
+    plate_id: np.ndarray
+    cont: np.ndarray
+    precip: np.ndarray
+    vents: np.ndarray
+    psi: np.ndarray | None = None
+    biomass: np.ndarray | None = None
+    vegetation: np.ndarray | None = None
+    guild: np.ndarray | None = None
+    label: str = ""
+
+
+@dataclass
+class SimulationResult:
+    config: SimConfig
+    planet_name: str
+    star_description: str
+    accretion: object
+    bulk: object
+    chronicle: Chronicle
+    history: History
+    snapshots: list
+    species: list
+    fate: str
+    end_time: float
+    summary: dict
+    grid: SphericalGrid
+    runtime_s: float = 0.0
+    transitions: dict = field(default_factory=dict)
+
+
+class Simulation:
+    def __init__(self, cfg: SimConfig, log=None):
+        self.cfg = cfg
+        if log is None and cfg.verbose:
+            log = print
+        self.log = log
+        self.rs = RandomStreams(cfg.seed)
+        self.grid = SphericalGrid(cfg.nlat, cfg.nlon)
+        self.names = NameGenerator(self.rs["names"])
+        self.planet_name = self.names.planet()
+        self.chron = Chronicle(log)
+        self.hist = History()
+        self.snapshots: list[Snapshot] = []
+        self.fate = ""
+        self.destroyed = False
+        self.flags: dict = {}
+        self.bio: Biosphere | None = None
+        self.supercontinent_name = None
+
+    # ======================================================================= outils
+    def _say(self, msg):
+        if self.log is not None:
+            self.log(msg)
+
+    def _add(self, t, cat, msg, imp=2, **kw):
+        return self.chron.add(t, cat, msg, imp, **kw)
+
+    # ================================================================ mise en place
+    def _setup(self):
+        cfg = self.cfg
+        rs = self.rs
+        star = Star(cfg.star_mass, rs["star"])
+        self.star = star
+        self._say(f"=== Simulation de la planète {self.planet_name} (graine {cfg.seed}) ===")
+        self._add(0.0, "étoile", f"Naissance de l'étoile. {star.describe()}", 1)
+
+        # ---------------------------------------------------------------- accrétion
+        s0 = star.state(1.0)
+        t_wall = time.time()
+        acc = run_accretion(cfg, cfg.star_mass, s0.luminosity, rs["accretion"], log=self.log)
+        if cfg.obliquity_deg is not None:
+            acc.obliquity_deg = float(cfg.obliquity_deg)
+        self.acc = acc
+        t_acc = float(np.clip(acc.duration_myr, 3.0, 300.0))
+        self.t_acc = t_acc
+        self._add(0.3, "formation", f"Le disque protoplanétaire contient {acc.initial_disk_mass:.1f} masses "
+                                    f"terrestres de roches ; {cfg.n_embryos} embryons planétaires s'y forment "
+                                    f"({acc.n_wet_embryos} riches en eau, venus d'au-delà de la ligne des glaces).", 2)
+        gi = acc.giant_impacts
+        if gi:
+            t_max = max(c.t_sim for c in gi) or 1.0
+            big = sorted(gi, key=lambda c: -c.energy)[:3]
+            for c in sorted(big, key=lambda c: c.t_sim):
+                tt = 0.5 + (t_acc - 0.5) * c.t_sim / t_max
+                self._add(tt, "impact", f"Impact géant : un embryon de {c.m_impactor:.2f} M⊕ percute la "
+                                        f"proto-planète ({c.m_target:.2f} M⊕) à {c.v_impact:.1f} km/s.", 2)
+        if acc.moon_mass_ratio > 0:
+            self._add(t_acc, "formation", f"Le dernier impact géant éjecte un disque de débris qui s'agglomère en "
+                                          f"une lune de {acc.moon_mass_ratio*100:.1f} % de la masse de la planète : "
+                                          f"elle stabilisera l'axe de rotation.", 1)
+        else:
+            self._add(t_acc, "formation", "Aucune grosse lune ne se forme : l'axe de rotation sera instable "
+                                          "(variations chaotiques de l'obliquité).", 2)
+        if acc.siblings:
+            sib = ", ".join(f"{m:.2f} M⊕ à {a:.2f} UA" for m, a, e in acc.siblings[:4])
+            self._add(t_acc, "formation", f"{len(acc.siblings)} autre(s) planète(s) rocheuse(s) dans le système : {sib}.", 3)
+        self._add(t_acc, "formation", f"Fin de l'accrétion ({acc.n_collisions_total} collisions) : {self.planet_name} "
+                                      f"pèse {acc.mass_earth:.2f} M⊕, orbite à {acc.a_au:.2f} UA (e = {acc.eccentricity:.3f}), "
+                                      f"journée de {acc.spin_period_h:.1f} h, obliquité {acc.obliquity_deg:.0f}°, "
+                                      f"eau = {acc.water_mass_fraction*100:.3f} % de la masse.", 1)
+        self._say(f"  (accrétion calculée en {time.time()-t_wall:.1f} s)")
+
+        # ---------------------------------------------------------------- formation
+        s = star.state(t_acc)
+        bulk = form_planet(acc, s.luminosity, s.xuv_fraction, rs["formation"])
+        self.bulk = bulk
+        for cat, msg in bulk.events:
+            self._add(t_acc, cat, msg, 2)
+        t0 = t_acc + bulk.magma_ocean_myr
+        self.t0 = t0
+        self._add(t0, "formation", f"L'océan de magma se solidifie : une première croûte basaltique se forme. "
+                                   f"Rayon {bulk.radius_m/1e3:.0f} km, gravité {bulk.gravity:.2f} m/s², "
+                                   f"manteau à {bulk.T_mantle0:.0f} K.", 1)
+
+        # ------------------------------------------------------------- sous-systèmes
+        g = self.grid
+        R, M, grav = bulk.radius_m, bulk.mass_kg, bulk.gravity
+        self.R, self.M, self.g = R, M, grav
+        self.A = 4 * np.pi * R ** 2
+        self.area2d = g.area(R)
+        self.area = self.area2d.ravel()
+        self.interior = Interior(M, R, bulk.core_mass_fraction, bulk.T_mantle0, bulk.T_core0,
+                                 bulk.water_mantle_kg, bulk.radiogenic_factor, bulk.carbon_mantle_frac)
+        n_plates = int(rs["tectonics"].integers(8, 16))
+        self.tec = Tectonics(g, R, rs["tectonics"], t0, 15.0, n_plates)
+        self.volc = Volcanism(g, rs["volcanism"])
+        self.climate = Climate(g, R, grav)
+        self.rotation_h = float(acc.spin_period_h)
+        self.obliquity = float(acc.obliquity_deg)
+        self.ocean_circ = OceanCirculation(g, R, self.rotation_h)
+        n_h2 = 2e-3 * bulk.nitrogen_mol * 10 ** (-0.5 * (bulk.delta_iw - 1.0))
+        self.atm = Atmosphere(R, M, grav, bulk.nitrogen_mol, bulk.carbon_surface_mol, bulk.argon_mol, n_h2)
+        self.impacts = ImpactModel(g, rs["impacts"], M, R)
+        self.prebio = PrebioticWorld(g, rs["prebiotic"], cfg.prebiotic_reactors, cfg.prebiotic_steps)
+        self.water = float(bulk.water_surface_kg)
+        self.water0 = max(self.water, 1.0)
+        self.delta_iw = float(bulk.delta_iw)
+        self.a_au = float(acc.a_au)
+        self.ecc = float(acc.eccentricity)
+        self.M_star_ref = star.state(t0).mass
+        self.a_ref = self.a_au
+        self.moon = float(acc.moon_mass_ratio)
+
+    # ================================================================== simulation
+    def run(self) -> SimulationResult:
+        wall0 = time.time()
+        self._setup()
+        cfg = self.cfg
+        g = self.grid
+        star = self.star
+        rng = self.rs["misc"]
+        t = self.t0
+        step = 0
+        next_snap = t
+        last_print = time.time()
+
+        # états précédents
+        T_surf = 1500.0
+        liquid_frac = 1.0
+        cl = None
+        ocs = None
+        arep = None
+        bio_fluxes: dict = {}
+        has_ocean = False
+        ocean_mask = np.zeros(g.shape, dtype=bool)
+        dist_ocean = np.zeros(g.shape)
+        recent: dict = {}
+        T_prev_mean = None
+
+        while True:
+            # ----------------------------------------------------------- pas de temps
+            age = t - self.t0
+            dt = cfg.dt_early_myr if age < 300.0 else cfg.dt_myr
+            s = star.state(t)
+            if s.phase >= 1:
+                rate = star.luminosity_rate(t, h=0.5)
+                dt = float(np.clip(0.08 / max(rate, 1e-9), 0.25, dt))
+            dead = (not has_ocean) and (self.bio is None or not self.bio.alive) and age > 500.0
+            if dead and s.phase == 0:
+                dt = max(dt, min(5.0 * cfg.dt_myr, 50.0))
+                t_ms_end = star.t_ms * 0.97
+                if t < t_ms_end:
+                    dt = min(dt, max(t_ms_end - t, cfg.dt_myr))
+            if t + dt > cfg.max_time_myr:
+                dt = cfg.max_time_myr - t
+            if dt <= 1e-6:
+                self.fate = (f"La simulation s'arrête à {format_time(t)} : {self.planet_name} existe toujours.")
+                self._add(t, "fin", self.fate, 1)
+                break
+            t_new = t + dt
+            s = star.state(t_new)
+
+            # ----------------------------------------------------- étoile et orbite
+            if s.phase != self.flags.get("star_phase", 0):
+                old = self.flags.get("star_phase", 0)
+                self.flags["star_phase"] = s.phase
+                msg = {1: "L'étoile quitte la séquence principale : son cœur d'hydrogène est épuisé, elle enfle "
+                          "(sous-géante).",
+                       2: "L'étoile devient une géante rouge : son rayon et sa luminosité explosent.",
+                       3: "Flash de l'hélium : l'étoile se contracte et brûle de l'hélium (branche horizontale).",
+                       4: "Branche asymptotique des géantes : l'étoile gonfle à nouveau et souffle ses couches "
+                          "externes (vent stellaire intense).",
+                       5: "L'étoile expulse une nébuleuse planétaire ; il ne reste qu'une naine blanche brûlante qui "
+                          "refroidit lentement.",
+                       6: "SUPERNOVA : le cœur de l'étoile massive s'effondre, l'explosion libère plus d'énergie que "
+                          "l'étoile n'en a émis pendant toute sa vie."}.get(s.phase, PHASE_NAMES.get(s.phase, ""))
+                if s.phase > old:
+                    self._add(t_new, "étoile", msg, 1)
+            if s.phase == 6:
+                self.fate = (f"{self.planet_name} est vaporisée par l'onde de choc et le rayonnement de la supernova "
+                             f"de son étoile.")
+                self._add(t_new, "fin", self.fate, 1)
+                t = t_new
+                self.destroyed = True
+                break
+            # perte de masse de l'étoile : l'orbite s'élargit (a × M = constante)
+            a_ad = self.a_ref * self.M_star_ref / max(s.mass, 1e-3)
+            self.a_au = a_ad if self.flags.get("tidal_decay", 0.0) == 0.0 else min(self.a_au, a_ad)
+            R_star_au = s.radius * R_SUN / AU
+            if s.phase in (2, 3, 4):
+                # marées dans l'enveloppe convective de la géante : l'orbite se rétrécit
+                x = R_star_au / max(self.a_au, 1e-6)
+                k = 8.5e7 * (self.M / M_SUN / 3.0e-6) * (x ** 8) * 3.0e-6
+                if k * dt > 1e-4:
+                    self.a_au *= float(np.exp(-k * dt))
+                    self.flags["tidal_decay"] = 1.0
+                    self._add(t_new, "étoile", f"Les marées de l'étoile géante freinent la planète : son orbite "
+                                               f"se rétrécit ({self.a_au:.2f} UA).", 2,
+                              throttle_key="tide", throttle_myr=200.0)
+            if R_star_au >= self.a_au * (1.0 - self.ecc):
+                self.fate = (f"{self.planet_name} est engloutie par son étoile devenue géante rouge "
+                             f"(rayon {R_star_au:.2f} UA) : elle plonge dans l'enveloppe stellaire, freinée, "
+                             f"et se vaporise en quelques milliers d'années.")
+                self._add(t_new, "fin", self.fate, 1)
+                t = t_new
+                self.destroyed = True
+                self._record(t, s, None, None, None, None, None, liquid_frac, has_ocean, 0.0, 0.0)
+                break
+            S = s.luminosity * L_SUN / (4 * np.pi * (self.a_au * AU) ** 2)
+            xuv = s.xuv_fraction * S
+            T_eq = (S * 0.7 / (4 * SIGMA_SB)) ** 0.25
+            # rotation : marées de la lune (ralentissement) et de l'étoile (verrouillage)
+            P_orb_h = 365.25 * 24.0 * self.a_au ** 1.5 / np.sqrt(max(s.mass, 1e-3))
+            if self.moon > 0:
+                P = self.rotation_h
+                P = (P ** 2.5 + 1.0 * (self.moon / 0.0123) * dt) ** 0.4
+                self.rotation_h = float(min(P, P_orb_h))
+            t_lock = 1.0e4 * (self.a_au / 0.2) ** 6 * (self.M / M_EARTH) ** 0.5 / max(s.mass, 0.1) ** 2
+            if age > t_lock and not self.flags.get("locked"):
+                self.flags["locked"] = True
+                self.rotation_h = P_orb_h
+                self._add(t_new, "étoile", f"Verrouillage par effet de marée : {self.planet_name} présente "
+                                           f"toujours la même face à son étoile.", 1)
+            if self.flags.get("locked"):
+                self.rotation_h = P_orb_h
+            if self.moon < 0.005:
+                # sans grosse lune, l'obliquité varie de façon chaotique
+                self.obliquity = float(self.obliquity + rng.normal(0, 2.0) * np.sqrt(dt / 5.0)
+                                       + 0.002 * dt * (30.0 - self.obliquity))
+                self.obliquity = float(np.clip(abs(self.obliquity), 0.0, 90.0))
+            self.ocean_circ.set_rotation(self.rotation_h)
+
+            # --------------------------------------------------------------- intérieur
+            cont_rel = self.tec.cont_volume() / EARTH_CONT_VOL
+            ist = self.interior.step(dt, t_new, T_surf, has_ocean, cont_rel)
+            if T_surf > 1400.0:
+                regime = "squishy"
+            else:
+                regime = ist.regime
+
+            # -------------------------------------------------------------- tectonique
+            core_rel = max(ist.q_core, 0.0) / EARTH_Q_CORE
+            arc_melt = 1.0 if has_ocean else 0.25
+            trep = self.tec.step(t_new, dt, ist.plate_speed_cm_yr, ist.ocean_crust_km, regime, core_rel, arc_melt)
+            self._tectonic_events(t_new, trep)
+
+            # ----------------------------------------------------------------- impacts
+            stress = []
+            imps = self.impacts.step(t_new - self.t_acc, dt, self.water * liquid_frac)
+            for imp in imps:
+                self.impacts.apply_crater(self.tec, imp)
+                self.water += imp.water_delivered_kg
+                if imp.disruptive:
+                    self.fate = (f"Un impacteur de {imp.diameter_km:.0f} km pulvérise {self.planet_name} : "
+                                 f"l'énergie dépasse l'énergie de liaison gravitationnelle de la planète.")
+                    self._add(t_new, "fin", self.fate, 1)
+                    self.destroyed = True
+                    break
+                if imp.diameter_km >= 40.0:
+                    kind = "Une comète" if imp.comet else "Un astéroïde"
+                    extra = ""
+                    if imp.ocean_vaporized > 0.05 and has_ocean:
+                        extra = f" ; {imp.ocean_vaporized*100:.0f} % de l'océan est vaporisé"
+                    self._add(t_new, "impact", f"{kind} de {imp.diameter_km:.0f} km percute la planète "
+                                               f"(cratère de {imp.crater_km:.0f} km, {imp.energy:.1e} J){extra}.",
+                              1 if imp.diameter_km > 150 else
+                              (2 if imp.diameter_km >= 80 or imp.kill_fraction > 0.2
+                               or imp.ocean_vaporized > 0.05 else 3))
+                if imp.kill_fraction > 0.05:
+                    recent["impact"] = t_new
+                    stress.append("impact d'astéroïde")
+                    if self.bio is not None and self.bio.alive:
+                        if imp.ocean_vaporized > 0.9 and has_ocean:
+                            self.bio.sterilize(t_new)
+                            self._add(t_new, "extinction", "L'impact fait bouillir les océans : la surface est "
+                                                           "stérilisée.", 1)
+                        else:
+                            n = self.bio.catastrophe(t_new, imp.kill_fraction)
+                            if n > 0:
+                                self._add(t_new, "extinction", f"Hiver d'impact : {imp.kill_fraction*100:.0f} % des "
+                                                               f"grands organismes périssent, {n} espèce(s) "
+                                                               f"disparaissent.", 2 if n >= 5 else 3)
+                if imp.ocean_vaporized > 0.9:
+                    self.prebio.reactors = []
+            if self.destroyed:
+                t = t_new
+                break
+
+            # ------------------------------------------------------------ niveau marin
+            elevation = self.tec.elevation(t_new)
+            V_liq = self.water * liquid_frac / RHO_SEAWATER
+            ice_vol = 0.0
+            if cl is not None:
+                ice_vol = float((cl.snow * (~ocean_mask) * self.area2d).sum() * 1500.0)
+                ice_vol = min(ice_vol, 0.5 * V_liq)
+            if V_liq > 1e9:
+                sea = solve_sea_level(elevation, self.area2d, V_liq, ice_vol)
+                ocean_mask = elevation < sea
+            else:
+                sea = float(elevation.min()) - 1.0
+                ocean_mask = np.zeros(g.shape, dtype=bool)
+            land = ~ocean_mask
+            ocean_area = float(self.area2d[ocean_mask].sum())
+
+            # -------------------------------------------------------------- volcanisme
+            crust_age = (t_new - self.tec.birth).reshape(g.shape)
+            vrep = self.volc.compute(dt, trep, self.interior, elevation, sea, ocean_mask, self.atm.carb_sea,
+                                     ocean_area, crust_age.ravel(), self.delta_iw)
+            regas = vrep.regassing_kg_myr * min(1.0, self.water / EARTH_OCEAN_MASS)
+            dW = (vrep.h2o_mantle_kg_myr - regas) * dt
+            dW = float(np.clip(dW, -0.5 * self.water, 0.5 * self.interior.water_mantle))
+            self.water += dW
+            self.interior.water_mantle -= dW
+            c_out = max(vrep.co2_mol_myr - 0.5 * vrep.carbonate_subducted_mol_myr, 0.0) * dt
+            Mm = self.interior.Mm
+            if arep is not None:
+                c_out -= arep.carbon_to_mantle
+            self.interior.carbon_mantle_frac = float(max(self.interior.carbon_mantle_frac - c_out * 0.012 / Mm, 1e-7))
+            if regime == "mobile":
+                self.delta_iw = float(min(self.delta_iw + 2e-4 * dt, 4.5))
+            for c, v, sub in vrep.lip_events:
+                recent["lip"] = t_new
+                stress.append("éruptions de trapps")
+                la, lo = g.LAT.ravel()[c], g.LON.ravel()[c]
+                where = "sous la mer" if sub else "sur les terres"
+                self._add(t_new, "volcanisme", f"Grande province magmatique {where} ({np.degrees(la):.0f}°, "
+                                               f"{np.degrees(lo):.0f}°) : {v/1e9:.1e} km³ de lave en quelques "
+                                               f"millions d'années, avec d'énormes émissions de CO2.",
+                          2 if v > 3.0e15 else 3, throttle_key="lip" if v <= 3.0e15 else None, throttle_myr=100.0)
+
+            # ------------------------------------------------------------------ climat
+            pr = self.atm.pressures()
+            p_dry = max(sum(pr.values()), 1e-6)
+            p_w_max = self.water * self.g / self.A / 1e5
+            ocean_frac = g.fraction(ocean_mask)
+            water_factor = float(np.clip(ocean_frac / 0.15, 0.03, 1.0)) if p_w_max > 1e-4 else 0.0
+            if step % max(cfg.currents_every, 1) == 0 or cl is None:
+                dist_ocean = g.distance_to(ocean_mask, self.R, max_iter=12) if ocean_mask.any() else \
+                    np.full(g.shape, 5e6)
+            veg = bio_fluxes.get("vegetation") if bio_fluxes else None
+            currents = (ocs.u, ocs.v) if (ocs is not None and ocean_mask.any()) else None
+            cl = self.climate.solve(S=S, obliquity=self.obliquity, ecc=self.ecc, rotation_period_h=self.rotation_h,
+                                    elevation=elevation, sea_level=sea, ocean=ocean_mask,
+                                    vegetation=veg if veg is not None else np.zeros(g.shape),
+                                    p_co2=pr["CO2"], p_ch4=pr["CH4"], p_total=p_dry, p_w_max=p_w_max,
+                                    water_factor=water_factor, currents=currents, dist_ocean=dist_ocean,
+                                    max_iter=cfg.climate_iterations)
+            liquid_frac = cl.liquid_fraction if p_w_max > 0 else 0.0
+            T_surf = cl.T_mean
+            had_ocean = has_ocean
+            has_ocean = bool(ocean_mask.any() and liquid_frac > 0.02 and self.water > 1e-5 * EARTH_OCEAN_MASS
+                             and cl.T_mean < 640.0 and not (cl.ice_fraction > 0.999 and cl.T_mean < 200.0))
+
+            # ------------------------------------------------------- courants marins
+            if has_ocean and (step % max(cfg.currents_every, 1) == 0 or ocs is None):
+                ocs = self.ocean_circ.solve(ocean_mask, cl.hadley_deg, p_dry)
+            elif not has_ocean:
+                ocs = None
+
+            # ------------------------------------------------------------ atmosphère
+            spreading_rel = trep.new_crust_area / max(dt, 1e-9) / EARTH_NEW_CRUST_AREA
+            relief = np.clip(elevation - sea, 0.0, None)
+            arep = self.atm.step(dt, volc=vrep, climate=cl, land_mask=land, cell_area=self.area2d, relief=relief,
+                                 ocean_volume=V_liq if has_ocean else 0.0, liquid_water=has_ocean,
+                                 spreading_rel=spreading_rel, bio=bio_fluxes or {}, xuv_flux=xuv,
+                                 field_strength=ist.field_strength, T_eq=T_eq, regime=regime)
+            self.water = max(self.water - arep.water_lost_kg, 0.0)
+            if T_eq > 700.0:
+                self.water *= float(np.exp(-dt / (10.0 * (1000.0 / T_eq) ** 6)))
+
+            # ------------------------------------------------------- chimie prébiotique
+            reductant = float(np.clip(0.2 + 0.3 * np.sqrt(arep.p_h2 / 1e-4) + 0.2 * np.sqrt(arep.p_ch4 / 1e-4)
+                                      + 0.2 * max(0.0, 3.0 - self.delta_iw), 0.0, 2.0))
+            if arep.f_o2 > 1e-4:
+                reductant *= 0.1
+            coast_oc = ocean_mask & g.dilate(land, 1)
+            coast_all = coast_oc | (land & g.dilate(ocean_mask, 1))
+            life_exists = self.bio is not None and (self.bio.alive or self.bio.refuge is not None)
+            if not life_exists and has_ocean and (self.bio is None or self.bio.extinct_time is None
+                                                  or t_new - self.bio.extinct_time > 0):
+                subaerial = sorted({v.cell for v in vrep.volcanoes if not v.submarine})
+                ev, notes = self.prebio.step(t_new, dt, vents=vrep.vents, ocean=ocean_mask, land=land, T=cl.T,
+                                             precip=cl.precip, volcano_cells_subaerial=subaerial, coast=coast_all,
+                                             reductant=reductant, f_o2=arep.f_o2, uv=arep.uv_surface,
+                                             liquid_water=has_ocean)
+                for n in notes:
+                    self._add(t_new, "chimie", n, 2)
+                if ev is not None:
+                    self._abiogenesis(t_new, ev, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant)
+
+            # ---------------------------------------------------------------- biosphère
+            brep = None
+            if self.bio is not None and (self.bio.alive or self.bio.refuge is not None):
+                hint = list(dict.fromkeys(stress))
+                if self.flags.get("snowball"):
+                    hint.append("glaciation globale")
+                if recent.get("goe") is not None and t_new - recent["goe"] < 150.0:
+                    hint.append("crise de l'oxygène")
+                if T_prev_mean is not None and abs(cl.T_mean - T_prev_mean) > 8.0:
+                    hint.append("changement climatique brutal")
+                if cl.T_mean > 330.0:
+                    hint.append("chaleur extrême")
+                env = self._bio_env(cl, ocean_mask if has_ocean else np.zeros(g.shape, bool), vrep, ocs,
+                                    coast_oc, arep, reductant)
+                brep = self.bio.step(t_new, dt, env, stress_hint=", ".join(hint[:2]))
+                for cat, msg in brep.events:
+                    self._add(t_new, cat, msg, 1 if cat in ("évolution", "extinction") else 2)
+                bio_fluxes = brep.fluxes if brep.alive else {}
+                if not self.bio.alive and self.bio.refuge is None and not self.flags.get("life_dead"):
+                    self.flags["life_dead"] = True
+                    self._add(t_new, "extinction", "Plus aucun être vivant ne subsiste sur la planète.", 1)
+            else:
+                bio_fluxes = {}
+
+            # ------------------------------------------------------------- chronique
+            self._state_events(t_new, s, ist, cl, arep, ocean_mask, has_ocean, had_ocean, liquid_frac, recent,
+                               regime, T_eq)
+            T_prev_mean = cl.T_mean
+
+            # ----------------------------------------------------------------- bilan
+            t = t_new
+            step += 1
+            self._record(t, s, ist, cl, arep, vrep, brep, liquid_frac, has_ocean, sea, ocean_frac, trep=trep,
+                         ocs=ocs, S=S, regime=regime)
+            if t >= next_snap:
+                self._snapshot(t, elevation, sea, ocean_mask, cl, ocs, vrep)
+                next_snap = t + cfg.snapshot_every_myr
+            if self.log is not None and (time.time() - last_print > 5.0):
+                last_print = time.time()
+                life = ""
+                if self.bio is not None and brep is not None and brep.alive:
+                    life = f", vie : {brep.n_species} espèces"
+                self._say(f"  … {format_time(t):>9} | T = {cl.T_mean-273.15:6.1f} °C | océans "
+                          f"{ocean_frac*100:4.0f} % | CO2 {pr['CO2']:.2e} bar | O2 {arep.p_o2:.1e} bar{life}")
+
+            # ------------------------------------------------------- fin de l'histoire
+            if s.phase == 5 and t > star.t_wd + 300.0:
+                self.fate = (f"{self.planet_name} a survécu à la mort de son étoile : planète gelée et stérile en "
+                             f"orbite à {self.a_au:.2f} UA d'une naine blanche qui s'éteint lentement. "
+                             f"Dans des milliards d'années, une étoile de passage ou la désintégration lente "
+                             f"de l'orbite achèveront son histoire.")
+                self._add(t, "fin", self.fate, 1)
+                break
+
+        # instantané final
+        try:
+            self._snapshot(t, elevation, sea, ocean_mask, cl, ocs, vrep, label="final")
+        except (NameError, UnboundLocalError):
+            pass
+        runtime = time.time() - wall0
+        species = self.bio.phylogeny() if self.bio is not None else []
+        summary = self._summary(t, runtime)
+        self._say(f"=== Fin : {format_time(t)} simulés en {runtime:.0f} s ===")
+        return SimulationResult(config=cfg, planet_name=self.planet_name, star_description=star.describe(),
+                                accretion=self.acc, bulk=self.bulk, chronicle=self.chron, history=self.hist,
+                                snapshots=self.snapshots, species=species, fate=self.fate, end_time=t,
+                                summary=summary, grid=self.grid, runtime_s=runtime,
+                                transitions=dict(self.bio.transitions) if self.bio else {})
+
+    # ============================================================ apparition de la vie
+    def _bio_env(self, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant):
+        T = np.where(ocean_mask, np.maximum(cl.T0, 271.5), cl.T).ravel()
+        return BioEnv(T=T, ocean=ocean_mask.ravel(), land=(~ocean_mask).ravel(), sea_ice=cl.sea_ice.ravel(),
+                      snow=cl.snow.ravel(), insolation=cl.insolation.ravel(), precip=cl.precip.ravel(),
+                      vents=vrep.vents.ravel(),
+                      upwelling=(ocs.upwelling.ravel() if ocs is not None else np.zeros(self.grid.size)),
+                      coast=coast_oc.ravel().astype(float), f_o2=arep.f_o2, p_h2=arep.p_h2, uv=arep.uv_surface,
+                      weathering_rel=arep.weathering_land / W_LAND_EARTH,
+                      h2_supply=vrep.h2_mol_myr + vrep.co_mol_myr, reductant=reductant,
+                      u=(ocs.u.ravel() if ocs is not None else None), v=(ocs.v.ravel() if ocs is not None else None))
+
+    def _abiogenesis(self, t, ev, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant):
+        if self.bio is None:
+            self.bio = Biosphere(self.grid, self.rs["biosphere"], self.names, max_strains=self.cfg.max_strains,
+                                 max_new_per_step=self.cfg.max_new_strains_per_step)
+        env = self._bio_env(cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant)
+        sp = self.bio.seed(t, ev.cell, ev.kind, ev.T, ev.sequences, env)
+        la = np.degrees(self.grid.LAT.ravel()[ev.cell])
+        lo = np.degrees(self.grid.LON.ravel()[ev.cell])
+        seqs = ", ".join(ev.sequences[:3])
+        again = " de nouveau" if self.flags.get("life_dead") else ""
+        self.flags["life_dead"] = False
+        self._add(t, "vie", f"APPARITION DE LA VIE{again} dans une {SITE_NAMES[ev.kind]} ({la:.0f}°, {lo:.0f}°, "
+                            f"{ev.T-273.15:.0f} °C) : un réseau autocatalytique de {ev.raf_size} réactions "
+                            f"(polymères {seqs}…) s'enferme dans une vésicule et se divise. Premier être vivant : "
+                            f"{sp.name}.", 1)
+        self._snapshot_pending = True
+
+    # ============================================================ événements d'état
+    def _tectonic_events(self, t, trep):
+        for m in trep.rifts:
+            if m[0] == "suture":
+                self._add(t, "tectonique", "Collision continentale : deux plaques se soudent et une chaîne de "
+                                           "montagnes s'élève.", 3, throttle_key="suture", throttle_myr=60.0)
+            elif m[0] == "rift" and len(m) >= 5 and m[3] > 0:
+                self._add(t, "tectonique", "Un rift déchire une plaque continentale : un nouvel océan commence "
+                                           "à s'ouvrir.", 3, throttle_key="rift", throttle_myr=60.0)
+
+    def _state_events(self, t, s, ist, cl, arep, ocean_mask, has_ocean, had_ocean, liquid_frac, recent, regime,
+                      T_eq):
+        F = self.flags
+        g = self.grid
+        # régime tectonique, dynamo, graine
+        if F.get("regime") != regime:
+            if F.get("regime") is not None or regime == "mobile":
+                self._add(t, "intérieur", f"Régime géodynamique : {REGIME_NAMES.get(regime, regime)}.",
+                          1 if regime != "squishy" else 2, throttle_key="regime", throttle_myr=150.0)
+            F["regime"] = regime
+        if F.get("dynamo") != ist.dynamo:
+            if ist.dynamo:
+                self._add(t, "intérieur", "La convection du noyau de fer allume une dynamo : un champ magnétique "
+                                          "protège l'atmosphère du vent stellaire.", 1 if F.get("dynamo") is None else 2,
+                          throttle_key="dyn", throttle_myr=50.0)
+            elif F.get("dynamo") is not None:
+                self._add(t, "intérieur", "La dynamo s'éteint : la planète perd son champ magnétique ; le vent "
+                                          "stellaire érode l'atmosphère.", 1, throttle_key="dyn", throttle_myr=50.0)
+            F["dynamo"] = ist.dynamo
+        if ist.inner_core_fraction > 0.01 and not F.get("inner_core"):
+            F["inner_core"] = True
+            self._add(t, "intérieur", "Le centre du noyau commence à cristalliser : naissance de la graine solide "
+                                      "(la chaleur latente relance la dynamo).", 2)
+        # océans
+        if has_ocean and not F.get("ocean_ever"):
+            F["ocean_ever"] = True
+            self._add(t, "océan", f"Premiers océans : la vapeur d'eau se condense ; la mer couvre "
+                                  f"{g.fraction(ocean_mask)*100:.0f} % de la surface (T = {cl.T_mean-273.15:.0f} °C).", 1)
+        elif had_ocean and not has_ocean:
+            if cl.T_mean > 400:
+                why = "ils se sont évaporés (emballement de l'effet de serre)"
+            elif self.water < 0.01 * self.water0:
+                why = "l'eau a été perdue dans l'espace ou piégée dans le manteau"
+            else:
+                why = "ils ont gelé jusqu'au fond"
+            self._add(t, "océan", f"Les océans disparaissent : {why}.", 1, throttle_key="oceanloss", throttle_myr=200)
+        elif has_ocean and not had_ocean and F.get("ocean_ever"):
+            self._add(t, "océan", "Les océans se reforment.", 1, throttle_key="oceanback", throttle_myr=200)
+        if self.water < 1e-3 * self.water0 and F.get("ocean_ever") and not F.get("water_lost"):
+            F["water_lost"] = True
+            self._add(t, "atmosphère", "Il ne reste presque plus d'eau sur la planète : l'hydrogène s'est échappé "
+                                       "dans l'espace.", 1)
+        # climat
+        if cl.ice_fraction > 0.85 and not F.get("snowball") and has_ocean:
+            F["snowball"] = True
+            F["snowball_t"] = t
+            n_sb = F.get("n_snowball", 0) + 1
+            F["n_snowball"] = n_sb
+            # les cycles glaciation / dégel répétés (planète au bord externe de la zone habitable)
+            # ne sont détaillés que pour les premiers et quand ils sont espacés
+            recent_sb = t - F.get("snowball_end", -1e9) < 400.0
+            imp = 1 if n_sb == 1 else (3 if recent_sb or n_sb > 6 else 2)
+            nth = "" if n_sb == 1 else f" (n° {n_sb})"
+            self._add(t, "climat", f"Glaciation globale (« boule de neige »){nth} : la glace couvre "
+                                   f"{cl.ice_fraction*100:.0f} % de la planète (T = {cl.T_mean-273.15:.0f} °C).", imp)
+            F["snowball_imp"] = imp
+        elif F.get("snowball") and cl.ice_fraction < 0.5:
+            F["snowball"] = False
+            F["snowball_end"] = t
+            dur = t - F.get("snowball_t", t)
+            self._add(t, "climat", f"Fin de la glaciation globale après {dur:.0f} Ma : le CO2 volcanique accumulé "
+                                   f"sous la glace provoque un dégel brutal.", F.get("snowball_imp", 1))
+        if cl.runaway and cl.T_mean > 373.0 and not F.get("runaway") and F.get("ocean_ever"):
+            F["runaway"] = True
+            self._add(t, "climat", f"Emballement de l'effet de serre : la vapeur d'eau piège la chaleur, la "
+                                   f"surface atteint {cl.T_mean-273.15:.0f} °C.", 1)
+        elif F.get("runaway") and not cl.runaway and cl.T_mean < 340:
+            F["runaway"] = False
+        if cl.T_mean > 1400 and not F.get("molten"):
+            F["molten"] = True
+            self._add(t, "climat", f"La surface fond à nouveau : un océan de magma couvre la planète "
+                                   f"(T = {cl.T_mean:.0f} K).", 1)
+        hot = has_ocean and cl.T_mean > 333.0
+        if hot and not F.get("hot_ocean"):
+            F["hot_ocean"] = True
+            self._add(t, "climat", f"Océan chaud sous une atmosphère épaisse de CO2 ({cl.T_mean-273.15:.0f} °C).", 2,
+                      throttle_key="hot", throttle_myr=500)
+        elif F.get("hot_ocean") and 275.0 < cl.T_mean < 315.0:
+            F["hot_ocean"] = False
+            self._add(t, "climat", f"L'altération des roches a retiré le CO2 : le climat devient tempéré "
+                                   f"({cl.T_mean-273.15:.0f} °C).", 2, throttle_key="temperate", throttle_myr=500)
+        # atmosphère
+        if arep.f_o2 > 1e-3 and not F.get("goe"):
+            F["goe"] = True
+            recent["goe"] = t
+            oxygenic = self.bio is not None and "oxy" in self.bio.transitions
+            if not F.get("goe_ever"):
+                F["goe_ever"] = True
+                if oxygenic:
+                    self._add(t, "atmosphère", f"GRANDE OXYDATION : l'oxygène produit par la vie dépasse les puits "
+                                               f"volcaniques et s'accumule dans l'air ({arep.p_o2*1e3:.1f} mbar d'O2). "
+                                               f"Le méthane s'effondre.", 1)
+                else:
+                    self._add(t, "atmosphère", f"Oxygène abiotique : la vapeur d'eau photolysée perd son hydrogène "
+                                               f"dans l'espace et l'oxygène s'accumule ({arep.p_o2*1e3:.0f} mbar d'O2), "
+                                               f"sans aucune vie.", 1)
+            else:
+                self._add(t, "atmosphère", f"L'oxygène s'accumule de nouveau dans l'air ({arep.p_o2*1e3:.1f} mbar).",
+                          2, throttle_key="o2back", throttle_myr=500)
+        elif F.get("goe") and arep.f_o2 < 1e-5:
+            F["goe"] = False
+            self._add(t, "atmosphère", "L'oxygène disparaît de l'atmosphère.", 2, throttle_key="o2loss",
+                      throttle_myr=500)
+        if arep.uv_surface < 0.3 and not F.get("ozone"):
+            F["ozone"] = True
+            self._add(t, "atmosphère", "Une couche d'ozone se forme : la surface est protégée des UV.", 2)
+        if arep.stripped_bar > 0.01 and not F.get("stripping"):
+            F["stripping"] = True
+            self._add(t, "atmosphère", "Le vent stellaire arrache l'atmosphère (plus de bouclier magnétique ou "
+                                       "étoile trop active).", 2)
+        # continents et supercontinents
+        land = ~ocean_mask
+        cont_frac = g.fraction(self.tec.cont.reshape(g.shape))
+        if cont_frac > 0.02 and not F.get("continents"):
+            F["continents"] = True
+            self._add(t, "tectonique", "Les premiers continents (croûte granitique légère) émergent au-dessus "
+                                       "des arcs volcaniques.", 1)
+        land_frac = g.fraction(land)
+        if has_ocean and 0.05 < land_frac < 0.8 and int(t) % 5 == 0:
+            labels, sizes = g.label_components(land)
+            if len(sizes) > 0:
+                areas = np.bincount(labels.ravel()[labels.ravel() >= 0], weights=g.weights.ravel()[labels.ravel() >= 0])
+                big = areas.max() / max(areas.sum(), 1e-12)
+                if big > 0.75 and not F.get("superc"):
+                    F["superc"] = True
+                    self.supercontinent_name = self.names.landmass()
+                    self._add(t, "tectonique", f"Formation du supercontinent {self.supercontinent_name} : "
+                                               f"{big*100:.0f} % des terres émergées sont réunies.", 1)
+                elif big < 0.5 and F.get("superc"):
+                    F["superc"] = False
+                    self._add(t, "tectonique", f"Le supercontinent {self.supercontinent_name} se disloque.", 1)
+
+    # ============================================================ séries temporelles
+    def _record(self, t, s, ist, cl, arep, vrep, brep, liquid_frac, has_ocean, sea, ocean_frac, trep=None,
+                ocs=None, S=None, regime=None):
+        g = self.grid
+        rec = dict(t=t, age=t - self.t0, L_star=s.luminosity, R_star=s.radius, M_star=s.mass, phase=s.phase,
+                   a_au=self.a_au, insolation=S if S is not None else np.nan, rotation_h=self.rotation_h,
+                   obliquity=self.obliquity, water_oceans=self.water / EARTH_OCEAN_MASS,
+                   ocean_frac=ocean_frac, has_ocean=float(has_ocean))
+        if ist is not None:
+            rec.update(T_mantle=ist.T_mantle, T_core=ist.T_core, q_surface=ist.q_surface * 1e3,
+                       plate_speed=ist.plate_speed_cm_yr, dynamo=float(ist.dynamo), field=ist.field_strength,
+                       inner_core=ist.inner_core_fraction, radiogenic_tw=ist.radiogenic_tw,
+                       regime={"squishy": 0, "mobile": 1, "stagnant": 2}.get(regime or ist.regime, 1),
+                       mantle_water_oceans=self.interior.water_mantle / EARTH_OCEAN_MASS)
+        if cl is not None:
+            rec.update(T_mean=cl.T_mean, T_min=float(cl.T.min()), T_max=float(cl.T.max()),
+                       ice_frac=cl.ice_fraction, albedo=cl.albedo_mean, p_vapor=cl.p_vapor,
+                       precip_mean=g.mean(cl.precip), hadley=cl.hadley_deg)
+        if arep is not None:
+            rec.update(p_co2=arep.p_co2, p_o2=arep.p_o2, p_ch4=arep.p_ch4, p_h2=arep.p_h2, p_n2=arep.p_n2,
+                       p_dry=arep.p_dry, f_o2=arep.f_o2, weathering=arep.weathering_land + arep.weathering_sea,
+                       volcanic_co2=arep.volcanic_co2, uv=arep.uv_surface, carb_cont=self.atm.carb_cont,
+                       carb_sea=self.atm.carb_sea, org_buried=self.atm.org_buried)
+        if vrep is not None:
+            rec.update(magma_rate=vrep.magma_km3_yr, h2o_outgas=vrep.h2o_kg_myr)
+        if trep is not None:
+            rec.update(n_plates=trep.n_plates, cont_frac=g.fraction(self.tec.cont.reshape(g.shape)),
+                       sea_level=sea, land_frac=1.0 - ocean_frac)
+        if ocs is not None:
+            rec.update(gyre_sv=ocs.gyre_sv, current_max=ocs.max_speed)
+        if brep is not None and brep.alive:
+            gb = brep.guild_biomass
+            rec.update(biomass=brep.total_biomass, n_species=brep.n_species, n_strains=brep.n_strains,
+                       productivity=brep.productivity_rel, oxygenic=brep.oxygenic_rel, land_cover=brep.land_cover,
+                       extinctions=brep.extinctions, originations=brep.originations,
+                       **{f"guild_{i}": gb.get(name, 0.0) for i, name in enumerate(GUILDS)})
+            for k in ("T_opt", "size", "hetero", "resp", "oxygenic", "mutrate"):
+                rec[f"trait_{k}"] = brep.mean_traits.get(k, np.nan)
+        self.hist.record(**rec)
+
+    def _snapshot(self, t, elevation, sea, ocean_mask, cl, ocs, vrep, label=""):
+        if cl is None:
+            return
+        g = self.grid
+        bio = self.bio
+        snap = Snapshot(
+            time=float(t), elevation=elevation.astype(np.float32), sea_level=float(sea),
+            ocean=ocean_mask.copy(), T=cl.T.astype(np.float32),
+            ice=np.clip(cl.sea_ice + cl.snow, 0, 1).astype(np.float32),
+            plate_id=self.tec.plate_id.reshape(g.shape).astype(np.int16),
+            cont=self.tec.cont.reshape(g.shape).copy(), precip=cl.precip.astype(np.float32),
+            vents=vrep.vents.astype(np.float32),
+            psi=(ocs.psi.astype(np.float32) if ocs is not None else None),
+            biomass=(bio.biomass_map().astype(np.float32) if bio is not None and bio.alive else None),
+            vegetation=(bio.vegetation.reshape(g.shape).astype(np.float32) if bio is not None and bio.alive else None),
+            guild=(bio.guild_map.reshape(g.shape).copy() if bio is not None and bio.alive else None),
+            label=label)
+        if self.snapshots and abs(self.snapshots[-1].time - snap.time) < 1e-6:
+            self.snapshots[-1] = snap
+        else:
+            self.snapshots.append(snap)
+
+    # ================================================================== résumé
+    def _summary(self, t_end, runtime):
+        h = self.hist
+        acc, bulk = self.acc, self.bulk
+        out = {
+            "planète": self.planet_name,
+            "graine": self.cfg.seed,
+            "étoile": self.star.describe(),
+            "masse (M⊕)": round(acc.mass_earth, 3),
+            "rayon (km)": round(bulk.radius_m / 1e3),
+            "gravité (m/s²)": round(bulk.gravity, 2),
+            "orbite initiale (UA)": round(acc.a_au, 3),
+            "excentricité": round(acc.eccentricity, 3),
+            "journée initiale (h)": round(acc.spin_period_h, 1),
+            "obliquité initiale (°)": round(acc.obliquity_deg, 1),
+            "lune (masse relative)": round(acc.moon_mass_ratio, 4),
+            "noyau (fraction de masse)": round(bulk.core_mass_fraction, 3),
+            "eau initiale (océans terrestres)": round((bulk.water_surface_kg + bulk.water_mantle_kg) / EARTH_OCEAN_MASS, 3),
+            "fin de l'accrétion (Ma)": round(self.t_acc, 1),
+            "fin de la simulation": format_time(t_end),
+            "destin": self.fate,
+            "durée de calcul (s)": round(runtime, 1),
+        }
+        if h.n:
+            T = h["T_mean"]
+            ok = np.isfinite(T)
+            if ok.any():
+                out["température moyenne min/max (°C)"] = (round(float(np.nanmin(T)) - 273.15, 1),
+                                                          round(float(np.nanmax(T)) - 273.15, 1))
+            oc = h["has_ocean"]
+            ages = h["t"]
+            if np.nansum(oc) > 0:
+                dts = np.diff(np.concatenate([[self.t0], ages]))
+                out["durée avec océans liquides (Ga)"] = round(float((dts * (oc > 0)).sum()) / 1000.0, 2)
+        if self.bio is not None:
+            sp = self.bio.phylogeny()
+            out["apparition de la vie"] = format_time(sp[0].born) if sp else "—"
+            out["espèces apparues"] = len(sp)
+            ns = h["n_species"]
+            out["diversité maximale (espèces simultanées)"] = int(np.nanmax(ns)) if np.isfinite(ns).any() else 0
+            out["grandes transitions"] = {k: format_time(v) for k, v in self.bio.transitions.items()}
+            if self.bio.extinct_time is not None:
+                out["extinction de la vie"] = format_time(self.bio.extinct_time)
+        else:
+            out["apparition de la vie"] = "jamais"
+        return out
