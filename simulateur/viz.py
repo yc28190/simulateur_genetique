@@ -479,37 +479,68 @@ def make_animation(res, path, max_frames=60):
 
 
 # ================================================================ tout
-def plot_realtime(res, path):
-    """Séries annuelles de la phase temps réel."""
-    rt = res.realtime
-    if rt is None or rt.history.n == 0:
+REGIME_STYLE = {"G": ("géologique, sans vie", "#9c9c9c"), "A": ("stable (mutations fixées)", SERIES[0]),
+                "B": ("populations", SERIES[1]), "C": ("individus", SERIES[6])}
+
+
+def plot_clock(res, path):
+    """L'horloge adaptative : longueur de chaque pas au fil du temps, selon le régime."""
+    if not res.clock:
         return False
     setup_style()
-    h = rt.history
-    y = h["year"]
+    t = np.array([c[0] for c in res.clock])
+    dt = np.array([c[1] for c in res.clock], dtype=float)
+    reg = np.array([c[2] for c in res.clock])
+    fig, ax = plt.subplots(1, 1, figsize=(13, 4.6), constrained_layout=True)
+    for k in ("G", "A", "B", "C"):
+        m = reg == k
+        if m.any():
+            lab, col = REGIME_STYLE[k]
+            ax.scatter(t[m], dt[m], s=10 if k in ("G", "A") else 6, color=col, label=f"{lab} ({int(m.sum())} pas)",
+                       linewidths=0, alpha=0.8)
+    ax.set_yscale("log")
+    ax.set_ylabel("durée du pas (années)")
+    ax.set_xlabel("temps depuis la naissance de l'étoile (Ma)")
+    for y, lab in ((1.0 / 365.25, "1 jour"), (1.0 / 12.0, "1 mois"), (1.0, "1 an"), (1e3, "1000 ans"), (1e6, "1 Ma")):
+        ax.axhline(y, color=AXIS, lw=0.6, zorder=0)
+        ax.text(t.min(), y, f" {lab}", va="bottom", ha="left", fontsize=8, color=INK2)
+    ax.legend(loc="center right")
+    ax.set_title("Horloge adaptative : le temps ralentit quand un événement perturbe la vie", loc="left")
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return True
+
+
+def plot_episode(res, index, path):
+    """Séries d'un épisode rapide (pas de quelques jours à dix ans)."""
+    f = res.fine
+    if f is None or f.n == 0:
+        return False
+    m = f["episode"] == index
+    if not m.any():
+        return False
+    ep = next((e for e in res.episodes if e.index == index), None)
+    setup_style()
+    y = f["year"][m]
     fig, axes = plt.subplots(3, 2, figsize=(13, 9), sharex=True, constrained_layout=True)
     ax = axes.ravel()
 
     a = ax[0]
-    a.fill_between(y, h["T_min"] - 273.15, h["T_max"] - 273.15, color=SERIES[0], alpha=0.15, linewidth=0,
+    a.fill_between(y, f["T_min"][m] - 273.15, f["T_max"][m] - 273.15, color=SERIES[0], alpha=0.15, linewidth=0,
                    label="min–max")
-    a.plot(y, h["T_mean"] - 273.15, color=SERIES[0], label="moyenne")
+    a.plot(y, f["T_mean"][m] - 273.15, color=SERIES[0], label="moyenne")
     a.set_ylabel("°C")
     a.set_title("Température de surface", loc="left")
     a.legend(loc="upper left")
 
     a = ax[1]
-    for i, (k, lab) in enumerate((("p_co2", "CO2"), ("p_o2", "O2"), ("p_ch4", "CH4"))):
-        v = h[k]
-        if np.isfinite(v).any() and np.nanmax(v) > 0:
-            a.plot(y, np.maximum(v, 1e-12), color=SERIES[i], label=lab)
+    a.step(y, f["dt_years"][m], where="post", color=SERIES[6])
     a.set_yscale("log")
-    a.set_ylabel("bar")
-    a.set_title("Gaz de l'atmosphère", loc="left")
-    a.legend(loc="upper left")
+    a.set_ylabel("années")
+    a.set_title("Durée du pas", loc="left")
 
     a = ax[2]
-    stack = [np.nan_to_num(h[f"guild_{i}"]) for i in range(len(GUILDS))]
+    stack = [np.nan_to_num(f[f"guild_{i}"][m]) for i in range(len(GUILDS))]
     if any(st.any() for st in stack):
         a.stackplot(y, *stack, colors=SERIES[:len(GUILDS)], labels=GUILDS, linewidth=0)
         a.legend(loc="upper left", fontsize=8, ncol=2)
@@ -517,31 +548,36 @@ def plot_realtime(res, path):
     a.set_title("Biomasse par mode de vie", loc="left")
 
     a = ax[3]
-    a.plot(y, h["n_strains"], color=SERIES[6], label="génotypes (souches)")
-    a.plot(y, h["n_species"], color=SERIES[5], label="espèces")
+    ind = f["individuals"][m]
+    if np.isfinite(ind).any() and np.nanmax(ind) > 0:
+        a.plot(y, np.maximum(ind, 1.0), color=SERIES[7])
+        a.set_yscale("log")
+    a.set_ylabel("individus")
+    a.set_title("Nombre d'individus", loc="left")
+
+    a = ax[4]
+    a.plot(y, f["n_strains"][m], color=SERIES[6], label="génotypes (souches)")
+    a.plot(y, f["n_species"][m], color=SERIES[5], label="espèces")
     a.set_ylabel("nombre")
     a.set_title("Diversité", loc="left")
     a.legend(loc="upper left")
 
-    a = ax[4]
-    est = h["mutants_established"]
-    dy = np.diff(np.concatenate([[0.0], np.nan_to_num(est)]))
-    step = np.diff(np.concatenate([[0.0], y]))
-    a.plot(y, dy / np.maximum(step, 1e-9), color=SERIES[1], label="mutants établis par an")
-    a.set_ylabel("par an")
-    a.set_title("Mutations qui s'établissent", loc="left")
-    a.legend(loc="upper left")
-
     a = ax[5]
-    a.plot(y, h["aerosol"], color=SERIES[7], label="aérosols volcaniques (albédo ajouté)")
-    a.set_ylabel("albédo")
-    a.set_title("Éruptions et impacts", loc="left")
+    for i, (k, lab) in enumerate((("p_co2", "CO2"), ("p_o2", "O2"), ("p_ch4", "CH4"))):
+        v = f[k][m]
+        if np.isfinite(v).any() and np.nanmax(v) > 0:
+            a.plot(y, np.maximum(v, 1e-12), color=SERIES[i], label=lab)
+    a.set_yscale("log")
+    a.set_ylabel("bar")
+    a.set_title("Gaz de l'atmosphère", loc="left")
     a.legend(loc="upper left")
     for a in axes[-1]:
-        a.set_xlabel("années depuis l'apparition de la vie")
-    from .realtime import format_step
-    fig.suptitle(f"{res.planet_name} — phase temps réel ({rt.years:.1f} ans, pas de {format_step(rt.years_per_step)})",
-                 x=0.01, ha="left", fontsize=13, fontweight="bold", color=INK)
+        a.set_xscale("symlog", linthresh=0.1)
+        a.set_xlabel("années depuis le début de l'épisode (échelle logarithmique au-delà de 0,1 an)")
+    title = f"{res.planet_name} — épisode {index}"
+    if ep is not None:
+        title += f" : {ep.cause} ({ep.years:.1f} ans, {ep.steps} pas)"
+    fig.suptitle(title, x=0.01, ha="left", fontsize=13, fontweight="bold", color=INK)
     fig.savefig(path, dpi=110)
     plt.close(fig)
     return True
@@ -571,9 +607,13 @@ def render_all(res, outdir, animation=True):
         p = os.path.join(outdir, "relief_sequence.png")
         if plot_relief_sequence(res, p):
             files["relief"] = p
-    p = os.path.join(outdir, "temps_reel.png")
-    if plot_realtime(res, p):
-        files["temps_reel"] = p
+    p = os.path.join(outdir, "horloge.png")
+    if plot_clock(res, p):
+        files["horloge"] = p
+    if res.episodes:
+        p = os.path.join(outdir, "episode_1.png")
+        if plot_episode(res, res.episodes[0].index, p):
+            files["episode_1"] = p
     p = os.path.join(outdir, "phylogenie.png")
     if plot_phylogeny(res, p):
         files["phylogenie"] = p

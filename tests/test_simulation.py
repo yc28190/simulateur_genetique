@@ -7,10 +7,11 @@ from simulateur.simulation import Simulation
 
 
 def _petite(seed=11, **over):
-    return make_config("rapide", seed=seed, nlat=16, nlon=32, n_embryos=14, accretion_sim_years=300.0,
-                       max_time_myr=400.0, dt_myr=10.0, dt_early_myr=5.0, climate_iterations=40,
-                       prebiotic_reactors=2, prebiotic_steps=4, max_strains=40, verbose=False,
-                       **({"realtime_years": 3} | over))
+    params = dict(nlat=16, nlon=32, n_embryos=14, accretion_sim_years=300.0, max_time_myr=400.0, dt_myr=10.0,
+                  dt_early_myr=5.0, climate_iterations=40, prebiotic_reactors=2, prebiotic_steps=4, max_strains=40,
+                  verbose=False)
+    params.update(over)
+    return make_config("rapide", seed=seed, **params)
 
 
 def test_simulation_complete_reproductible():
@@ -40,12 +41,12 @@ def test_reproductible_entre_processus():
     # planète océanique imposée : la chimie prébiotique tourne (sensible à l'ordre des sets)
     code = ("from tests.test_simulation import _petite\n"
             "from simulateur.simulation import Simulation\n"
-            "s = Simulation(_petite(13, water_mass_fraction=6e-4))\n"
+            "s = Simulation(_petite(13, water_mass_fraction=6e-4, max_steps=60))\n"
             "r = s.run()\n"
             "assert s.prebio.total_reactor_time > 0\n"
             "print(r.planet_name, len(r.chronicle.events), repr(round(float(r.history['T_mean'][-1]), 6)),"
             " sum(x.n_catalyzed for x in s.prebio.reactors), s.prebio.max_length,"
-            " r.summary.get('apparition de la vie'))\n")
+            " r.summary.get('apparition de la vie'), len(r.clock), repr(round(r.clock[-1][1], 9)))\n")
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     outs = []
     for hs in ("1", "2"):
@@ -55,28 +56,33 @@ def test_reproductible_entre_processus():
     assert outs[0] == outs[1]
 
 
-def test_phase_temps_reel_et_reprise(tmp_path):
-    """La vie apparaît : la simulation passe en temps réel, puis reprend après sauvegarde."""
+def test_horloge_adaptative_et_reprise(tmp_path):
+    """La vie apparaît : le temps ralentit (jours, puis mois…) ; la simulation suspendue reprend."""
     import pickle
     from simulateur.report import write_report
-    sim = Simulation(_petite(13, water_mass_fraction=6e-4, realtime_years=2))
+    sim = Simulation(_petite(13, water_mass_fraction=6e-4, max_steps=60))
     res = sim.run()
-    rt = res.realtime
-    assert rt is not None and abs(rt.years - 2.0) < 1e-9
-    assert rt.history.n == 24                                  # pas d'un mois
-    assert np.allclose(np.diff(rt.history["year"]), 1.0 / 12.0)
-    # saisons : la température varie au fil des mois
-    assert np.ptp(rt.history["T_max"]) > 0.5
-    # la géologie s'est arrêtée à l'apparition de la vie
-    assert res.end_time == sim.realtime.h["t"]
+    assert res.paused and res.summary["apparition de la vie"] != "jamais"
+    reg = [c[2] for c in res.clock]
+    dts = np.array([c[1] for c in res.clock])
+    assert "G" in reg and "C" in reg and "B" in reg      # géologie, individus, populations
+    assert dts.min() < 0.01 and dts.max() >= 1e6          # de quelques jours à des millions d'années
+    assert sim.episode is not None or res.episodes
     page, images, data = write_report(res, str(tmp_path), animation=False)
-    assert "temps_reel" in images and "historique_temps_reel" in data
+    assert "horloge" in images and "historique_episodes" in data
+    # reprise exacte après sauvegarde
     sim2 = pickle.loads(pickle.dumps(sim))
-    res2 = sim2.continue_realtime(1)
-    assert abs(res2.realtime.years - 3.0) < 1e-9 and res2.realtime.history.n == 36
+    sim3 = pickle.loads(pickle.dumps(sim))
+    sim2.cfg.max_steps = sim3.cfg.max_steps = 25
+    r2, r3 = sim2.run(), sim3.run()
+    assert len(r2.clock) == len(res.clock) + 25
+    assert r2.clock == r3.clock
 
 
-def test_mode_vie_geologique():
-    res = Simulation(_petite(13, water_mass_fraction=6e-4, realtime=False)).run()
-    assert res.realtime is None
-    assert res.end_time > 300.0
+def test_regime_stable_apres_episode():
+    """Après l'apparition de la vie, l'épisode se termine et l'on revient aux pas géologiques."""
+    sim = Simulation(_petite(13, water_mass_fraction=6e-4, max_time_myr=130.0))
+    res = sim.run()
+    assert res.episodes and res.episodes[0].cause == "apparition de la vie"
+    assert res.episodes[0].end_reason
+    assert "A" in [c[2] for c in res.clock]                # régime stable, mutations fixées

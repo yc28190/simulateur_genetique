@@ -56,13 +56,9 @@ class SimConfig:
     bio_substep_myr: float = 0.5       # durée d'un sous-pas biologique (générations successives)
     mutants_per_myr: int = 30          # mutants individuels tirés par Ma (mode vie géologique)
 
-    # Phase 2 : temps réel après l'apparition de la vie
-    realtime: bool = True              # False : la vie évolue sur les temps géologiques (ancien mode)
-    realtime_years: float = 100.0      # années simulées en temps réel
-    realtime_step_years: float = 1.0 / 12.0   # pas de temps : un mois (au plus 5 ans)
-    realtime_mutants: int = 40         # mutants examinés par an
-    realtime_max_minutes: Optional[float] = None   # arrêt après ce temps de calcul (minutes)
-    realtime_record_every: int = 1     # enregistrement des séries tous les N pas
+    # Arrêt (la simulation peut ensuite être reprise là où elle s'est arrêtée)
+    max_minutes: Optional[float] = None    # temps de calcul maximal [minutes]
+    max_steps: Optional[int] = None        # nombre maximal de pas
 
     # Sorties
     snapshot_every_myr: float = 250.0

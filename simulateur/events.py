@@ -9,7 +9,7 @@ import numpy as np
 CATEGORIES = {
     "étoile": "★", "formation": "◎", "intérieur": "◉", "tectonique": "▲", "volcanisme": "♨",
     "climat": "☀", "océan": "≈", "atmosphère": "☁", "impact": "☄", "chimie": "⚗",
-    "vie": "✿", "évolution": "🧬", "extinction": "✝", "fin": "■",
+    "vie": "✿", "évolution": "🧬", "extinction": "✝", "fin": "■", "horloge": "⏱",
 }
 
 

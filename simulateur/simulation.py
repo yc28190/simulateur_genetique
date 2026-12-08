@@ -21,6 +21,8 @@ l'étoile.
 
 from __future__ import annotations
 
+import signal
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -41,13 +43,15 @@ from .interior import REGIME_NAMES, Interior
 from .names import NameGenerator
 from .ocean import OceanCirculation, solve_sea_level
 from .prebiotic import SITE_NAMES, PrebioticWorld
-from .realtime import RealTimePhase, format_step
+from .realtime import N_INDIVIDUAL_REGIME, Episode, format_step, format_year
 from .star import PHASE_NAMES, Star
 from .tectonics import Tectonics
 from .volcanism import EARTH_NEW_CRUST_AREA, Volcanism
 
 EARTH_CONT_VOL = 7.0e15     # aire × épaisseur de la croûte continentale terrestre [m²·km]
 EARTH_Q_CORE = 0.066        # flux de chaleur à la limite noyau-manteau terrestre [W/m²]
+IMPACT_EPISODE_GAP_MYR = 10.0   # écart minimal entre deux épisodes déclenchés par un impact
+REGIME_NAMES = {"G": "géologique, sans vie", "A": "stable", "B": "populations", "C": "individus"}
 BIO_FLUX_TAU_MYR = 30.0     # temps de réponse des flux biogéochimiques (nutriments, sédiments) [Ma]
 
 
@@ -87,7 +91,10 @@ class SimulationResult:
     grid: SphericalGrid
     runtime_s: float = 0.0
     transitions: dict = field(default_factory=dict)
-    realtime: object = None
+    episodes: list = field(default_factory=list)
+    fine: object = None
+    clock: list = field(default_factory=list)
+    paused: bool = False
 
 
 class Simulation:
@@ -107,6 +114,17 @@ class Simulation:
         self.destroyed = False
         self.flags: dict = {}
         self.bio: Biosphere | None = None
+        # horloge adaptative
+        self._L = None                  # état de la boucle (reprise après une suspension)
+        self.episode = None             # épisode rapide en cours
+        self.episodes: list = []
+        self.fine = History()           # séries des pas courts (épisodes)
+        self.clock: list = []           # (temps en Ma, pas en années, régime) de chaque pas
+        self._last_episode_end = -1e9
+        self._last_impact_episode = -1e9
+        self._paused = False
+        self._finished = False
+        self._runtime = 0.0
         self.supercontinent_name = None
 
     # ======================================================================= outils
@@ -205,33 +223,92 @@ class Simulation:
 
     # ================================================================== simulation
     def run(self) -> SimulationResult:
+        """Simule la planète avec une horloge unique à pas adaptatif.
+
+        Peut être rappelée après une suspension (Ctrl+C, ``max_minutes``, ``max_steps``) : la simulation
+        reprend exactement là où elle s'était arrêtée.
+        """
         wall0 = time.time()
-        self._setup()
         cfg = self.cfg
+        if self._L is None:
+            self._setup()
+            g = self.grid
+            t = self.t0
+            step = 0
+            next_snap = t
+            T_surf = 1500.0
+            liquid_frac = 1.0
+            cl = ocs = arep = None
+            bio_fluxes: dict = {}
+            has_ocean = False
+            ocean_mask = np.zeros(g.shape, dtype=bool)
+            dist_ocean = np.zeros(g.shape)
+            recent: dict = {}
+            T_prev_mean = None
+            elevation = sea = vrep = None
+        else:
+            L = self._L
+            t, step, next_snap, T_surf, liquid_frac = L["t"], L["step"], L["next_snap"], L["T_surf"], L["liquid_frac"]
+            cl, ocs, arep, bio_fluxes, has_ocean = L["cl"], L["ocs"], L["arep"], L["bio_fluxes"], L["has_ocean"]
+            ocean_mask, dist_ocean, recent, T_prev_mean = L["ocean_mask"], L["dist_ocean"], L["recent"], L["T_prev_mean"]
+            elevation, sea, vrep = L["elevation"], L["sea"], L["vrep"]
+            self._say(f"=== Reprise à {format_time(t)} ===")
         g = self.grid
         star = self.star
         rng = self.rs["misc"]
-        t = self.t0
-        step = 0
-        next_snap = t
         last_print = time.time()
+        self._paused = False
+        steps_this_run = 0
+        self._stop = False
+        old_handler = None
+        if threading.current_thread() is threading.main_thread():
+            def _handler(signum, frame):
+                self._stop = True
+            old_handler = signal.signal(signal.SIGINT, _handler)
 
-        # états précédents
-        T_surf = 1500.0
-        liquid_frac = 1.0
-        cl = None
-        ocs = None
-        arep = None
-        bio_fluxes: dict = {}
-        has_ocean = False
-        ocean_mask = np.zeros(g.shape, dtype=bool)
-        dist_ocean = np.zeros(g.shape)
-        recent: dict = {}
-        T_prev_mean = None
-        switch_realtime = False
-        handoff = None
+        def save():
+            self._L = dict(t=t, step=step, next_snap=next_snap, T_surf=T_surf, liquid_frac=liquid_frac, cl=cl,
+                           ocs=ocs, arep=arep, bio_fluxes=bio_fluxes, has_ocean=has_ocean, ocean_mask=ocean_mask,
+                           dist_ocean=dist_ocean, recent=recent, T_prev_mean=T_prev_mean, elevation=elevation,
+                           sea=sea, vrep=vrep)
 
         while True:
+            # ---------------------------------------------------------- arrêt demandé
+            why = None
+            if self._stop:
+                why = "interrompue par l'utilisateur"
+            elif cfg.max_minutes is not None and time.time() - wall0 > 60.0 * cfg.max_minutes:
+                why = f"{cfg.max_minutes:g} minutes de calcul écoulées"
+            elif cfg.max_steps is not None and steps_this_run >= cfg.max_steps:
+                why = f"{cfg.max_steps} pas effectués"
+            if why is not None:
+                self._paused = True
+                self.fate = (f"Simulation suspendue à {format_time(t)} ({why}) : elle peut être reprise là où elle "
+                             f"s'est arrêtée.")
+                break
+            steps_this_run += 1
+
+            # ----------------------------------------------- épisode rapide en cours
+            if self.episode is not None:
+                ep = self.episode
+                going = ep.step()
+                t = ep.t_myr
+                self.clock.append((t, ep.dt_yr, ep.regime))
+                if self.log is not None and time.time() - last_print > 5.0:
+                    last_print = time.time()
+                    b = self.bio
+                    n_ind = float(b.individuals(ep.cell_area).sum()) if b is not None and b.alive else 0.0
+                    self._say(f"  … épisode {ep.summary.index} ({ep.summary.cause}), {format_year(ep.year)} | pas "
+                              f"{format_step(ep.dt_yr)} | régime {REGIME_NAMES[ep.regime]} | "
+                              f"T = {ep.cl.T_mean-273.15:5.1f} °C | {n_ind:.1e} individus")
+                if not going:
+                    bio_fluxes = dict(ep.bio_fluxes)
+                    self._end_episode(ep)
+                save()
+                continue
+
+            start_cause = None
+            pending_impact = None
             # ----------------------------------------------------------- pas de temps
             age = t - self.t0
             dt = cfg.dt_early_myr if age < 300.0 else cfg.dt_myr
@@ -363,6 +440,9 @@ class Simulation:
                 if imp.kill_fraction > 0.05:
                     recent["impact"] = t_new
                     stress.append("impact d'astéroïde")
+                    if (self.bio is not None and self.bio.alive and start_cause is None
+                            and t_new - self._last_impact_episode > IMPACT_EPISODE_GAP_MYR):
+                        pending_impact = imp
                     if self.bio is not None and self.bio.alive:
                         if imp.ocean_vaporized > 0.9 and has_ocean:
                             self.bio.sterilize(t_new)
@@ -379,6 +459,9 @@ class Simulation:
             if self.destroyed:
                 t = t_new
                 break
+            if pending_impact is not None and self.bio is not None and self.bio.last_kill >= 0.5:
+                start_cause = f"impact d'un bolide de {pending_impact.diameter_km:.0f} km"
+                self._last_impact_episode = t_new
 
             # ------------------------------------------------------------ niveau marin
             elevation = self.tec.elevation(t_new)
@@ -492,12 +575,12 @@ class Simulation:
                     self._add(t_new, "chimie", n, 2)
                 if ev is not None:
                     self._abiogenesis(t_new, ev, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant)
-                    if cfg.realtime:
-                        switch_realtime = True
+                    start_cause = "apparition de la vie"
 
             # ---------------------------------------------------------------- biosphère
             brep = None
-            if self.bio is not None and (self.bio.alive or self.bio.refuge is not None) and not switch_realtime:
+            if (self.bio is not None and (self.bio.alive or self.bio.refuge is not None)
+                    and start_cause != "apparition de la vie"):
                 hint = list(dict.fromkeys(stress))
                 if self.flags.get("snowball"):
                     hint.append("glaciation globale")
@@ -509,9 +592,15 @@ class Simulation:
                     hint.append("chaleur extrême")
                 env = self._bio_env(cl, ocean_mask if has_ocean else np.zeros(g.shape, bool), vrep, ocs,
                                     coast_oc, arep, reductant)
-                brep = self.bio.step(t_new, dt, env, stress_hint=", ".join(hint[:2]))
+                # régime stable : écologie à l'équilibre, mutations fixées à leur taux théorique
+                brep = self.bio.step_stable(t_new, dt * 1e6, env, self.area2d.ravel(),
+                                            stress_hint=", ".join(hint[:2]))
                 for cat, msg in brep.events:
                     self._add(t_new, cat, msg, 1 if cat in ("évolution", "extinction") else 2)
+                    if start_cause is None and cat == "évolution":
+                        start_cause = "innovation : " + msg.split(" :")[0].lower()
+                    elif start_cause is None and msg.startswith("Extinction de masse"):
+                        start_cause = "extinction de masse"
                 bio_fluxes = self._relax_fluxes(bio_fluxes, brep.fluxes if brep.alive else {}, dt)
                 if not self.bio.alive and self.bio.refuge is None and not self.flags.get("life_dead"):
                     self.flags["life_dead"] = True
@@ -522,11 +611,18 @@ class Simulation:
             # ------------------------------------------------------------- chronique
             self._state_events(t_new, s, ist, cl, arep, ocean_mask, has_ocean, had_ocean, liquid_frac, recent,
                                regime, T_eq)
+            if self.bio is not None and self.bio.alive and start_cause is None:
+                if recent.get("goe") == t_new:
+                    start_cause = "oxygénation de l'atmosphère"
+                elif (T_prev_mean is not None and abs(cl.T_mean - T_prev_mean) > 5.0
+                      and t_new - self._last_episode_end > 20.0):
+                    start_cause = "changement climatique brutal"
             T_prev_mean = cl.T_mean
 
             # ----------------------------------------------------------------- bilan
             t = t_new
             step += 1
+            self.clock.append((t, dt * 1e6, "A" if (self.bio is not None and self.bio.alive) else "G"))
             self._record(t, s, ist, cl, arep, vrep, brep, liquid_frac, has_ocean, sea, ocean_frac, trep=trep,
                          ocs=ocs, S=S, regime=regime)
             if t >= next_snap:
@@ -540,17 +636,16 @@ class Simulation:
                 self._say(f"  … {format_time(t):>9} | T = {cl.T_mean-273.15:6.1f} °C | océans "
                           f"{ocean_frac*100:4.0f} % | CO2 {pr['CO2']:.2e} bar | O2 {arep.p_o2:.1e} bar{life}")
 
-            # --------------------------------------------- passage à la phase temps réel
-            if switch_realtime:
-                handoff = dict(t=t, S=S, xuv=xuv, T_eq=T_eq, ist=ist, regime=regime, elevation=elevation,
-                               sea=sea, ocean_mask=ocean_mask, land=land, V_liq=V_liq, vrep=vrep, cl=cl,
-                               ocs=ocs, arep=arep, reductant=reductant, coast_oc=coast_oc,
-                               dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
-                               p_w_max=p_w_max, water_factor=water_factor, liquid_frac=liquid_frac,
-                               spreading_rel=spreading_rel)
-                self._add(t, "vie", "La simulation géologique s'arrête : la planète est désormais suivie en "
-                                    "temps réel, année après année.", 1)
-                break
+            # ---------------------------------------- perturbation : le temps ralentit
+            if start_cause is not None and self.bio is not None and self.bio.alive and has_ocean:
+                h = dict(t=t, S=S, xuv=xuv, T_eq=T_eq, ist=ist, regime=regime, elevation=elevation,
+                         sea=sea, ocean_mask=ocean_mask, land=land, V_liq=V_liq, vrep=vrep, cl=cl,
+                         ocs=ocs, arep=arep, reductant=reductant, coast_oc=coast_oc,
+                         dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
+                         p_w_max=p_w_max, water_factor=water_factor, liquid_frac=liquid_frac,
+                         spreading_rel=spreading_rel, bio_fluxes=bio_fluxes)
+                self._start_episode(h, start_cause)
+            save()
 
             # ------------------------------------------------------- fin de l'histoire
             if s.phase == 5 and t > star.t_wd + 300.0:
@@ -561,44 +656,41 @@ class Simulation:
                 self._add(t, "fin", self.fate, 1)
                 break
 
-        # instantané final
-        try:
-            self._snapshot(t, elevation, sea, ocean_mask, cl, ocs, vrep, label="final")
-        except (NameError, UnboundLocalError):
-            pass
-        self.realtime = None
-        if handoff is not None:
-            self.realtime = RealTimePhase(self, handoff, years_per_step=cfg.realtime_step_years,
-                                          n_candidates=cfg.realtime_mutants,
-                                          record_every=cfg.realtime_record_every)
-            self._say(f"=== Phase temps réel : {cfg.realtime_years:g} ans par pas de "
-                      f"{format_step(self.realtime.dt_yr)} (Ctrl+C pour arrêter) ===")
-            self.realtime.run(cfg.realtime_years, max_minutes=cfg.realtime_max_minutes)
-            self._finish_realtime()
+        if old_handler is not None:
+            signal.signal(signal.SIGINT, old_handler)
+        save()
+        if not self._paused:
+            self._finished = True
+            try:
+                self._snapshot(t, elevation, sea, ocean_mask, cl, ocs, vrep, label="final")
+            except (NameError, UnboundLocalError, AttributeError, TypeError):
+                pass
         return self._result(t, wall0)
 
-    def continue_realtime(self, years, max_minutes=None):
-        """Reprend la phase temps réel pour ``years`` années de plus (après une sauvegarde)."""
-        wall0 = time.time()
-        if self.realtime is None:
-            raise ValueError("cette simulation n'a pas de phase temps réel à reprendre")
-        self._say(f"=== Reprise de la phase temps réel : {years:g} ans de plus (Ctrl+C pour arrêter) ===")
-        self.realtime.run(years, max_minutes=max_minutes)
-        self._finish_realtime()
-        return self._result(self._t_end, wall0, runtime_add=self._runtime)
+    # ============================================================ horloge adaptative
+    def _start_episode(self, h, cause):
+        idx = len(self.episodes) + 1
+        self.episode = Episode(self, h, idx, cause)
+        n_ind = float(self.bio.individuals(self.area2d.ravel()).sum()) if self.bio is not None else 0.0
+        rythm = "jour après jour" if n_ind < N_INDIVIDUAL_REGIME else "mois après mois"
+        self._add(h["t"], "horloge", f"Le temps ralentit (épisode {idx}, {cause}) : la planète est suivie "
+                                     f"{rythm}.", 2)
 
-    def _finish_realtime(self):
-        rt = self.realtime.res
-        name = self.planet_name
-        years = f"{int(round(rt.years)):,}".replace(",", " ")
-        self.fate = f"Phase temps réel {rt.end_reason}, {years} ans après l'apparition de la vie sur {name}."
+    def _end_episode(self, ep):
+        sm = ep.summary
+        self.episodes.append(sm)
+        self.episode = None
+        self._last_episode_end = ep.t_myr
+        self._add(ep.t_myr, "horloge", f"Fin de l'épisode {sm.index} après {sm.years:.1f} ans ({sm.end_reason}) : "
+                                       f"{sm.steps} pas, de {format_step(sm.dt_min)} à {format_step(sm.dt_max)}. "
+                                       f"Le temps accélère de nouveau.", 2)
 
-    def _result(self, t, wall0, runtime_add=0.0):
+    def _result(self, t, wall0):
         cfg = self.cfg
         star = self.star
         self._t_end = t
-        runtime = time.time() - wall0 + runtime_add
-        self._runtime = runtime
+        self._runtime += time.time() - wall0
+        runtime = self._runtime
         species = self.bio.phylogeny() if self.bio is not None else []
         summary = self._summary(t, runtime)
         self._say(f"=== Fin : {format_time(t)} simulés en {runtime:.0f} s ===")
@@ -607,7 +699,8 @@ class Simulation:
                                 snapshots=self.snapshots, species=species, fate=self.fate, end_time=t,
                                 summary=summary, grid=self.grid, runtime_s=runtime,
                                 transitions=dict(self.bio.transitions) if self.bio else {},
-                                realtime=self.realtime.res if self.realtime is not None else None)
+                                episodes=list(self.episodes) + ([self.episode.summary] if self.episode else []),
+                                fine=self.fine, clock=list(self.clock), paused=self._paused)
 
     @staticmethod
     def _relax_fluxes(old, new, dt, tau=BIO_FLUX_TAU_MYR):
@@ -641,6 +734,7 @@ class Simulation:
         if self.bio is None:
             self.bio = Biosphere(self.grid, self.rs["biosphere"], self.names, max_strains=self.cfg.max_strains,
                                  substep_myr=self.cfg.bio_substep_myr, mutants_per_myr=self.cfg.mutants_per_myr)
+            self.bio.set_cell_area(self.area2d.ravel())
         env = self._bio_env(cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant)
         sp = self.bio.seed(t, ev.cell, ev.kind, ev.T, ev.sequences, env, expression=ev.expression)
         la = np.degrees(self.grid.LAT.ravel()[ev.cell])
@@ -927,21 +1021,23 @@ class Simulation:
                 out["extinction de la vie"] = format_time(self.bio.extinct_time)
         else:
             out["apparition de la vie"] = "jamais"
-        rt = getattr(self, "realtime", None)
-        if rt is not None:
-            r = rt.res
-            out["phase temps réel"] = (f"{r.years:.1f} ans ({r.years / r.years_per_step:.0f} pas de "
-                                       f"{format_step(r.years_per_step)}, {r.end_reason})")
-            hh = r.history
-            if hh.n:
-                gens = hh["generations"]
-                if np.isfinite(gens).any():
-                    out["générations par an (moyenne)"] = round(float(np.nanmean(gens)), 1)
-                ns_rt = hh["n_species"]
-                if np.isfinite(ns_rt).any():
-                    out["diversité maximale (espèces simultanées)"] = int(max(
-                        out.get("diversité maximale (espèces simultanées)", 0), np.nanmax(ns_rt)))
-                T = hh["T_mean"]
-                out["température en temps réel min/max (°C)"] = (round(float(np.nanmin(T)) - 273.15, 1),
-                                                                  round(float(np.nanmax(T)) - 273.15, 1))
+        # horloge adaptative
+        if self.clock:
+            reg = np.array([c[2] for c in self.clock])
+            dts = np.array([c[1] for c in self.clock], dtype=float)
+            parts = []
+            for k in ("G", "A", "B", "C"):
+                m = reg == k
+                if m.any():
+                    parts.append(f"{REGIME_NAMES[k]} : {int(m.sum())} pas")
+            out["horloge : pas par régime"] = " ; ".join(parts)
+            out["horloge : pas le plus court / le plus long"] = (f"{format_step(float(dts.min()))} / "
+                                                              f"{format_step(float(dts.max()))}")
+        eps = list(self.episodes) + ([self.episode.summary] if self.episode else [])
+        if eps:
+            out["épisodes rapides"] = len(eps)
+            out["durée totale des épisodes (années)"] = round(float(sum(e.years for e in eps)), 1)
+            gens = self.fine["generations"]
+            if np.isfinite(gens).any():
+                out["générations par an (moyenne pendant les épisodes)"] = round(float(np.nanmean(gens)), 1)
         return out

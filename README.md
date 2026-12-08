@@ -22,14 +22,14 @@ modèles physiques et chimiques simplifiés mais quantitatifs :
   phylogénie. La vie modifie aussi la planète : elle peut oxygéner
   l'atmosphère, piéger le carbone ou verdir les continents.
 
-La simulation se déroule en **deux phases** :
+La simulation n'a **qu'une horloge**, de la formation de la planète à sa destruction, et son pas s'adapte à
+la situation :
 
-1. **Phase géologique**, par pas de 1 à 10 millions d'années : de la formation de la planète jusqu'à
-   l'apparition de la vie, ou jusqu'à sa destruction si la vie n'apparaît jamais.
-2. **Phase temps réel**, si la vie apparaît : la planète est suivie mois après mois, avec ses saisons. Le
-   climat, les éruptions, l'atmosphère, les courants et les populations vivantes (générations, mutations,
-   sélection) évoluent à chaque pas d'un mois. Cette phase dure le nombre d'années demandé, s'arrête si la vie s'éteint,
-   et peut être interrompue à tout moment (Ctrl+C) puis reprise.
+* quand tout est stable, le temps passe très vite, par pas de plusieurs millions d'années, et la vie évolue de
+  mutation fixée en mutation fixée ;
+* quand un événement perturbe la planète (apparition de la vie, impact, climat qui bascule, innovation
+  majeure, oxygénation), le temps ralentit. La planète est suivie de jour en jour tant que la vie compte peu
+  d'individus, puis de mois en mois et d'année en année, avec ses saisons, jusqu'au retour au calme.
 
 Rien n'est scénarisé. Chaque graine aléatoire produit une planète différente : un monde-océan, un désert sec,
 une Vénus étouffante, une boule de glace ou une planète vivante. Elle finit avalée par son étoile géante,
@@ -69,12 +69,9 @@ python -m simulateur --seed 42 --preset rapide
 | `--embryos N` | nombre d'embryons planétaires au départ de l'accrétion |
 | `--grid 48x96` | résolution de la grille de surface |
 | `--out DOSSIER` | dossier de sortie (par défaut `sorties/planete_<graine>`) |
-| `--annees N` | années simulées en temps réel après l'apparition de la vie (100 par défaut) |
-| `--pas-mois X` | pas de temps de la phase temps réel, en mois (1 par défaut) |
-| `--pas-annees X` | pas de temps de la phase temps réel, en années (au plus 5) ; remplace `--pas-mois` |
-| `--duree-max M` | arrête proprement la phase temps réel après M minutes de calcul |
-| `--continuer DOSSIER` | reprend la phase temps réel sauvegardée dans `DOSSIER`, pour `--annees` de plus |
-| `--vie-geologique` | pas de phase temps réel : la vie évolue sur les temps géologiques (ancien mode) |
+| `--duree-max M` | suspend la simulation après M minutes de calcul (reprise avec `--continuer`) |
+| `--pas-max N` | suspend la simulation après N pas (reprise avec `--continuer`) |
+| `--continuer DOSSIER` | reprend la simulation suspendue dans `DOSSIER`, exactement là où elle s'était arrêtée |
 | `--no-animation` | ne produit pas le GIF animé |
 | `--quiet` | n'affiche que le résumé final |
 
@@ -87,24 +84,23 @@ processeur, figures et rapport compris :
 | `standard` (par défaut) | 48 × 96 | 5 à 10 minutes |
 | `fin` | 64 × 128 | 30 minutes à 1 heure (estimation) |
 
-Ces durées valent pour une planète sans vie, ou avec `--vie-geologique`. Quand la vie apparaît, la phase
-géologique s'arrête à ce moment (souvent après quelques secondes de calcul), puis la phase temps réel coûte
-environ 0,16 seconde par année simulée en `rapide`, avec des pas d'un mois : 10 minutes de calcul
-simulent environ 3800 ans.
+Ces durées valent pour une planète sans vie. Quand la vie apparaît, chaque épisode rapide coûte de quelques
+secondes à quelques minutes. Sur la graine 1 en `rapide`, 15 minutes de calcul ont mené la planète de sa
+formation à 915 Ma, avec 14 épisodes. Une vie complète de planète vivante demande donc plutôt une à deux heures
+en `rapide`.
 
-### La phase temps réel
+### Suspendre et reprendre
 
 ```bash
-python -m simulateur --seed 1 --preset rapide --annees 5000
+python -m simulateur --seed 1 --preset rapide --duree-max 10
 ```
 
-* **Arrêt** : Ctrl+C termine le mois en cours, puis écrit le rapport normalement. `--duree-max 10` arrête
-  de même après 10 minutes de calcul.
-* **Sauvegarde** : à la fin, l'état complet est sauvegardé dans `etat.pkl`, dans le dossier de sortie.
-* **Reprise** : on continue autant d'années que l'on veut, puis le rapport est réécrit :
+* **Suspendre** : Ctrl+C termine le pas en cours ; `--duree-max` et `--pas-max` suspendent de même. Le rapport
+  est écrit normalement et l'état complet est sauvegardé dans `etat.pkl`, dans le dossier de sortie.
+* **Reprendre** : la simulation repart exactement là où elle s'était arrêtée, puis le rapport est réécrit :
 
 ```bash
-python -m simulateur --continuer sorties/planete_1 --annees 10000
+python -m simulateur --continuer sorties/planete_1 --duree-max 30
 ```
 
 Exemples :
@@ -145,16 +141,16 @@ write_report(res, "sorties/essai")
 | `historique.csv` | séries temporelles : température, pressions partielles, niveau marin, flux de chaleur, biomasse, diversité… |
 | `especes.csv` | toutes les espèces apparues : parent, dates, mode de vie, organisation, génome fondateur |
 | `resume.json` | résumé, configuration complète et liste des événements |
-| `historique_temps_reel.csv` | phase temps réel : séries annuelles (climat, gaz, biomasse, diversité, mutations, traits moyens) |
-| `chronique_temps_reel.txt` | phase temps réel : éruptions, impacts, innovations et extinctions, datées en années |
-| `etat.pkl` | état sauvegardé pour reprendre la phase temps réel (`--continuer`) |
+| `horloge.csv` | durée et régime de chaque pas (géologique, stable, populations, individus) |
+| `historique_episodes.csv` | épisodes rapides, pas par pas : climat, gaz, biomasse, individus, diversité, mutations |
+| `etat.pkl` | état d'une simulation suspendue, pour la reprendre (`--continuer`) |
 | `figures/` | cartes (relief, température, courants, pluie, plaques, biomasse), séquence du relief, séries, phylogénie, géophysique, accrétion et animation |
 
 ## Ce que l'on observe
 
-Voici le bilan de 16 graines (1 à 16) en préréglage `rapide`, sur les 4 premiers milliards d'années. Les
-résultats sur l'évolution de la vie viennent du mode `--vie-geologique` : en temps réel, quelques milliers
-d'années ne suffisent pas à voir apparaître de nouveaux métabolismes.
+Voici le bilan de 16 graines (1 à 16) en préréglage `rapide`, sur les 4 premiers milliards d'années, avec
+la version précédente du modèle (avant l'horloge adaptative). Avec l'horloge adaptative, qui évalue toutes les
+mutations possibles, les innovations arrivent beaucoup plus vite : voir les limites ci-dessous.
 
 * toutes les planètes ont eu des océans, et un réseau autocatalytique est apparu presque partout ;
 * la vie est apparue sur 9 planètes, de 14 à 152 Ma après la formation de l'étoile : là où des membranes se
@@ -195,7 +191,7 @@ simulateur/
   names.py        noms générés pour la planète, les continents et les espèces
   events.py       chronique et séries temporelles
   simulation.py   boucle principale qui couple tous les modules (phase géologique)
-  realtime.py     phase temps réel : pas d'un an, climat transitoire, éruptions, populations
+  realtime.py     épisodes rapides de l'horloge adaptative : pas de jours à années, saisons, éruptions
   viz.py          figures Matplotlib
   report.py       rapport HTML, CSV et JSON
   __main__.py     interface en ligne de commande
@@ -218,8 +214,8 @@ Les tests vérifient notamment :
 * la conservation du volume des océans et l'intensification des courants de bord ouest ;
 * la détection des ensembles autocatalytiques et la génétique ;
 * la sélection naturelle, les vésicules, la fixation des mutants et le premier génome chimique ;
-* une simulation complète et reproductible, la génération du rapport, et le passage en temps réel avec
-  sauvegarde et reprise.
+* une simulation complète et reproductible, la génération du rapport, l'horloge adaptative (individus,
+  populations, régime stable) et la reprise exacte d'une simulation suspendue.
 
 ## Limites
 
@@ -228,11 +224,13 @@ paramétré, souvent à l'échelle de la cellule (plusieurs centaines de kilomè
 (un à dix millions d'années). Le simulateur cherche à reproduire les grands mécanismes et leurs ordres de
 grandeur, pas les détails. Par exemple :
 
-* le climat est une moyenne annuelle, sans saisons ni météo ;
-* en temps réel, ce qui évolue en millions d'années (continents, manteau, étoile) est gelé ;
-* en temps réel, les grandes innovations (nouveaux métabolismes) demandent des millions d'années : elles
-  sont hors d'atteinte en quelques milliers d'années simulées. On y voit surtout l'adaptation des
-  populations à leur environnement ;
+* le climat est une moyenne annuelle en régime stable ; les saisons ne sont résolues que pendant les épisodes,
+  et il n'y a pas de météo ;
+* pendant un épisode, ce qui évolue en millions d'années (continents, manteau, étoile) est gelé ;
+* avec des gènes de 16 bits, une enzyme active n'est jamais qu'à quelques mutations de distance. Comme toutes
+  les mutations possibles sont évaluées, les grandes innovations (méthanogenèse, photosynthèses) arrivent en
+  quelques années après l'apparition de la vie : bien trop vite. Des fonctions issues de la chimie propre à
+  chaque planète, dans un espace de séquences beaucoup plus vaste, doivent corriger cela ;
 * l'océan est une seule couche ;
 * la génétique est abstraite : des gènes de 16 bits, pas de l'ADN ;
 * la chimie prébiotique utilise un alphabet de deux lettres.

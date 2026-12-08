@@ -49,6 +49,8 @@ from .names import NameGenerator
 SPECIATION_BITS = 10
 MUTANT_BIOMASS = 1e-4       # biomasse d'une lignée mutante qui vient de s'établir (dans sa cellule)
 P_DRIFT = 0.02              # probabilité d'établissement d'un mutant neutre (dérive génétique)
+P_DUP = 0.08                # part des mutations qui dupliquent un gène d'enzyme sur un autre
+P_HGT = 0.05                # part des mutations qui sont des transferts horizontaux de gènes
 BIOMASS_KG_PER_M2 = 0.01    # biomasse 1 (unité interne) = 10 g/m², ordre de grandeur du plancton marin
 GUILDS = ["chimiolithotrophe", "méthanogène", "phototrophe anoxygénique", "phototrophe oxygénique",
           "hétérotrophe anaérobie", "hétérotrophe aérobie"]
@@ -114,7 +116,8 @@ class BioReport:
     alive: bool = True
     mutants_tried: int = 0
     mutants_established: int = 0
-    generations: float = 0.0       # générations par an, moyenne pondérée par la biomasse (temps réel)
+    generations: float = 0.0       # générations par an, moyenne pondérée par la biomasse
+    individuals: float = 0.0       # nombre total d'individus
 
 
 class Biosphere:
@@ -130,6 +133,7 @@ class Biosphere:
         self.mut_tried = 0
         self.mut_established = 0
         self._eff = None
+        self._cell_area = None       # aires des cellules [m²], fixées par set_cell_area
         C = grid.size
         self.C = C
         self.genomes = np.zeros((0, gen.N_LOCI), dtype=np.uint16)
@@ -173,11 +177,19 @@ class Biosphere:
         # une vésicule est microscopique : la première cellule a la taille d'une bactérie
         g[gen.SIZE] = gen.gray_encode(0.0)
         b = np.zeros(self.C)
-        b[cell] = 1e-2
+        if self._cell_area is not None:
+            # une seule protocellule : la population part d'un individu
+            b[cell] = self.body_mass_kg(0.0) / (BIOMASS_KG_PER_M2 * self._cell_area[cell])
+        else:
+            b[cell] = 1e-2
         self._add_strain(g, b, t, parent_species=None)
         self.alive = True
         self.extinct_time = None
         return self.species[self.strain_species[0]]
+
+    def set_cell_area(self, cell_area):
+        """Aires des cellules [m²] : nécessaires pour compter les individus."""
+        self._cell_area = np.asarray(cell_area, dtype=float).ravel()
 
     def _seed_cell(self, cell, kind, env):
         """Cellule où la première population s'installe : un habitat proche du site d'origine.
@@ -338,6 +350,14 @@ class Biosphere:
             "o2_cell": f_o2 * np.where(ocean, 1.0 - 0.97 * np.clip(env.vents, 0.0, 1.0), 1.0),
         }
 
+    @staticmethod
+    def _ctx_cells(ctx: dict, cells) -> dict:
+        """Contexte restreint à quelques cellules (évaluation rapide de nombreux mutants)."""
+        out = dict(ctx)
+        for k in ("ocean", "land", "R_light", "R_h2", "R_abio", "T_eff", "T_bad", "o2_cell"):
+            out[k] = ctx[k][cells]
+        return out
+
     def _efficiency(self, ph: dict, ctx: dict) -> dict:
         """Efficacités des souches pour chaque ressource et chaque cellule (tableaux (S, C)).
 
@@ -434,7 +454,7 @@ class Biosphere:
             B3 = B3 - out + inc
         return B3.reshape(S, self.C)
 
-    def _compete(self, eff, R_h2, R_light, R_abio):
+    def _compete(self, eff, R_h2, R_light, R_abio, floor=1e-6):
         """Compétition pour les ressources (dynamique de réplicateur) : c'est la sélection naturelle.
 
         La part d'une ressource R revenant à la souche s est B_s e_s / Σ B e ; son gain vaut
@@ -453,7 +473,8 @@ class Biosphere:
         R_org = (0.3 * (h_h2.sum(axis=0) + h_l.sum(axis=0)) + R_abio).astype(np.float32)
         h_o, tot_o = gain(eff["e_o"], R_org)
         Bn = h_h2 + h_l + h_o
-        Bn[Bn < 1e-6] = 0.0
+        if floor > 0:
+            Bn[Bn < floor] = 0.0
         self.B = Bn
         return {"h_h2": h_h2, "h_l": h_l, "R_org": R_org, "B_prev": B, "B_next": Bn,
                 "T_h2": tot_h2, "T_l": tot_l, "T_o": tot_o}
@@ -649,22 +670,61 @@ class Biosphere:
             B3 = B3 + coef * (nb - B3)
         return B3.reshape(S, self.C)
 
-    def step_realtime(self, t, years, env: BioEnv, cell_area, n_candidates=40, stress_hint="") -> BioReport:
-        """Un pas de temps réel (quelques années au plus) : dynamique des populations.
+    # ------------------------------------------------------------- dynamique fine
+    def _population_step(self, years, env, ctx, cell_area, ph):
+        """Transport, compétition et croissance logistique sur un pas court ; renvoie (récoltes, G)."""
+        self.B = self._advect_years(self.B, env, years, cell_area)
+        self.B = self._diffuse_years(self.B, ph, years, cell_area)
+        hv = self._compete(self._eff, ctx["R_h2"], ctx["R_light"], ctx["R_abio"], floor=0.0)
+        mass = self.body_mass_kg(ph["size"])
+        G = years / self.generation_time_yr(mass)                       # générations dans le pas
+        occ = np.flatnonzero(hv["B_prev"].sum(axis=0) > 0)              # cellules habitées
+        B0 = hv["B_prev"][:, occ].astype(np.float64)
+        B1 = self.B[:, occ].astype(np.float64)
+        pos = B0 > 0
+        with np.errstate(divide="ignore", invalid="ignore"):
+            gbar = B1.sum(axis=0) / np.maximum(B0.sum(axis=0), 1e-300)
+            rel = np.where(pos, B1 / np.maximum(B0, 1e-300) / np.maximum(gbar[None, :], 1e-300), 1.0)
+            logw = np.where(pos, np.log(np.where(pos, B0, 1.0))
+                            + np.clip(G[:, None] * np.log(np.maximum(rel, 1e-300)), -700.0, 700.0), -np.inf)
+        mx = logw.max(axis=0)
+        wts = np.where(pos, np.exp(logw - mx[None, :]), 0.0)
+        wts /= np.maximum(wts.sum(axis=0), 1e-300)[None, :]
+        # croissance logistique : au plus un doublement par génération jusqu'à la capacité K des ressources
+        K = B1.sum(axis=0)
+        tot0 = B0.sum(axis=0)
+        G_cell = (B0 * G[:, None]).sum(axis=0) / np.maximum(tot0, 1e-300)
+        r = np.log(2.0) * np.minimum(G_cell, 2000.0)
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+            grow = K / (1.0 + (K / np.maximum(tot0, 1e-300) - 1.0) * np.exp(-r))
+            decline = K + (tot0 - K) * np.exp(-np.minimum(G_cell, 50.0))
+        tot1 = np.where(tot0 < K, grow, decline)
+        tot1 = np.where((tot0 > 0) & np.isfinite(tot1), tot1, 0.0)
+        Bo = wts * tot1[None, :]
+        # démographie : on compte des individus entiers ; les petites populations fluctuent au hasard
+        conv = BIOMASS_KG_PER_M2 * cell_area[occ][None, :] / mass[:, None]
+        N = Bo * conv
+        small = (N > 0) & (N < 1e6)
+        if small.any():
+            N[small] = self.rng.poisson(N[small])
+            Bo = np.where(small, N / conv, Bo)
+        B = np.zeros_like(self.B)
+        B[:, occ] = Bo
+        self.B = B.astype(np.float32)
+        return hv, G
 
-        1. Écologie : la compétition pour les ressources (réplicateur) donne, pour chaque souche et
-           chaque cellule, sa croissance par génération relative à la communauté. Sur l'année, une
-           souche fait G = durée / temps de génération générations : sa fréquence est multipliée par
-           (g / ḡ)^G. La biomasse totale d'une cellule tend vers ce que permettent ses ressources.
-        2. Démographie : une population de moins d'un individu dans une cellule disparaît.
-        3. Transport : courants marins (vitesses réelles) et dispersion active.
-        4. Mutations : chaque souche produit N × G × μ mutants par an. On en examine un échantillon :
-           pour chacun, l'offre λ de cette mutation précise (N G μ / 256 bits) et sa probabilité
-           d'établissement donnent le nombre attendu de lignées établies Λ ; elle s'établit avec la
-           probabilité 1 − exp(−Λ).
+    def step_realtime(self, t, years, env: BioEnv, cell_area, stress_hint="") -> BioReport:
+        """Pas court (de quelques jours à quelques années) : dynamique des populations.
+
+        1. Transport par les courants et dispersion active.
+        2. Compétition pour les ressources : croissance par génération g de chaque souche relative à
+           la communauté ; sur le pas, la fréquence est multipliée par (g/ḡ)^G, G = générations du pas.
+        3. Croissance logistique (au plus un doublement par génération) vers la capacité des ressources.
+        4. Démographie : individus entiers ; les petites populations fluctuent au hasard (Poisson).
+        5. Mutations : toutes les mutations possibles des principales lignées sont évaluées
+           (voir ``_mutate_neighbors``).
         """
         rep = BioReport()
-        rng = self.rng
         if self.B.shape[0] == 0:
             rep.alive = False
             self.alive = False
@@ -675,55 +735,93 @@ class Biosphere:
         ph = self.phenotypes()
         self._eff = self._efficiency(ph, ctx)
         alive_before = self._significant_species()
-
-        # ------------------------------------------------------------------ transport
-        self.B = self._advect_years(self.B, env, years, cell_area)
-        self.B = self._diffuse_years(self.B, ph, years, cell_area)
-        # ------------------------------------------------------------------- écologie
-        hv = self._compete(self._eff, ctx["R_h2"], ctx["R_light"], ctx["R_abio"])
+        tot_before = (self.B * self.weights[None, :]).sum(axis=1)
+        hv, G = self._population_step(years, env, ctx, cell_area, ph)
         fx = self._harvest_fluxes(hv, self._eff, ctx)
-        B0 = hv["B_prev"].astype(np.float64)
-        B1 = self.B.astype(np.float64)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            g = np.where(B0 > 0, B1 / B0, 0.0)
-            gbar = B1.sum(axis=0) / np.maximum(B0.sum(axis=0), 1e-30)
-            rel = np.where(B0 > 0, g / np.maximum(gbar[None, :], 1e-30), 0.0)
-        mass = self.body_mass_kg(ph["size"])
-        G = years / self.generation_time_yr(mass)                       # générations dans le pas
-        tot_s0 = (B0 * self.weights[None, :]).sum(axis=1)
-        gen_mean = float((G * tot_s0).sum() / max(tot_s0.sum(), 1e-30)) / years
-        logw = np.where(B0 > 0, np.log(np.maximum(B0, 1e-300))
-                        + np.clip(G[:, None] * np.log(np.maximum(rel, 1e-300)), -700.0, 700.0), -np.inf)
-        mx = logw.max(axis=0)
-        wts = np.where(np.isfinite(logw), np.exp(logw - np.where(np.isfinite(mx), mx, 0.0)[None, :]), 0.0)
-        wts /= np.maximum(wts.sum(axis=0), 1e-300)[None, :]
-        # biomasse totale : croissance logistique vers la capacité (environ une génération pour y aller)
-        K = B1.sum(axis=0)
-        tot0 = B0.sum(axis=0)
-        G_cell = (B0 * G[:, None]).sum(axis=0) / np.maximum(tot0, 1e-30)
-        tot1 = K + (tot0 - K) * np.exp(-np.minimum(G_cell, 50.0))
-        B = (wts * tot1[None, :]).astype(np.float32)
-        # ---------------------------------------------------------------- démographie
-        N = B.astype(np.float64) * BIOMASS_KG_PER_M2 * cell_area[None, :] / mass[:, None]
-        B[N < 1.0] = 0.0
-        self.B = B
+        gen_mean = float((G * tot_before).sum() / max(tot_before.sum(), 1e-300)) / years
+        est = self._mutate_neighbors(t, years, ctx, hv, cell_area, G, stable=False)
+        n_ext = self._prune_simple(t)
+        return self._close_step(t, rep, fx, env, ctx, f_o2, n_ext, alive_before, est, gen_mean, stress_hint)
 
-        # ------------------------------------------------------------------ mutations
-        est = self._mutate_realtime(t, ctx, hv, cell_area, G, n_candidates)
-        # ---------------------------------------------------------------- extinctions
-        keep = self.B.sum(axis=1) > 0
-        n_ext = 0
+    def step_stable(self, t, years, env: BioEnv, cell_area, stress_hint="") -> BioReport:
+        """Régime stable : on saute de mutation fixée en mutation fixée (approximation origine-fixation).
+
+        Sur un long pas (milliers à millions d'années), l'écologie est à l'équilibre : on itère
+        dispersion et compétition jusqu'à l'équilibre. Les mutations qui se fixent pendant le pas sont
+        tirées avec leur taux théorique N × G × μ × u(s, N). Un balayage sélectif ne dure que quelques
+        années : un mutant avantagé prend directement la place de son parent là où il est meilleur.
+        """
+        rep = BioReport()
+        if self.B.shape[0] == 0:
+            self._recolonize(t, env, rep)
+        if self.B.shape[0] == 0:
+            rep.alive = False
+            self.alive = False
+            return rep
+        f_o2 = max(env.f_o2, 0.0)
+        self.f_o2 = f_o2
+        ctx = self._context(env)
+        ph = self.phenotypes()
+        self._eff = self._efficiency(ph, ctx)
+        alive_before = self._significant_species()
+        tot_before = (self.B * self.weights[None, :]).sum(axis=1)
+        hv = self._equilibrate(ctx, env, n=12)
+        mass = self.body_mass_kg(ph["size"])
+        G = years / self.generation_time_yr(mass)
+        gen_mean = float((G * tot_before).sum() / max(tot_before.sum(), 1e-300)) / years
+        est = 0
+        for _ in range(2):
+            est += self._mutate_neighbors(t, years, ctx, hv, cell_area, G, stable=True)
+            hv = self._equilibrate(ctx, env, n=8)
+            ph = self.phenotypes()
+            mass = self.body_mass_kg(ph["size"])
+            G = years / self.generation_time_yr(mass)
+        fx = self._harvest_fluxes(hv, self._eff, ctx)
+        n_ext = self._prune_simple(t, rel_floor=1e-9)
+        return self._close_step(t, rep, fx, env, ctx, f_o2, n_ext, alive_before, est, gen_mean, stress_hint)
+
+    def _recolonize(self, t, env, rep):
+        """Après une stérilisation de la surface, des microbes réfugiés dans la croûte recolonisent l'océan."""
+        if self.refuge is None or not env.ocean.any():
+            return
+        g, t_ref = self.refuge[0], self.refuge[1]
+        if t - t_ref < 200.0:
+            vent_cells = np.flatnonzero(env.ocean & (env.vents > 0.3))
+            if vent_cells.size == 0:
+                vent_cells = np.flatnonzero(env.ocean)
+            b = np.zeros(self.C)
+            b[int(self.rng.choice(vent_cells))] = 1e-3
+            self._add_strain(g, b, t, parent_species=self.refuge[2] if len(self.refuge) > 2 else None)
+            rep.events.append(("vie", "Des microbes réfugiés dans la croûte profonde recolonisent "
+                                      "l'océan : la vie a survécu à la stérilisation de la surface."))
+            self.alive = True
+        self.refuge = None
+
+    def _equilibrate(self, ctx, env, n=10):
+        """Écologie à l'équilibre : dispersion et compétition répétées (pas longs)."""
+        ph = self.phenotypes()
+        hv = None
+        for _ in range(n):
+            self.B = self._disperse(self.B, ph, env, 2.0)
+            hv = self._compete(self._eff, ctx["R_h2"], ctx["R_light"], ctx["R_abio"], floor=1e-12)
+        return hv
+
+    def _prune_simple(self, t, rel_floor=0.0):
+        tot_s = (self.B * self.weights[None, :]).sum(axis=1)
+        keep = tot_s > rel_floor * max(float(tot_s.sum()), 1e-300)
+        keep &= tot_s > 0
         if keep.sum() > self.max_strains:
-            tot_s = (self.B * self.weights[None, :]).sum(axis=1)
-            order = np.argsort(tot_s)
-            keep[order[:int(keep.sum() - self.max_strains)]] = False
-        if not keep.all():
-            self._eff = self._eff_take(self._eff, keep)
-            n_ext = self._remove(keep, t)
+            order = np.argsort(np.where(keep, tot_s, -1.0))
+            keep[order[:int(len(keep) - self.max_strains)]] = False
+        if keep.all():
+            return 0
+        self._eff = self._eff_take(self._eff, keep)
+        return self._remove(keep, t)
+
+    def _close_step(self, t, rep, fx, env, ctx, f_o2, n_ext, alive_before, est, gen_mean, stress_hint):
         rep.extinctions = n_ext
         rep.originations = est
-        S = self.genomes.shape[0]
-        if S == 0:
+        if self.genomes.shape[0] == 0:
             self.alive = False
             self.extinct_time = t
             rep.alive = False
@@ -733,7 +831,172 @@ class Biosphere:
         rep.mutants_tried = self.mut_tried
         rep.mutants_established = self.mut_established
         rep.generations = gen_mean
+        rep.individuals = float(self.individuals(self._cell_area).sum()) if self._cell_area is not None else 0.0
         return self._finish_report(t, rep, f_o2, ctx["land"], n_ext, alive_before, est, stress_hint)
+
+    # --------------------------------------------------------------- mutations
+    def _neighbor_set(self, p, cell, mu_genome):
+        """Toutes les mutations possibles de la souche p : 256 mutations ponctuelles, 20 duplications
+        de gènes d'enzymes, et le transfert horizontal de chaque gène d'enzyme des voisines de la
+        cellule. Renvoie (génomes, taux par génération)."""
+        g0 = self.genomes[p]
+        nb = gen.N_LOCI * gen.LOCUS_BITS
+        flips = np.repeat(g0[None, :], nb, axis=0)
+        k = np.arange(nb)
+        flips[k, k // gen.LOCUS_BITS] ^= (1 << (k % gen.LOCUS_BITS)).astype(np.uint16)
+        rates = [np.full(nb, mu_genome * (1.0 - P_DUP - P_HGT) / nb)]
+        out = [flips]
+        dups = []
+        for a in gen.ENZYMES:
+            for b in gen.ENZYMES:
+                if a != b:
+                    d = g0.copy()
+                    d[b] = g0[a]
+                    dups.append(d)
+        out.append(np.array(dups, dtype=np.uint16))
+        rates.append(np.full(len(dups), mu_genome * P_DUP / len(dups)))
+        col = self.B[:, cell].astype(np.float64)
+        col[p] = 0.0
+        if col.sum() > 0:
+            donors = np.argsort(-col)[:3]
+            hgt, hr = [], []
+            for d in donors:
+                if col[d] <= 0:
+                    continue
+                for locus in gen.ENZYMES:
+                    if self.genomes[d][locus] != g0[locus]:
+                        h = g0.copy()
+                        h[locus] = self.genomes[d][locus]
+                        hgt.append(h)
+                        hr.append(mu_genome * P_HGT / len(gen.ENZYMES) * col[d] / col.sum())
+            if hgt:
+                out.append(np.array(hgt, dtype=np.uint16))
+                rates.append(np.array(hr))
+        return np.concatenate(out, axis=0), np.concatenate(rates)
+
+    def _mutate_neighbors(self, t, years, ctx, hv, cell_area, G, stable=False, max_parents=10, n_cells=6,
+                          top_beneficial=3):
+        """Évalue toutes les mutations possibles des principales lignées, dans leurs cellules.
+
+        Pour la mutation j de la souche p dans la cellule c :
+        * avantage s = g_mutant / ḡ_communauté − 1, calculé avec les ressources et la consommation
+          réelles de la cellule ;
+        * probabilité de fixation u(s, N) de Kimura, N = individus de p dans c ;
+        * nombre attendu de fixations pendant le pas : Λ = N × G × μ_j × u ;
+        * la fixation a lieu avec la probabilité 1 − e^(−Λ).
+        Parmi les mutants avantagés qui se fixent, seuls les meilleurs l'emportent (interférence
+        clonale : dans une grande population asexuée, le mutant le plus avantageux gagne la course).
+        Une mutation neutre qui se fixe remplace simplement le génotype parent (dérive génétique).
+        """
+        rng = self.rng
+        S = self.genomes.shape[0]
+        if S == 0:
+            return 0
+        ph = self.phenotypes()
+        N = self.individuals(cell_area)
+        mu = self.mutation_rate(ph["mutrate"])
+        tot_s = (self.B * self.weights[None, :]).sum(axis=1)
+        total = float(tot_s.sum())
+        if total <= 0:
+            return 0
+        order = [int(i) for i in np.argsort(-tot_s) if tot_s[i] >= 0.005 * total][:max_parents]
+        cand, par, rate, cells_of = [], [], [], {}
+        for p in order:
+            cs = [int(c) for c in np.argsort(-N[p])[:n_cells] if N[p, c] >= 1.0]
+            if not cs:
+                continue
+            cells_of[p] = cs
+            gm, rm = self._neighbor_set(p, cs[0], float(mu[p]))
+            cand.append(gm)
+            rate.append(rm)
+            par.append(np.full(len(gm), p))
+        if not cand:
+            return 0
+        cand = np.concatenate(cand)
+        rate = np.concatenate(rate)
+        par = np.concatenate(par)
+        U = sorted({c for cs in cells_of.values() for c in cs})
+        col = {c: i for i, c in enumerate(U)}
+        sub = self._ctx_cells(ctx, np.array(U))
+        ph_cand = gen.decode(cand, self.biochem)
+        eff_c = self._efficiency(ph_cand, sub)
+        mass_cand = self.body_mass_kg(ph_cand["size"])
+        Rr = {"e_h2": ctx["R_h2"], "e_l": ctx["R_light"], "e_o": hv["R_org"]}
+        Tr = {"e_h2": hv["T_h2"], "e_l": hv["T_l"], "e_o": hv["T_o"]}
+        B0 = hv["B_prev"].astype(np.float64).sum(axis=0)
+        B1 = hv["B_next"].astype(np.float64).sum(axis=0)
+        gbar = B1 / np.maximum(B0, 1e-300)
+        self.mut_tried += len(cand)
+        index = {self.genomes[i].tobytes(): i for i in range(S)}
+        new_g, new_rows, new_sp = [], [], []
+        moved = 0
+        for p, cs in cells_of.items():
+            js = np.flatnonzero(par == p)
+            ci = np.array([col[c] for c in cs])
+            cc = np.array(cs)
+            g_mut = np.zeros((len(js), len(cs)))
+            for key in ("e_h2", "e_l", "e_o"):
+                e = eff_c[key][js][:, ci].astype(np.float64)
+                g_mut += e * e * Rr[key][cc][None, :] / np.maximum(Tr[key][cc][None, :],
+                                                                    MUTANT_BIOMASS * e + 1e-300)
+            sel = g_mut / np.maximum(gbar[cc][None, :], 1e-300) - 1.0
+            Nl = np.maximum(N[p, cc], 1.0)[None, :]
+            u = self.fixation_probability(sel, Nl)
+            Lam = Nl * G[p] * rate[js][:, None] * u
+            hit = rng.uniform(size=Lam.shape) < -np.expm1(-Lam)
+            if not hit.any():
+                continue
+            neutral = np.abs(sel) * Nl < 1.0
+            bhit = hit & (sel > 0) & ~neutral
+            nhit = hit & neutral
+            s_best = np.where(bhit, sel, -np.inf).max(axis=1)
+            benef = np.flatnonzero(np.isfinite(s_best))
+            benef = benef[np.argsort(-s_best[benef])][:top_beneficial]
+            # dérive : au plus une substitution neutre par lignée et par pas
+            neu = np.flatnonzero(nhit.any(axis=1))
+            picks = [(int(j), bhit) for j in benef]
+            if neu.size:
+                picks.append((int(rng.choice(neu)), None))
+            for j, mask in picks:
+                genome = cand[js[j]]
+                key = genome.tobytes()
+                row = np.zeros(self.C, dtype=np.float64)
+                for k, c in enumerate(cs):
+                    if mask is None:
+                        if not nhit[j, k]:
+                            continue
+                    elif not mask[j, k]:
+                        continue
+                    if mask is None or stable:
+                        # fixation acquise : le mutant remplace son parent dans la cellule
+                        take = float(self.B[p, c])
+                        self.B[p, c] -= take
+                        row[c] += take
+                    else:
+                        # nouvelle lignée établie : environ 1/s individus, au plus 1 % de la population
+                        n0 = float(np.clip(1.0 / sel[j, k], 1.0, max(0.01 * N[p, c], 1.0)))
+                        row[c] += n0 * mass_cand[js[j]] / (BIOMASS_KG_PER_M2 * cell_area[c])
+                if row.sum() <= 0:
+                    continue
+                moved += 1
+                if key in index:
+                    i = index[key]
+                    if i < S:
+                        self.B[i] += row.astype(np.float32)
+                    else:
+                        new_rows[i - S] += row
+                    continue
+                index[key] = S + len(new_g)
+                new_g.append(genome)
+                new_rows.append(row)
+                new_sp.append(self.strain_species[p])
+        self.mut_established += moved
+        if not new_g:
+            return 0
+        new_g = np.array(new_g, dtype=np.uint16)
+        o = self._add_strains(new_g, np.array(new_rows, dtype=np.float32), t, new_sp)
+        self._eff = self._eff_append(self._eff, self._efficiency(gen.decode(new_g, self.biochem), ctx))
+        return o
 
     @staticmethod
     def fixation_probability(s, N):
@@ -751,96 +1014,6 @@ class Biosphere:
             u = np.expm1(x) / np.expm1(y)
         neutral = np.abs(N * s) < 1e-8
         return np.where(neutral, 1.0 / N, np.clip(np.nan_to_num(u, nan=0.0), 0.0, 1.0))
-
-    def _mutate_realtime(self, t, ctx, hv, cell_area, G, n_candidates):
-        """Mutants de l'année : offre λ de chaque mutation précise, établissement 1 − exp(−λ P_est)."""
-        rng = self.rng
-        S = self.genomes.shape[0]
-        if S == 0 or n_candidates <= 0:
-            return 0
-        ph = self.phenotypes()
-        N = self.individuals(cell_area)                                   # (S, C)
-        mu = self.mutation_rate(ph["mutrate"])
-        G = G[:S]
-        supply = N.sum(axis=1) * G * mu                                   # mutants produits dans le pas
-        if supply.sum() <= 0:
-            return 0
-        parents = rng.choice(S, size=n_candidates, p=supply / supply.sum())
-        children, cells, par, lam_sup = [], [], [], []
-        for p in parents:
-            row = N[p]
-            if row.sum() <= 0:
-                continue
-            cell = int(rng.choice(self.C, p=row / row.sum()))
-            child = gen.mutate(self.genomes[p], rng, 1)
-            if rng.uniform() < 0.2 and S > 1:
-                # transfert horizontal : un gène enzymatique copié d'une souche de la même cellule
-                col = self.B[:, cell].astype(np.float64)
-                col[p] = 0.0
-                if col.sum() > 0:
-                    d = int(rng.choice(S, p=col / col.sum()))
-                    locus = int(rng.choice(gen.ENZYMES))
-                    child[locus] = self.genomes[d][locus]
-            children.append(child)
-            cells.append(cell)
-            par.append(int(p))
-            # nombre de fois que cette mutation précise survient dans la population locale pendant le pas
-            lam_sup.append(row[cell] * G[p] * mu[p] / (gen.N_LOCI * gen.LOCUS_BITS))
-        if not children:
-            return 0
-        children = np.array(children, dtype=np.uint16)
-        cells = np.array(cells)
-        par = np.array(par)
-        lam_sup = np.array(lam_sup)
-        ph_c = gen.decode(children, self.biochem)
-        eff_c = self._efficiency(ph_c, ctx)
-        idx = np.arange(len(cells))
-        Rr = {"h2": ctx["R_h2"][cells], "l": ctx["R_light"][cells], "o": hv["R_org"][cells]}
-        Tr = {"h2": hv["T_h2"][cells], "l": hv["T_l"][cells], "o": hv["T_o"][cells]}
-        g_mut = np.zeros(len(cells))
-        for r, key in (("h2", "e_h2"), ("l", "e_l"), ("o", "e_o")):
-            e = eff_c[key][idx, cells].astype(np.float64)
-            g_mut += e * e * Rr[r] / np.maximum(Tr[r], MUTANT_BIOMASS * e + 1e-30)
-        B0 = hv["B_prev"][:, cells].astype(np.float64).sum(axis=0)
-        B1 = hv["B_next"][:, cells].astype(np.float64).sum(axis=0)
-        m = g_mut / np.maximum(B1 / np.maximum(B0, 1e-30), 1e-12)
-        N_loc = np.maximum(N[par, cells], 1.0)
-        u = self.fixation_probability(m - 1.0, N_loc)
-        Lam = lam_sup * u
-        ok = rng.uniform(size=len(cells)) < -np.expm1(-Lam)
-        self.mut_tried += len(cells)
-        if not ok.any():
-            return 0
-        mass_c = self.body_mass_kg(ph_c["size"])
-        index = {self.genomes[i].tobytes(): i for i in range(S)}
-        new_j, rows = [], []
-        for j in np.flatnonzero(ok):
-            c = int(cells[j])
-            # quelques individus au départ ; au plus 1 % de la population parente (équilibre mutation-sélection)
-            # une lignée qui a échappé à la dérive compte ~1/s individus ; au plus 1 % de la population
-            s_j = max(float(m[j]) - 1.0, 1.0 / N_loc[j])
-            n0 = float(np.clip(1.0 / s_j, 1.0, max(0.01 * N[par[j], c], 1.0)))
-            b = np.float32(n0 * mass_c[j] / (BIOMASS_KG_PER_M2 * cell_area[c]))
-            key = children[j].tobytes()
-            if key in index:                     # mutation retour ou génotype déjà présent
-                i = index[key]
-                if i < S:
-                    self.B[i, c] += b
-                else:
-                    rows[i - S][c] += b
-                continue
-            row = np.zeros(self.C, dtype=np.float32)
-            row[c] = b
-            index[key] = S + len(new_j)
-            new_j.append(int(j))
-            rows.append(row)
-        self.mut_established += int(ok.sum())
-        if not new_j:
-            return 0
-        sel = np.array(new_j)
-        o = self._add_strains(children[sel], np.array(rows), t, [self.strain_species[int(par[j])] for j in sel])
-        self._eff = self._eff_append(self._eff, self._eff_take(eff_c, sel))
-        return o
 
     # ===================================================================== pas
     def step(self, t, dt, env: BioEnv, stress_hint: str = "") -> BioReport:

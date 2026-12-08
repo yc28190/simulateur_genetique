@@ -38,17 +38,17 @@ def write_data_files(res, outdir):
         json.dump({"résumé": res.summary, "configuration": res.config.to_dict(),
                    "événements": res.chronicle.to_list()}, f, ensure_ascii=False, indent=2, default=_json_default)
     files["resume"] = p
-    rt = getattr(res, "realtime", None)
-    if rt is not None:
-        p = os.path.join(outdir, "historique_temps_reel.csv")
-        rt.history.to_csv(p)
-        files["historique_temps_reel"] = p
-        p = os.path.join(outdir, "chronique_temps_reel.txt")
+    if res.fine is not None and res.fine.n:
+        p = os.path.join(outdir, "historique_episodes.csv")
+        res.fine.to_csv(p)
+        files["historique_episodes"] = p
+    if res.clock:
+        p = os.path.join(outdir, "horloge.csv")
         with open(p, "w", encoding="utf-8") as f:
-            f.write(f"Phase temps réel de {res.planet_name} : {rt.years:.1f} ans, pas de {format_step(rt.years_per_step)} "
-                    f"({rt.end_reason})\n" + "=" * 72 + "\n")
-            f.write("\n".join(ev.line() for ev in rt.events) + "\n")
-        files["chronique_temps_reel"] = p
+            f.write("t_Ma,pas_annees,regime\n")
+            for t, dt, reg in res.clock:
+                f.write(f"{t:.9f},{dt:.6g},{reg}\n")
+        files["horloge"] = p
     if res.species:
         p = os.path.join(outdir, "especes.csv")
         with open(p, "w", encoding="utf-8") as f:
@@ -139,24 +139,30 @@ def write_html(res, outdir, images: dict, data_files: dict):
         if key in images:
             parts.append(f"<h2>{e(title)}</h2><img src='{e(rel(images[key]))}' alt='{e(title)}'>")
 
-    rt = getattr(res, "realtime", None)
-    if rt is not None:
-        parts.append(f"<h2>Phase temps réel</h2><p>Après l'apparition de la vie, la planète est suivie par pas de "
-                     f"{format_step(rt.years_per_step)} : saisons, climat transitoire, éruptions, atmosphère, "
-                     f"populations, générations et mutations. Durée : {rt.years:.1f} ans ({e(rt.end_reason)}).</p>")
-        for k in ("générations par an (moyenne)", "mutants tirés / établis",
-                  "température en temps réel min/max (°C)"):
+    if res.clock:
+        parts.append("<h2>Horloge adaptative</h2><p>Quand la planète est stable, le temps avance par pas de plusieurs "
+                     "millions d'années et la vie évolue de mutation fixée en mutation fixée. Quand un événement la "
+                     "perturbe (apparition de la vie, impact, climat qui bascule, innovation, oxygénation), le temps "
+                     "ralentit : la planète est suivie de jour en jour tant que la vie compte peu d'individus, puis de "
+                     "mois en mois et d'année en année, jusqu'au retour au calme.</p>")
+        for k in ("horloge : pas par régime", "horloge : pas le plus court / le plus long", "épisodes rapides",
+                  "durée totale des épisodes (années)", "générations par an (moyenne pendant les épisodes)"):
             if k in s:
                 parts.append(f"<div class='kv'><div class='k'>{e(k)}</div><div class='v'>{e(str(s[k]))}</div></div>")
-        if "temps_reel" in images:
-            parts.append(f"<img src='{e(rel(images['temps_reel']))}' alt='phase temps réel'>")
-        if rt.events:
-            parts.append("<ol class='chron'>")
-            for ev in rt.events[-200:]:
-                sym = CATEGORIES.get(ev.category, "•")
-                parts.append(f"<li><span class='t'>{e(format_year(ev.year))}</span><span>{sym}</span>"
-                             f"<span class='m'>{e(ev.message)}</span></li>")
-            parts.append("</ol>")
+        if "horloge" in images:
+            parts.append(f"<img src='{e(rel(images['horloge']))}' alt='horloge adaptative'>")
+        if res.episodes:
+            parts.append("<table><tr><th>épisode</th><th>début</th><th>cause</th><th>durée</th><th>pas</th>"
+                         "<th>pas le plus court / long</th><th>fin</th></tr>")
+            for ep in res.episodes[:200]:
+                parts.append(f"<tr><td class='n'>{ep.index}</td><td class='n'>{e(format_time(ep.start_myr))}</td>"
+                             f"<td>{e(ep.cause)}</td><td class='n'>{ep.years:.1f} ans</td><td class='n'>{ep.steps}</td>"
+                             f"<td class='n'>{e(format_step(ep.dt_min))} / {e(format_step(ep.dt_max))}</td>"
+                             f"<td>{e(ep.end_reason)}</td></tr>")
+            parts.append("</table>")
+        if "episode_1" in images:
+            parts.append(f"<h2>Premier épisode, en détail</h2><img src='{e(rel(images['episode_1']))}' "
+                         f"alt='premier épisode'>")
 
     parts.append("<h2>Chronique</h2><ol class='chron'>")
     for ev in res.chronicle.filter(2):
@@ -179,8 +185,8 @@ def write_html(res, outdir, images: dict, data_files: dict):
     parts.append("<h2>Données</h2><ul>")
     labels = {"chronique": "chronique complète (texte)", "historique": "séries temporelles (CSV)",
               "resume": "résumé et événements (JSON)", "especes": "toutes les espèces (CSV)",
-              "historique_temps_reel": "séries annuelles de la phase temps réel (CSV)",
-              "chronique_temps_reel": "chronique de la phase temps réel (texte)"}
+              "historique_episodes": "séries des épisodes rapides, pas par pas (CSV)",
+              "horloge": "durée et régime de chaque pas (CSV)"}
     for k, p in data_files.items():
         parts.append(f"<li><a href='{e(rel(p))}'>{e(labels.get(k, k))}</a></li>")
     parts.append("</ul></main></body></html>")

@@ -19,15 +19,14 @@ La simulation couple deux phases.
 |---|---|
 | 300 premiers millions d'années | 1 Ma (2 Ma en préréglage `rapide`) |
 | ensuite | 5 Ma (10 Ma en `rapide`) |
-| biosphère en mode `--vie-geologique` (sous-pas) | 0,5 Ma (1 Ma en `rapide`, 0,25 Ma en `fin`) |
-| phase temps réel, après l'apparition de la vie | 1 mois (réglable, au plus 5 ans) |
+| épisode rapide après une perturbation (section 15) | de quelques jours à 10 ans, choisi automatiquement |
 | phases rapides de l'étoile (géante) | réduit selon la vitesse de variation de la luminosité, jusqu'à 0,25 Ma |
 | planète morte et figée | jusqu'à 25 à 50 Ma |
 
-La phase géologique s'arrête quand la planète est détruite (avalée par l'étoile, pulvérisée ou soufflée par
-une supernova), 300 Ma après la formation de la naine blanche, à la durée maximale demandée, ou **dès que la
-vie apparaît**. Commence alors la phase temps réel (section 15), sauf avec l'option `--vie-geologique`, qui
-garde l'ancien mode : la vie évolue par sous-pas de 0,25 à 1 Ma (section 14).
+La simulation n'a **qu'une horloge**, dont le pas s'adapte à la situation (section 15). Elle s'arrête quand la
+planète est détruite (avalée par l'étoile, pulvérisée ou soufflée par une supernova), 300 Ma après la formation
+de la naine blanche, ou à la durée maximale demandée. Elle peut aussi être suspendue (Ctrl+C, `--duree-max`,
+`--pas-max`), puis reprise exactement là où elle s'était arrêtée (`--continuer`).
 
 **Reproductibilité.** Toute la stochasticité découle de la graine. Chaque sous-système possède son propre flux
 aléatoire (`RandomStreams`), si bien que modifier un module ne change pas les tirages des autres.
@@ -420,17 +419,53 @@ Un génome compte 16 loci de 16 bits.
 * Les méthanogènes produisent du CH4 (effet de serre) et les chimiotrophes consomment du H2.
 * La végétation terrestre assombrit l'albédo et accélère l'altération des roches, donc refroidit le climat.
 
-## 15. Phase temps réel (`realtime.py`, `Biosphere.step_realtime`)
+## 15. Horloge adaptative (`simulation.py`, `realtime.py`, `Biosphere.step_stable` et `step_realtime`)
 
-Quand la vie apparaît, la phase géologique s'arrête. La planète est suivie par pas d'un mois (`--pas-mois`,
-ou `--pas-annees` jusqu'à 5 ans). La phase dure `--annees` ans, ou s'arrête plus tôt si la vie s'éteint,
-après `--duree-max` minutes de calcul, ou sur Ctrl+C. Ctrl+C termine le pas en cours puis écrit le
-rapport. L'état complet est sauvegardé (`etat.pkl`) et `--continuer` reprend
-là où la simulation s'était arrêtée.
+Le pas de temps s'adapte à la situation. Quand tout est stable, le temps passe très vite ; quand un événement
+perturbe la planète et sa vie, il ralentit, jusqu'à suivre la vie de jour en jour.
 
-**Ce qui est gelé.** Les continents, le manteau, le noyau et la luminosité de l'étoile changent en millions
-d'années : sur quelques milliers d'années, ces changements sont négligeables. Le relief, le niveau marin et
-les flux volcaniques moyens restent ceux du moment où la vie apparaît.
+| régime | quand | représentation de la vie | pas |
+|---|---|---|---|
+| **géologique, sans vie** | pas encore de vie, ou plus de vie | — | 1 à 50 Ma |
+| **stable** | vie bien installée, environnement calme | écologie à l'équilibre ; mutations fixées à leur taux théorique | 1 à 10 Ma |
+| **populations** | après une perturbation, tant que les choses bougent | populations par génotype, générations, sélection, mutations | 1 mois à 10 ans |
+| **individus** | la vie compte moins d'un milliard d'individus (origine, survivants) | individus comptés un à un, hasard démographique | quelques jours |
+
+### Les épisodes rapides
+
+Un épisode commence quand :
+
+* **la vie apparaît** : une seule protocellule ;
+* **un impact** tue au moins la moitié de la biomasse (au plus un épisode d'impact par tranche de 10 Ma) ;
+* **une innovation majeure** se fixe en régime stable (nouveau métabolisme, respiration, multicellularité…) ;
+* **une extinction de masse** se produit ;
+* **l'oxygène** commence à s'accumuler dans l'air ;
+* **le climat** change de plus de 5 °C d'un pas géologique à l'autre (au plus un épisode par 20 Ma).
+
+Pendant un épisode, ce qui évolue en millions d'années (continents, manteau, noyau, étoile) est gelé. Le
+climat est transitoire et, pour les pas de moins d'un an, résout les saisons. L'atmosphère, les éruptions,
+les impacts et la vie évoluent à chaque pas.
+
+**Choix du pas.**
+
+1. **Régime des individus.** Tant que la vie compte moins d'un milliard d'individus, le pas vaut au plus trois
+   générations de la lignée dominante, soit quelques jours pour des microbes.
+2. **Régime des populations.** On compare la dernière année (12 pas d'un mois, ou un pas d'un an ou plus) à la
+   précédente, sur trois grandeurs :
+   * la biomasse totale ;
+   * la composition fonctionnelle, c'est-à-dire la part de chaque mode de vie (les changements de nom d'espèce
+     dus à la dérive neutre ne comptent pas) ;
+   * la température moyenne.
+
+   Le pas suivant vise au plus 5 % de variation biologique et 0,5 °C par pas. Il est pris sur l'échelle 1 mois,
+   1, 2, 5 et 10 ans, en montant d'un échelon à la fois. Il ne redescend que si les changements sont nettement
+   plus rapides. Une fois passé aux pas annuels, il ne revient aux mois que pour une grande éruption ou un
+   impact : chaque bascule entre saisons résolues et moyenne annuelle crée un petit sursaut du climat, que le
+   contrôle prendrait sinon pour une perturbation.
+3. **Retour au calme.** L'épisode se termine après trois pas calmes d'au moins 5 ans, c'est-à-dire avec moins
+   de 2 % de variation biologique par an et moins de 0,1 °C par an de tendance de température. Les dérives plus
+   lentes, comme l'accumulation de l'oxygène ou du méthane, sont laissées au régime stable. Un épisode dure au
+   plus 1000 ans.
 
 **Saisons.** Avec un pas plus court qu'un an, chaque pas reçoit l'insolation de sa période de l'année. Elle
 dépend de la déclinaison du soleil, donnée par l'obliquité, et de la distance à l'étoile, donnée par
@@ -439,21 +474,14 @@ au solstice d'hiver nord, comme sur Terre.
 
 **Climat transitoire.** La température suit C dT/dt = flux absorbé − flux émis + transport. C vaut
 2,1 × 10⁸ J/m²/K sur l'océan libre (couche de mélange de 50 m) et 10⁷ J/m²/K sur les terres et sur la
-banquise, qui isole l'océan. L'océan libre répond donc en quelques années ; les continents et la glace en
-quelques semaines, d'où de fortes saisons à l'intérieur des continents et aux pôles. Chaque pas résout l'équation implicite par
-les mêmes itérations amorties que l'équilibre, ce qui reste stable même près d'un emballement. La phase
-part d'un équilibre bien convergé.
+banquise, qui isole l'océan. L'océan libre répond en quelques années ; les continents et la glace en quelques
+semaines. Chaque pas résout l'équation implicite par les mêmes itérations amorties que l'équilibre. Un
+épisode part d'un équilibre bien convergé, avec des courants marins résolus avec soin et recalculés seulement
+si les vents changent.
 
-Ce départ peut différer de la dernière température de la phase géologique. Celle-ci est calculée avant la
-mise à jour de l'atmosphère du pas ; quand le CO2 chute vite (jeune planète), elle est en retard sur les
-conditions.
-
-**Atmosphère.** Ce sont les bilans de la phase géologique, intégrés sur un an. Le méthane relaxe vers son
+**Atmosphère.** Ce sont les bilans de la phase géologique, intégrés sur le pas. Le méthane relaxe vers son
 équilibre avec sa durée de vie photochimique : 10⁴ ans sans oxygène, une dizaine d'années avec de l'O2. Les
 flux de la biosphère sont transmis sans retard.
-
-Le climat moyen d'une planète aux saisons résolues peut différer de son équilibre annuel. Par exemple,
-l'été fait fondre une partie de la glace, ce qui abaisse l'albédo.
 
 **Éruptions explosives.** Leur fréquence suit celle de la Terre, environ une éruption d'indice VEI ≥ 6 tous
 les 50 ans. Elle est multipliée par le magmatisme aérien relatif et par le volume relatif de croûte
@@ -466,54 +494,56 @@ subduction. Les tirages se répartissent ainsi : 94 % d'indice 6, 5 % d'indice 7
 | 7 | Tambora, 1815 | 0,010 | environ −0,7 °C |
 | 8 | Toba, il y a 74 000 ans | 0,05 | plusieurs degrés |
 
-Les aérosols décroissent avec un temps caractéristique d'un an. L'océan prolonge le refroidissement sur une
-dizaine d'années.
+Chaque éruption tombe à une date au hasard dans le pas. Ses aérosols décroissent en un an, et le climat reçoit
+leur moyenne sur le pas.
 
-**Impacts.** Ils sont tirés au taux réel, rarissime à l'échelle de quelques milliers d'années. Un impact
-ajoute un hiver d'impact (poussières, suies) et tue une partie des êtres vivants.
+### La vie dans les trois régimes
 
-**Courants marins.** Ils sont résolus avec soin au départ, puis recalculés seulement si les vents changent.
+**Taille, générations, individus.** La masse d'un individu va de 10⁻¹⁵ kg (bactérie) à 1000 kg selon le gène
+de taille. Le temps de génération suit la loi allométrique t ≈ 1 an × (M / 1 kg)^¼ : quelques heures pour une
+bactérie, une dizaine d'années pour un éléphant. La biomasse 1 (unité interne) vaut 10 g/m², et le nombre
+d'individus d'une souche dans une cellule est N = biomasse × aire / masse individuelle. La première cellule
+vivante est **un seul individu**.
 
-**Populations.** Les souches gardent leur génome et leur biomasse par cellule, mais on suit désormais des
-individus et des générations.
+**Dynamique des populations** (régimes des individus et des populations, `step_realtime`) :
 
-* **Taille et générations.** La masse d'un individu va de 10⁻¹⁵ kg (bactérie) à 1000 kg selon le gène de
-  taille. Le temps de génération suit la loi allométrique t ≈ 1 an × (M / 1 kg)^¼ : quelques heures pour
-  une bactérie, quelques mois pour une souris, une dizaine d'années pour un éléphant.
-* **Nombre d'individus.** La biomasse 1 (unité interne) vaut 10 g/m², l'ordre de grandeur du plancton
-  marin. Le nombre d'individus d'une souche dans une cellule est N = biomasse × aire / masse individuelle.
+* **Transport.** Le plancton suit les vrais courants marins. La dispersion active parcourt de 10 à 1000 km par
+  an selon le gène de dispersion.
 * **Sélection.** La compétition pour les ressources donne la croissance par génération g de chaque souche,
-  relative à la communauté de la cellule (ḡ). Sur le pas, une souche fait G = durée / temps de génération
-  générations : sa fréquence est multipliée par (g/ḡ)^G. Les microbes, avec des milliers de générations
-  par an, s'adaptent donc en quelques années ; les grands organismes bien plus lentement. La biomasse
-  totale tend vers ce que permettent les ressources.
-* **Démographie.** Une population de moins d'un individu dans une cellule disparaît.
-* **Transport.** Le plancton suit les vrais courants marins (vitesses en m/s, schéma amont). Dans les
-  petites cellules polaires, le transport sature, car le mélange zonal y est presque complet en un an. La
-  dispersion active parcourt de 10 à 1000 km par an selon le gène de dispersion.
-* **Mutations.** Le taux de mutation va de 10⁻⁴ à 10⁻¹ par génome et par génération, selon le gène du taux
-  de mutation. Une souche produit N × G × μ mutants pendant le pas ; on en examine un échantillon (40 par
-  an par défaut, soit environ 3 par mois). Pour chaque mutant :
-  1. une seule mutation ponctuelle, parfois une duplication ou un transfert horizontal ;
-  2. sa croissance par génération dans sa cellule, comparée à celle de la communauté, donne son avantage s ;
-  3. sa probabilité de fixation est celle de Kimura, u = (1 − e^(−2s)) / (1 − e^(−2Ns)), avec la taille N de
-     la population locale : ≈ 2s pour un mutant avantagé, 1/N pour un neutre, presque 0 pour un mutant
-     désavantagé ;
-  4. cette mutation précise survient λ = N G μ / 256 fois pendant le pas. Le nombre attendu de lignées qui se
-     fixent est Λ = λ u, et le mutant s'établit avec la probabilité 1 − e^(−Λ) ;
-  5. il démarre avec environ 1/s individus, au plus 1 % de la population parente.
-* **Extinctions de masse.** Elles ne comptent que les espèces qui pesaient au moins 1 % de la biomasse : des
-  lignées mutantes éphémères naissent et disparaissent sans cesse.
+  relative à la communauté de sa cellule (ḡ). Sur le pas, la fréquence d'une souche est multipliée par
+  (g/ḡ)^G, où G est le nombre de générations du pas.
+* **Croissance.** Elle est logistique : au plus un doublement par génération, jusqu'à la capacité des
+  ressources. Une protocellule seule devient 10²² cellules en une semaine environ.
+* **Démographie.** On compte des individus entiers. En dessous d'un million d'individus dans une cellule, leur
+  nombre est tiré au hasard (loi de Poisson) : les petites populations peuvent disparaître par malchance.
 
-**Ce que l'on peut voir, et ce que l'on ne peut pas voir.**
+**Mutations** (`_mutate_neighbors`, tous régimes). Pour les lignées principales (au moins 0,5 % de la
+biomasse, dix au plus), **toutes** les mutations possibles sont évaluées dans les cellules où elles vivent :
+les 256 mutations ponctuelles, les 20 duplications de gènes d'enzymes, et le transfert horizontal de chaque
+gène d'enzyme des voisines. Pour la mutation j de la souche p dans la cellule c :
 
-* Ce que l'on voit en quelques milliers d'années : des populations microbiennes qui s'adaptent à leur
-  température, à leurs ressources et aux hivers volcaniques ; des mutations qui se fixent par centaines ;
-  la colonisation des océans par les courants ; les effets d'une éruption ou d'un impact.
-* Ce que l'on ne voit pas : les grandes innovations (un nouveau métabolisme, la photosynthèse oxygénique)
-  et l'oxygénation de l'atmosphère, qui demandent des millions à des milliards d'années. En `rapide`, avec des
-  pas d'un mois, il faut environ 0,16 seconde par année simulée (3800 ans en 10 minutes) : un million
-  d'années prendrait près de deux jours, et un milliard d'années des siècles de calcul. Pour ces échelles, l'option `--vie-geologique` reste disponible.
+* son avantage est s = g_mutant / ḡ − 1, calculé avec les ressources et la consommation réelles de la cellule ;
+* sa probabilité de fixation est celle de Kimura, u = (1 − e^(−2s)) / (1 − e^(−2Ns)) ;
+* le nombre attendu de fixations pendant le pas vaut Λ = N × G × μ_j × u, où μ_j est le taux de cette mutation
+  par génération ;
+* elle se fixe avec la probabilité 1 − e^(−Λ).
+
+Parmi les mutants avantagés qui se fixent, seuls les trois meilleurs par lignée sont retenus : c'est
+l'interférence clonale, où, dans une grande population asexuée, le mutant le plus avantageux gagne la course. Au
+plus une mutation neutre par lignée et par pas remplace son génotype parent (dérive génétique).
+
+* **Pas courts.** Un mutant fixé démarre avec environ 1/s individus et se répand par la dynamique.
+* **Régime stable** (`step_stable`). Un balayage sélectif ne dure que quelques années : le mutant prend
+  directement la place de son parent là où il est meilleur, puis l'écologie revient à l'équilibre (dispersion
+  et compétition répétées).
+
+**Conséquence importante.** Avec des populations de 10²⁵ microbes, toutes les mutations ponctuelles
+apparaissent en permanence, et les innovations accessibles en une ou deux mutations surviennent en quelques
+semaines à quelques années. Sur la planète de test, la méthanogenèse apparaît après trois semaines, et la
+photosynthèse oxygénique après une dizaine d'années. C'est la limite du génome actuel : des gènes de 16 bits,
+où une enzyme active n'est jamais qu'à quelques mutations de distance. Dans le vivant réel, l'espace des
+séquences est immense et une nouvelle fonction est beaucoup plus difficile à trouver. L'étape suivante
+prévue, des fonctions issues de la chimie propre à chaque planète, doit corriger cela.
 
 ## 16. Fin de la planète
 
