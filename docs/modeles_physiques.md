@@ -19,12 +19,15 @@ La simulation couple deux phases.
 |---|---|
 | 300 premiers millions d'années | 1 Ma (2 Ma en préréglage `rapide`) |
 | ensuite | 5 Ma (10 Ma en `rapide`) |
-| biosphère (sous-pas, quand la vie existe) | 0,5 Ma (1 Ma en `rapide`, 0,25 Ma en `fin`) |
+| biosphère en mode `--vie-geologique` (sous-pas) | 0,5 Ma (1 Ma en `rapide`, 0,25 Ma en `fin`) |
+| phase temps réel, après l'apparition de la vie | 1 an (au plus 5 ans) |
 | phases rapides de l'étoile (géante) | réduit selon la vitesse de variation de la luminosité, jusqu'à 0,25 Ma |
 | planète morte et figée | jusqu'à 25 à 50 Ma |
 
-La simulation s'arrête quand la planète est détruite (avalée par l'étoile, pulvérisée ou soufflée par une
-supernova), 300 Ma après la formation de la naine blanche, ou à la durée maximale demandée.
+La phase géologique s'arrête quand la planète est détruite (avalée par l'étoile, pulvérisée ou soufflée par
+une supernova), 300 Ma après la formation de la naine blanche, à la durée maximale demandée, ou **dès que la
+vie apparaît**. Commence alors la phase temps réel (section 15), sauf avec l'option `--vie-geologique`, qui
+garde l'ancien mode : la vie évolue par sous-pas de 0,25 à 1 Ma (section 14).
 
 **Reproductibilité.** Toute la stochasticité découle de la graine. Chaque sous-système possède son propre flux
 aléatoire (`RandomStreams`), si bien que modifier un module ne change pas les tirages des autres.
@@ -417,7 +420,92 @@ Un génome compte 16 loci de 16 bits.
 * Les méthanogènes produisent du CH4 (effet de serre) et les chimiotrophes consomment du H2.
 * La végétation terrestre assombrit l'albédo et accélère l'altération des roches, donc refroidit le climat.
 
-## 15. Fin de la planète
+## 15. Phase temps réel (`realtime.py`, `Biosphere.step_realtime`)
+
+Quand la vie apparaît, la phase géologique s'arrête. La planète est suivie par pas d'un an (`--pas-annees`,
+au plus 5 ans), pendant `--annees` ans, jusqu'à l'extinction de la vie, ou jusqu'à Ctrl+C. Ctrl+C termine
+le pas en cours puis écrit le rapport. L'état complet est sauvegardé (`etat.pkl`) et `--continuer` reprend
+là où la simulation s'était arrêtée.
+
+**Ce qui est gelé.** Les continents, le manteau, le noyau et la luminosité de l'étoile changent en millions
+d'années : sur quelques milliers d'années, ces changements sont négligeables. Le relief, le niveau marin et
+les flux volcaniques moyens restent ceux du moment où la vie apparaît.
+
+**Climat transitoire.** La température suit C dT/dt = flux absorbé − flux émis + transport. C vaut
+2,1 × 10⁸ J/m²/K sur l'océan (couche de mélange de 50 m) et 10⁷ J/m²/K sur les terres. L'océan répond
+donc en quelques années, les continents en quelques semaines. Chaque pas résout l'équation implicite par
+les mêmes itérations amorties que l'équilibre, ce qui reste stable même près d'un emballement. La phase
+part d'un équilibre bien convergé.
+
+Ce départ peut différer de la dernière température de la phase géologique. Celle-ci est calculée avant la
+mise à jour de l'atmosphère du pas ; quand le CO2 chute vite (jeune planète), elle est en retard sur les
+conditions.
+
+**Atmosphère.** Ce sont les bilans de la phase géologique, intégrés sur un an. Le méthane relaxe vers son
+équilibre avec sa durée de vie photochimique : 10⁴ ans sans oxygène, une dizaine d'années avec de l'O2. Les
+flux de la biosphère sont transmis sans retard.
+
+**Éruptions explosives.** Leur fréquence suit celle de la Terre, environ une éruption d'indice VEI ≥ 6 tous
+les 50 ans. Elle est multipliée par le magmatisme aérien relatif et par le volume relatif de croûte
+continentale, car les magmas explosifs, riches en silice, naissent sous les continents et dans les zones de
+subduction. Les tirages se répartissent ainsi : 94 % d'indice 6, 5 % d'indice 7, 1 % d'indice 8.
+
+| indice VEI | exemple terrestre | albédo ajouté au pic | refroidissement obtenu |
+|---|---|---|---|
+| 6 | Pinatubo, 1991 | 0,006 | environ −0,4 °C |
+| 7 | Tambora, 1815 | 0,010 | environ −0,7 °C |
+| 8 | Toba, il y a 74 000 ans | 0,05 | plusieurs degrés |
+
+Les aérosols décroissent avec un temps caractéristique d'un an. L'océan prolonge le refroidissement sur une
+dizaine d'années.
+
+**Impacts.** Ils sont tirés au taux réel, rarissime à l'échelle de quelques milliers d'années. Un impact
+ajoute un hiver d'impact (poussières, suies) et tue une partie des êtres vivants.
+
+**Courants marins.** Ils sont résolus avec soin au départ, puis recalculés seulement si les vents changent.
+
+**Populations.** Les souches gardent leur génome et leur biomasse par cellule, mais on suit désormais des
+individus et des générations.
+
+* **Taille et générations.** La masse d'un individu va de 10⁻¹⁵ kg (bactérie) à 1000 kg selon le gène de
+  taille. Le temps de génération suit la loi allométrique t ≈ 1 an × (M / 1 kg)^¼ : quelques heures pour
+  une bactérie, quelques mois pour une souris, une dizaine d'années pour un éléphant.
+* **Nombre d'individus.** La biomasse 1 (unité interne) vaut 10 g/m², l'ordre de grandeur du plancton
+  marin. Le nombre d'individus d'une souche dans une cellule est N = biomasse × aire / masse individuelle.
+* **Sélection.** La compétition pour les ressources donne la croissance par génération g de chaque souche,
+  relative à la communauté de la cellule (ḡ). Sur le pas, une souche fait G = durée / temps de génération
+  générations : sa fréquence est multipliée par (g/ḡ)^G. Les microbes, avec des milliers de générations
+  par an, s'adaptent donc en quelques années ; les grands organismes bien plus lentement. La biomasse
+  totale tend vers ce que permettent les ressources.
+* **Démographie.** Une population de moins d'un individu dans une cellule disparaît.
+* **Transport.** Le plancton suit les vrais courants marins (vitesses en m/s, schéma amont). Dans les
+  petites cellules polaires, le transport sature, car le mélange zonal y est presque complet en un an. La
+  dispersion active parcourt de 10 à 1000 km par an selon le gène de dispersion.
+* **Mutations.** Le taux de mutation va de 10⁻⁴ à 10⁻¹ par génome et par génération, selon le gène du taux
+  de mutation. Une souche produit N × G × μ mutants pendant le pas ; on en examine un échantillon (40 par
+  pas par défaut). Pour chaque mutant :
+  1. une seule mutation ponctuelle, parfois une duplication ou un transfert horizontal ;
+  2. sa croissance par génération dans sa cellule, comparée à celle de la communauté, donne son avantage s ;
+  3. sa probabilité de fixation est celle de Kimura, u = (1 − e^(−2s)) / (1 − e^(−2Ns)), avec la taille N de
+     la population locale : ≈ 2s pour un mutant avantagé, 1/N pour un neutre, presque 0 pour un mutant
+     désavantagé ;
+  4. cette mutation précise survient λ = N G μ / 256 fois pendant le pas. Le nombre attendu de lignées qui se
+     fixent est Λ = λ u, et le mutant s'établit avec la probabilité 1 − e^(−Λ) ;
+  5. il démarre avec environ 1/s individus, au plus 1 % de la population parente.
+* **Extinctions de masse.** Elles ne comptent que les espèces qui pesaient au moins 1 % de la biomasse : des
+  lignées mutantes éphémères naissent et disparaissent sans cesse.
+
+**Ce que l'on peut voir, et ce que l'on ne peut pas voir.**
+
+* Ce que l'on voit en quelques milliers d'années : des populations microbiennes qui s'adaptent à leur
+  température, à leurs ressources et aux hivers volcaniques ; des mutations qui se fixent par centaines ;
+  la colonisation des océans par les courants ; les effets d'une éruption ou d'un impact.
+* Ce que l'on ne voit pas : les grandes innovations (un nouveau métabolisme, la photosynthèse oxygénique)
+  et l'oxygénation de l'atmosphère, qui demandent des millions à des milliards d'années. En `rapide`, il faut
+  10 à 30 ms par année simulée : un million d'années prendrait plusieurs heures, et un milliard d'années
+  plusieurs années de calcul. Pour ces échelles, l'option `--vie-geologique` reste disponible.
+
+## 16. Fin de la planète
 
 * **Engloutissement.** Il a lieu quand le rayon de la géante rouge dépasse le périhélie. Avant cela, les
   marées de l'étoile géante font spiraler la planète vers elle (k ∝ (R★/a)⁸).
@@ -427,7 +515,7 @@ Un génome compte 16 loci de 16 bits.
 * **Supernova** (étoiles massives) : l'atmosphère est soufflée et la planète probablement éjectée.
 * **Impact destructeur** : très improbable.
 
-## 16. Limites assumées
+## 17. Limites assumées
 
 * **Échelles.** Les cellules mesurent plusieurs centaines de kilomètres et les pas de temps de un à dix
   millions d'années. Les processus plus fins sont paramétrés.
