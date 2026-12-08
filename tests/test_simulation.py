@@ -6,10 +6,10 @@ from simulateur.config import make_config
 from simulateur.simulation import Simulation
 
 
-def _petite(seed=11):
+def _petite(seed=11, **over):
     return make_config("rapide", seed=seed, nlat=16, nlon=32, n_embryos=14, accretion_sim_years=300.0,
                        max_time_myr=400.0, dt_myr=10.0, dt_early_myr=5.0, climate_iterations=40,
-                       prebiotic_reactors=2, prebiotic_steps=4, max_strains=40, verbose=False)
+                       prebiotic_reactors=2, prebiotic_steps=4, max_strains=40, verbose=False, **over)
 
 
 def test_simulation_complete_reproductible():
@@ -36,12 +36,12 @@ def test_reproductible_entre_processus():
     import os
     import subprocess
     import sys
-    # graine 2 : planète océanique, la chimie prébiotique tourne (sensible à l'ordre des sets)
+    # planète océanique imposée : la chimie prébiotique tourne (sensible à l'ordre des sets)
     code = ("from tests.test_simulation import _petite\n"
             "from simulateur.simulation import Simulation\n"
-            "s = Simulation(_petite(2))\n"
+            "s = Simulation(_petite(9, water_mass_fraction=6e-4))\n"
             "r = s.run()\n"
-            "assert s.prebio.total_reactor_time > 0\n"
+            "assert s.prebio.total_reactor_time > 0 and s.bio is not None\n"
             "print(r.planet_name, len(r.chronicle.events), repr(round(float(r.history['T_mean'][-1]), 6)),"
             " sum(x.n_catalyzed for x in s.prebio.reactors), s.prebio.max_length,"
             " r.summary.get('apparition de la vie'))\n")

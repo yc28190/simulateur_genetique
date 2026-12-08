@@ -48,24 +48,35 @@ class NameGenerator:
 
     @staticmethod
     def epithet(traits: dict) -> str:
-        """Épithète spécifique descriptive (latin de fantaisie) d'après le phénotype."""
+        """Épithète spécifique descriptive (latin de fantaisie) d'après le mode de vie et le phénotype."""
         T = traits.get("T_opt", 300.0)
-        if traits.get("land", False):
-            return "terrestris"
-        if traits.get("oxygenic", 0) > 0.3:
+        guild = traits.get("guild")
+        if guild is None:      # déduit du phénotype si le mode de vie n'est pas fourni
+            if traits.get("oxygenic", 0) > 0.3:
+                guild = 3
+            elif traits.get("ps1", 0) > 0.3:
+                guild = 2
+            elif traits.get("methano", 0) > 0.3:
+                guild = 1
+            elif traits.get("chemo", 0) > 0.3:
+                guild = 0
+            else:
+                guild = 5 if traits.get("resp", 0) > 0.3 else 4
+        if guild == 3:
+            if traits.get("desicc", 0) > 0.6:
+                return "terrestris"
             return "oxygenica" if T < 330 else "thermoxygenica"
-        if traits.get("ps1", 0) > 0.3:
-            return "phototropha"
-        if traits.get("methano", 0) > 0.3:
-            return "methanogenes"
-        if traits.get("chemo", 0) > 0.3:
-            return "hydrogenovora"
-        if traits.get("hetero", 0) > 0.6 and traits.get("resp", 0) > 0.3:
-            return "aerovora" if traits.get("size", 0) < 0.8 else "magna"
-        if T > 345:
-            return "hyperthermophila"
-        if T > 320:
-            return "thermophila"
-        if T < 275:
-            return "psychrophila"
-        return "primigenia"
+        if guild == 2:
+            return "phototropha" if T < 330 else "thermophototropha"
+        if guild == 1:
+            return "methanogenes" if T < 345 else "hyperthermomethanogenes"
+        if guild == 0:
+            if T > 345:
+                return "hyperthermophila"
+            return "hydrogenovora" if T > 290 else "psychrophila"
+        if guild == 5:
+            size = traits.get("size", 0)
+            return "magna" if size > 0.8 else ("aerovora" if size > 0.4 else "respirans")
+        if T > 330:
+            return "thermofermentans"
+        return "fermentans"

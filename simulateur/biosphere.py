@@ -131,6 +131,7 @@ class Biosphere:
         self.weights = grid.weights.ravel()
         self.transitions: dict[str, float] = {}
         self.refuge = None
+        self.f_o2 = 0.0           # fraction d'O2 du dernier pas (classement des nouvelles espèces)
         self.alive = False
         self.extinct_time = None
         self.last_alive_species = 0
@@ -208,8 +209,9 @@ class Biosphere:
         if new_species:
             sid = self.next_sid
             self.next_sid += 1
-            guild = GUILDS[self._classify(ph, 0, 0.0)]
-            name = f"{self.names.genus()} {NameGenerator.epithet(traits)}"
+            k = self._classify(ph, 0, self.f_o2)
+            guild = GUILDS[k]
+            name = f"{self.names.genus()} {NameGenerator.epithet(traits | {'guild': k})}"
             self.species[sid] = Species(sid, name, parent_species, float(t), genome.copy(), guild, traits)
         else:
             sid = parent_species
@@ -231,9 +233,9 @@ class Biosphere:
                 sid = self.next_sid
                 self.next_sid += 1
                 traits = self._traits(ph, j)
-                name = f"{self.names.genus()} {NameGenerator.epithet(traits)}"
-                self.species[sid] = Species(sid, name, psid, float(t), g.copy(),
-                                            GUILDS[self._classify(ph, j, 0.0)], traits)
+                k = self._classify(ph, j, self.f_o2)
+                name = f"{self.names.genus()} {NameGenerator.epithet(traits | {'guild': k})}"
+                self.species[sid] = Species(sid, name, psid, float(t), g.copy(), GUILDS[k], traits)
                 n_new_sp += 1
             else:
                 sid = psid
@@ -307,6 +309,7 @@ class Biosphere:
         ph = self.phenotypes()
         S = self.genomes.shape[0]
         f_o2 = max(env.f_o2, 0.0)
+        self.f_o2 = f_o2
         o2_av = f_o2 / (f_o2 + 2e-3)
         ox_av = f_o2 / (f_o2 + 1e-4)
 
