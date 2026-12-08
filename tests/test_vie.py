@@ -92,3 +92,20 @@ def test_catastrophe_et_sterilisation():
     assert bio.genomes.shape[0] >= 1
     bio.sterilize(60.0)
     assert bio.genomes.shape[0] == 0
+
+
+def test_premiere_cellule_rejoint_un_habitat():
+    # le site d'origine a émergé et gelé : la protocellule doit s'installer dans l'océan voisin
+    g = SphericalGrid(12, 24)
+    bio = Biosphere(g, np.random.default_rng(5), NameGenerator(np.random.default_rng(6)))
+    env = _env(g)
+    site = 30
+    env.ocean[site] = False
+    env.land[site] = True
+    env.vents[site] = 0.0
+    env.T[site] = 175.0
+    bio.seed(0.0, site, "vent", 330.0, ["ABBA", "BAAB"], env)
+    cell = int(np.argmax(bio.B[0]))
+    assert cell != site and env.ocean[cell]
+    bio.step(2.0, 2.0, env)
+    assert bio.alive and bio.genomes.shape[0] >= 1

@@ -145,6 +145,8 @@ class Biosphere:
         """Première cellule vivante, issue de l'ensemble autocatalytique encapsulé."""
         rng = self.rng
         g = gen.genome_from_sequences(sequences, rng)
+        # la protocellule s'installe dans l'habitat le plus favorable du voisinage
+        cell = self._seed_cell(cell, kind, env)
         T_hab = float(self.effective_T(env)[cell])
         T_opt = 0.25 * T_site + 0.75 * T_hab + rng.normal(0, 2.0)
         g[gen.T_OPT] = gen.gray_encode((T_opt - 240.0) / 160.0)
@@ -167,19 +169,41 @@ class Biosphere:
             g[gen.CHEMO] = self.biochem.near_motif(gen.CHEMO, 4, rng)
         for k in (gen.PS2, gen.RESP):
             g[k] = int(rng.integers(0, 1 << 16))
-        # la protocellule s'installe dans l'habitat le plus favorable du voisinage
-        near = np.zeros(self.C, dtype=bool)
-        near[cell] = True
-        near = self.grid.dilate(near.reshape(self.grid.shape), 2).ravel() & env.ocean.astype(bool)
-        if kind == "vent" and near.any() and (env.vents[near] > 0).any():
-            idx = np.flatnonzero(near)
-            cell = int(idx[np.argmax(env.vents[idx])])
         b = np.zeros(self.C)
         b[cell] = 1e-2
         self._add_strain(g, b, t, parent_species=None)
         self.alive = True
         self.extinct_time = None
         return self.species[self.strain_species[0]]
+
+    def _seed_cell(self, cell, kind, env):
+        """Cellule où la première population s'installe : un habitat proche du site d'origine.
+
+        Une protocellule de source hydrothermale rejoint la source la plus active du voisinage.
+        Si le site n'est plus habitable (plancher émergé, eau gelée), elle gagne l'habitat
+        tempéré le plus proche.
+        """
+        T_eff = self.effective_T(env)
+        ocean = env.ocean.astype(bool)
+        suitable = (T_eff > 250.0) & (T_eff < 390.0)
+        suitable &= ocean if kind == "vent" else (ocean | env.land.astype(bool))
+        if not suitable.any():
+            return cell
+        near = np.zeros(self.C, dtype=bool)
+        near[cell] = True
+        for _ in range(5):
+            near = self.grid.dilate(near.reshape(self.grid.shape), 2).ravel()
+            if (near & suitable).any():
+                break
+        near &= suitable
+        if not near.any():
+            near = suitable
+        idx = np.flatnonzero(near)
+        if kind == "vent" and (env.vents[idx] > 0).any():
+            return int(idx[np.argmax(env.vents[idx])])
+        if suitable[cell]:
+            return cell
+        return int(idx[np.argmin(np.abs(T_eff[idx] - 300.0))])
 
     # ================================================================ utilitaires
     @staticmethod

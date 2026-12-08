@@ -161,8 +161,15 @@ Q (1 − α_p) − OLR(T) + D ∇²T + H_océan = 0
   * La colonne de vapeur est bornée par l'eau disponible : une fois les océans vaporisés, la température
     se stabilise.
 * **Albédo.** Il combine l'océan, la glace de mer, la neige et les calottes, le sol nu, la végétation et les
-  nuages. Une brume organique apparaît quand CH4/CO2 dépasse 0,1. La rétroaction glace-albédo permet les
-  **glaciations globales** (« Terre boule de neige »).
+  nuages.
+  * La réflexion par les nuages augmente dans les climats chauds et humides (+0,10 entre 22 et 62 °C).
+    Cette rétroaction négative, observée dans les modèles 3D (Wolf et Toon 2015), retarde la serre
+    humide.
+  * Une brume organique apparaît quand CH4/CO2 dépasse 0,1.
+  * La rétroaction glace-albédo permet les **glaciations globales** (« Terre boule de neige »). Sous la
+    banquise, l'océan reste liquide : la chaleur interne limite l'épaisseur de glace à h = k ΔT / q.
+    L'océan ne gèle jusqu'au fond que s'il est moins profond que h.
+* **Calibration.** Avec 280 ppm de CO2, une planète de type terrestre atteint 15 °C.
 * **Transport de chaleur.** Le coefficient D ≈ 0,45 · P^0,8 · (Ω⊕/Ω)^0,6 W m⁻² K⁻¹ augmente avec la pression
   et diminue avec la vitesse de rotation. Une planète en rotation lente ou synchrone a donc des températures
   plus uniformes. Les courants océaniques transportent aussi de la chaleur, par advection amont.
@@ -200,10 +207,16 @@ W_continents ∝ Σ A · ruissellement^0,65 · exp[Ea/R (1/288 − 1/T)] · (1 +
 W_fond_marin ∝ expansion · (pCO2/p0)^0,23 · exp[...] · (1 − 0,8 · glace de mer)
 ```
 
-* L'équilibre est résolu implicitement, par dichotomie. Deux garde-fous évitent des oscillations purement
-  numériques entre serre et glaciation :
+* L'équilibre est résolu implicitement, par dichotomie, en tenant compte de la sensibilité climatique.
+  Trois garde-fous évitent des oscillations purement numériques entre serre et glaciation :
   * l'altération est limitée par l'apport de roche fraîche, W_eff = W / (1 + W / W_max) ;
-  * le CO2 ne peut pas baisser de plus d'un facteur e⁻ᵈᵗ/³ᴹᵃ par pas.
+  * le CO2 ne peut pas baisser de plus d'un facteur e⁻ᵈᵗ/³ᴹᵃ par pas ;
+  * le carbone volcanique transite par un réservoir tampon (croûte, fluides, océan profond) de temps
+    caractéristique 15 Ma, qui conserve la masse.
+* Quand le dégazage est faible et l'insolation modeste, il n'existe parfois aucun équilibre chaud stable.
+  Le climat suit alors un **cycle limite** : glaciation, accumulation du CO2, dégel brutal, puis
+  altération rapide (Menou 2015). Ce cycle est souvent plus court que le pas de temps : les séries
+  alternent alors d'un pas à l'autre.
 * Sous une glace globale, l'altération s'arrête : le CO2 volcanique s'accumule jusqu'à la déglaciation.
 * Sans eau liquide, il n'y a plus de puits : le CO2 s'accumule (scénario vénusien).
 
@@ -229,7 +242,8 @@ environ 10 ans en présence d'O2.
 ## 11. Impacts (`impacts.py`)
 
 * **Flux.** Il décroît exponentiellement après la formation (bombardement tardif) vers un fond constant :
-  environ un impacteur de plus de 10 km par 100 Ma. Les tailles suivent N(>D) ∝ D⁻².
+  environ un impacteur de plus de 10 km par 100 Ma. Les tailles suivent N(>D) ∝ D⁻² entre 5 et 10 km, puis
+  D⁻³ au-delà : les impacteurs de plus de 40 km sont très rares après le bombardement initial.
 * **Effets**, selon l'énergie E = ½ m v².
   * Cratère, visible dans la topographie pour les grands impacts.
   * Fraction de biomasse tuée : 1 − exp(−(E/10²⁴ J)^0,6). La survie dépend de la taille des organismes.
@@ -275,6 +289,11 @@ taux (par Ma) = 0,6 · Σ_réacteurs  expression · amphiphiles · (1 + 0,5 · p
 
 Aux sources hydrothermales, la serpentinisation des roches fournit du H2 sur place, même sous une atmosphère
 peu réductrice.
+
+Les sites bougent avec la tectonique. Un réacteur dont le site change de nature disparaît : une source
+dont le plancher a émergé, ou une mare noyée par la mer. Un réacteur qui n'a plus de site du même type à
+proximité ne survit qu'avec une probabilité de 80 % par pas. La première population s'installe dans l'habitat le plus proche
+du site d'origine. Pour une source hydrothermale, c'est la source la plus active du voisinage.
 
 Selon les lois chimiques tirées et l'environnement, la vie apparaît donc vite, tard ou jamais.
 

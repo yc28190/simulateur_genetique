@@ -379,9 +379,13 @@ class PrebioticWorld:
                 m[np.asarray(cells, dtype=int)] = True
                 m = self.grid.dilate(m.reshape(self.grid.shape), 2).ravel()
             near[kind] = m
+        # un réacteur dont le site a changé de nature (plancher émergé, mare noyée) disparaît
+        oc = ocean.ravel()
+        ld = land.ravel()
         alive = []
         for r in self.reactors:
-            if near[r.kind][r.cell] or rng.uniform() < 0.8:
+            valid = bool(oc[r.cell]) if r.kind == "vent" else (bool(ld[r.cell]) if r.kind == "pool" else True)
+            if valid and (near[r.kind][r.cell] or rng.uniform() < 0.8):
                 alive.append(r)
         self.reactors = alive
         # nouveaux réacteurs
