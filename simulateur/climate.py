@@ -39,6 +39,10 @@ from .constants import (L_VAP, R_VAPOR, SIGMA_SB, OMEGA_EARTH, RHO_SEAWATER, CP_
                         saturation_vapor_pressure)
 
 ESAT_288 = float(saturation_vapor_pressure(288.0))
+# réflexion par les nuages (fraction nuageuse × albédo des nuages), calée pour un albédo
+# planétaire ≈ 0,3 (Terre) et ≈ 0,28 pour une planète entièrement océanique
+CLOUD_ALBEDO = 0.33 * 0.55
+CLOUD_WARM_EXTRA = 0.10
 
 
 def annual_insolation(lat, obliquity_deg, ecc, S, n=96):
@@ -274,7 +278,9 @@ class Climate:
         a_land = 0.27 - 0.13 * veg
         a_land = a_land * (1 - snow) + 0.70 * snow
         a_s = np.where(ocean, a_sea, a_land)
-        ac = 0.33 * 0.55
+        # climats chauds et humides : plus de nuages bas réfléchissants (rétroaction négative
+        # des nuages vue dans les modèles 3D, qui retarde la serre humide)
+        ac = CLOUD_ALBEDO + CLOUD_WARM_EXTRA * np.clip((T0 - 295.0) / 40.0, 0.0, 1.0)
         alpha = ac + (1 - ac) ** 2 * a_s / (1 - ac * a_s)
         # brume organique (rapport CH4/CO2 élevé, type Titan / Archéen)
         if p_co2 > 0:

@@ -122,7 +122,7 @@ def plot_state_maps(snap, grid, path, title=""):
     if snap.psi is not None and np.abs(snap.psi).max() > 0:
         psi = np.where(snap.ocean, snap.psi, np.nan)
         m = float(np.nanmax(np.abs(psi)))
-        lv = np.linspace(-m, m, 17)
+        lv = np.linspace(-m, m, 11)
         lv = lv[np.abs(lv) > 1e-9]
         ax.contour(grid.lon_deg, grid.lat_deg, psi, levels=lv[lv > 0], colors=INK, linewidths=0.7)
         ax.contour(grid.lon_deg, grid.lat_deg, psi, levels=lv[lv < 0], colors=INK, linewidths=0.7,
@@ -212,8 +212,8 @@ def _event_lines(axes, res):
     if marks:
         ax0 = axes[0]
         for t, lab in marks:
-            ax0.text(t / 1000.0, 1.02, lab, transform=ax0.get_xaxis_transform(), fontsize=7, color=INK2,
-                     ha="center", va="bottom")
+            ax0.text(t / 1000.0, 0.97, " " + lab, transform=ax0.get_xaxis_transform(), fontsize=7, color=INK2,
+                     ha="left", va="top")
 
 
 def plot_timeseries(res, path):
@@ -250,10 +250,6 @@ def plot_timeseries(res, path):
     for k, (key, lab) in enumerate([("p_co2", "CO2"), ("p_o2", "O2"), ("p_ch4", "CH4"), ("p_n2", "N2")]):
         y = np.clip(h[key], 1e-12, None)
         a.plot(t, y, color=SERIES[k], label=lab, lw=1.4)
-        ok = np.isfinite(y)
-        if ok.any():
-            i = np.flatnonzero(ok)[-1]
-            a.text(t[i], y[i], " " + lab, fontsize=7, color=INK2, va="center")
     a.set_yscale("log")
     a.set_ylim(1e-10, None)
     a.set_ylabel("bar")

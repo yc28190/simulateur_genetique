@@ -47,6 +47,7 @@ W_LAND_EARTH = 6.0e18          # mol/Myr : altération des silicates terrestre (
 W_SEA_EARTH = 1.5e18
 K_W_LAND = W_LAND_EARTH / 8.9e13
 EA_WEATHERING = 45000.0
+TAU_VOLC_CARBON = 15.0          # Myr : temps de transit du carbone volcanique vers l'atmosphère
 
 
 @dataclass
@@ -82,6 +83,7 @@ class Atmosphere:
         self.carb_cont = 0.0
         self.carb_sea = 0.0
         self.org_buried = 0.0
+        self.c_buffer = 0.0        # carbone volcanique en transit (mol)
         self.f_atm_co2 = 0.5
         self.last = None
 
@@ -125,7 +127,12 @@ class Atmosphere:
         mpb = self.mol_per_bar("CO2") / self.f_atm_co2   # moles du pool pour 1 bar dans l'air
 
         # ------------------------------------------------------- carbone
-        F_out = volc.co2_mol_myr + volc.co_mol_myr
+        # Le carbone volcanique transite par la croûte, les fluides hydrothermaux et l'océan
+        # profond avant d'atteindre l'atmosphère : réservoir tampon (conservatif) qui lisse
+        # les fluctuations d'un pas à l'autre du dégazage.
+        self.c_buffer += (volc.co2_mol_myr + volc.co_mol_myr) * dt
+        F_out = self.c_buffer * (1.0 - float(np.exp(-dt / TAU_VOLC_CARBON))) / max(dt, 1e-9)
+        self.c_buffer -= F_out * dt
         F_out += bio.get("org_remineralized", 0.0)
         T = climate.T
         land = land_mask

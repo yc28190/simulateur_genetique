@@ -2,8 +2,8 @@
 
 Le flux d'impacteurs décroît exponentiellement après la formation (fin de
 l'accrétion, « bombardement tardif ») vers un fond constant. Tailles tirées
-d'une loi de puissance N(>D) ∝ D⁻² (D ≥ 5 km, ~1 impact ≥ 10 km par 100 Myr
-aujourd'hui). Effets selon l'énergie E = ½ m v² :
+d'une loi de puissance brisée N(>D) ∝ D⁻² (5-10 km) puis D⁻³ (~1 impact ≥ 10 km par
+100 Myr aujourd'hui). Effets selon l'énergie E = ½ m v² :
 
 * cratère (modifie la topographie pour les grands impacteurs) ;
 * crise biologique : fraction de biomasse tuée 1 - exp(-(E/E₀)^0.6) ;
@@ -45,8 +45,8 @@ class ImpactModel:
         self.binding = 3.0 * G * planet_mass ** 2 / (5.0 * planet_radius)
 
     def rate_ge5km(self, t_myr):
-        """Nombre d'impacteurs de diamètre ≥ 5 km par Myr."""
-        return 0.08 * (1.0 + 2.5e3 * np.exp(-t_myr / 70.0))
+        """Nombre d'impacteurs de diamètre ≥ 5 km par Myr (≈ 1 impact ≥ 10 km par 100 Myr aujourd'hui)."""
+        return 0.04 * (1.0 + 5e3 * np.exp(-t_myr / 70.0))
 
     def step(self, t, dt, ocean_mass):
         rng = self.rng
@@ -55,7 +55,10 @@ class ImpactModel:
         out = []
         if n == 0:
             return out
+        # loi de puissance brisée : N(>D) ∝ D⁻² jusqu'à 10 km, puis D⁻³ (les très gros corps sont rares)
         D = 5.0 * rng.uniform(0, 1, n) ** -0.5
+        big = D >= 10.0
+        D[big] = 10.0 * rng.uniform(0, 1, int(big.sum())) ** (-1.0 / 3.0)
         D = np.minimum(D, 1500.0)
         # on ne garde en détail que les impacteurs ≥ 10 km (les autres : effet négligeable à l'échelle globale)
         for d in D[D >= 10.0]:

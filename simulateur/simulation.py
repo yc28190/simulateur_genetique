@@ -422,23 +422,34 @@ class Simulation:
             p_dry = max(sum(pr.values()), 1e-6)
             p_w_max = self.water * self.g / self.A / 1e5
             ocean_frac = g.fraction(ocean_mask)
-            water_factor = float(np.clip(ocean_frac / 0.15, 0.03, 1.0)) if p_w_max > 1e-4 else 0.0
+            # humidité disponible : océans de surface, ou eau passée en vapeur (serre emballée)
+            water_factor = (max(float(np.clip(ocean_frac / 0.15, 0.03, 1.0)), 1.0 - liquid_frac)
+                            if p_w_max > 1e-4 else 0.0)
             if step % max(cfg.currents_every, 1) == 0 or cl is None:
                 dist_ocean = g.distance_to(ocean_mask, self.R, max_iter=12) if ocean_mask.any() else \
                     np.full(g.shape, 5e6)
             veg = bio_fluxes.get("vegetation") if bio_fluxes else None
             currents = (ocs.u, ocs.v) if (ocs is not None and ocean_mask.any()) else None
+            # eau passée presque entièrement en vapeur : l'air est humide partout, même sans mer
+            humid_everywhere = p_w_max > 1.0 and liquid_frac < 0.5
             cl = self.climate.solve(S=S, obliquity=self.obliquity, ecc=self.ecc, rotation_period_h=self.rotation_h,
                                     elevation=elevation, sea_level=sea, ocean=ocean_mask,
                                     vegetation=veg if veg is not None else np.zeros(g.shape),
                                     p_co2=pr["CO2"], p_ch4=pr["CH4"], p_total=p_dry, p_w_max=p_w_max,
-                                    water_factor=water_factor, currents=currents, dist_ocean=dist_ocean,
+                                    water_factor=water_factor, currents=currents,
+                                    dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
                                     max_iter=cfg.climate_iterations)
             liquid_frac = cl.liquid_fraction if p_w_max > 0 else 0.0
             T_surf = cl.T_mean
             had_ocean = has_ocean
+            # Sous une banquise globale, la chaleur interne limite l'épaisseur de la glace
+            # (h = k ΔT / q) : l'océan ne gèle jusqu'au fond que s'il est peu profond.
+            frozen_solid = False
+            if cl.ice_fraction > 0.999 and ocean_area > 0:
+                h_ice = 2.2 * max(273.0 - cl.T_mean, 0.0) / max(ist.q_surface, 0.005)
+                frozen_solid = h_ice > 0.9 * V_liq / ocean_area
             has_ocean = bool(ocean_mask.any() and liquid_frac > 0.02 and self.water > 1e-5 * EARTH_OCEAN_MASS
-                             and cl.T_mean < 640.0 and not (cl.ice_fraction > 0.999 and cl.T_mean < 200.0))
+                             and cl.T_mean < 640.0 and not frozen_solid)
 
             # ------------------------------------------------------- courants marins
             if has_ocean and (step % max(cfg.currents_every, 1) == 0 or ocs is None):
@@ -678,9 +689,12 @@ class Simulation:
                                                f"volcaniques et s'accumule dans l'air ({arep.p_o2*1e3:.1f} mbar d'O2). "
                                                f"Le méthane s'effondre.", 1)
                 else:
+                    alive = self.bio is not None and self.bio.alive
+                    who = ("la vie, qui ne pratique pas la photosynthèse oxygénique, n'y est pour rien"
+                           if alive else "sans aucune vie")
                     self._add(t, "atmosphère", f"Oxygène abiotique : la vapeur d'eau photolysée perd son hydrogène "
                                                f"dans l'espace et l'oxygène s'accumule ({arep.p_o2*1e3:.0f} mbar d'O2), "
-                                               f"sans aucune vie.", 1)
+                                               f"{who}.", 1)
             else:
                 self._add(t, "atmosphère", f"L'oxygène s'accumule de nouveau dans l'air ({arep.p_o2*1e3:.1f} mbar).",
                           2, throttle_key="o2back", throttle_myr=500)

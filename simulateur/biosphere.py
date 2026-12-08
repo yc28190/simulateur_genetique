@@ -567,30 +567,43 @@ class Biosphere:
         share = tot_s / max(total, 1e-30)
         sig = share > 0.005
 
-        def best(mask):
+        def best(mask, innovation=None):
             idx = np.flatnonzero(mask & sig)
             if idx.size == 0:
                 return None
-            i = idx[np.argmax(tot_s[idx])]
-            return self.species[self.strain_species[i]]
+            i = int(idx[np.argmax(tot_s[idx])])
+            sp = self.species[self.strain_species[i]]
+            if innovation is None or innovation in self.transitions:
+                return sp
+            k = {"chimio": 0, "methano": 1, "anox": 2, "oxy": 3, "resp": 5}[innovation]
+            if GUILDS[k] != sp.guild:
+                # innovation clé dans une lignée : la souche fonde une nouvelle espèce
+                sid = self.next_sid
+                self.next_sid += 1
+                traits = self._traits(ph, i)
+                name = f"{self.names.genus()} {NameGenerator.epithet(traits | {'guild': k})}"
+                sp = Species(sid, name, sp.sid, float(t), self.genomes[i].copy(), GUILDS[k], traits)
+                self.species[sid] = sp
+                self.strain_species[i] = sid
+            return sp
 
-        sp = best(ph["chemo"] > 0.5)
+        sp = best(ph["chemo"] > 0.5, "chimio")
         if sp:
             self._first("chimio", t, f"Chimiolithotrophie efficace : {sp.name} tire son énergie de l'hydrogène "
                                      f"des sources hydrothermales.", rep)
-        sp = best(ph["methano"] > 0.5)
+        sp = best(ph["methano"] > 0.5, "methano")
         if sp:
             self._first("methano", t, f"Méthanogenèse : {sp.name} produit du méthane, un puissant gaz à effet de serre.", rep)
-        sp = best((ph["ps1"] > 0.5) & (ph["ps1"] * ph["ps2"] < 0.3))
+        sp = best((ph["ps1"] > 0.5) & (ph["ps1"] * ph["ps2"] < 0.3), "anox")
         if sp:
             self._first("anox", t, f"Photosynthèse anoxygénique : {sp.name} capte la lumière de l'étoile "
                                    f"(sans produire d'oxygène).", rep)
-        sp = best(ph["ps1"] * ph["ps2"] > 0.3)
+        sp = best(ph["ps1"] * ph["ps2"] > 0.3, "oxy")
         if sp:
             self._first("oxy", t, f"Photosynthèse oxygénique : {sp.name} casse l'eau et libère de l'O2 — "
                                   f"la chimie de la planète va changer.", rep)
         o2_av = f_o2 / (f_o2 + 2e-3)
-        sp = best((ph["resp"] > 0.5) & (ph["hetero"] > 0.4)) if o2_av > 0.1 else None
+        sp = best((ph["resp"] > 0.5) & (ph["hetero"] > 0.4), "resp") if o2_av > 0.1 else None
         if sp:
             self._first("resp", t, f"Respiration aérobie : {sp.name} brûle la matière organique avec l'oxygène, "
                                    f"un rendement énergétique bien supérieur.", rep)
