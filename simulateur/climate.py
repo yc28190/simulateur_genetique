@@ -59,6 +59,25 @@ def annual_insolation(lat, obliquity_deg, ecc, S, n=96):
     return Q.mean(axis=0) * f, Q.max(axis=0) * f, Q.min(axis=0) * f
 
 
+def seasonal_insolation(lat, obliquity_deg, ecc, S, t0, dt, n=8):
+    """Insolation moyenne journalière sur une fraction d'année [t0, t0 + dt] (0 = équinoxe de printemps).
+
+    La déclinaison du soleil suit la longitude orbitale ; la distance à l'étoile varie avec
+    l'excentricité (périhélie placé au solstice d'hiver de l'hémisphère nord, comme sur Terre).
+    """
+    eps = np.radians(obliquity_deg)
+    lam = 2 * np.pi * (t0 + (np.arange(n) + 0.5) * dt / n)
+    dec = np.arcsin(np.sin(eps) * np.sin(lam))[:, None]
+    phi = lat[None, :]
+    x = np.clip(-np.tan(phi) * np.tan(dec), -1.0, 1.0)
+    h0 = np.arccos(x)
+    Q = S / np.pi * (h0 * np.sin(phi) * np.sin(dec) + np.cos(phi) * np.cos(dec) * np.sin(h0))
+    # distance : (a/r)² = ((1 + e cos ν) / (1 − e²))², ν mesurée depuis le périhélie
+    nu = (lam - 1.5 * np.pi)[:, None]
+    dist2 = ((1.0 + ecc * np.cos(nu)) / max(1.0 - ecc ** 2, 1e-6)) ** 2
+    return np.maximum(Q * dist2, 0.0).mean(axis=0)
+
+
 def hadley_extent_deg(gravity, radius, rotation_period_h):
     """Extension de la cellule de Hadley (Held & Hou 1980), calée sur la Terre (~30°)."""
     omega = 2 * np.pi / (rotation_period_h * 3600.0)
@@ -184,17 +203,23 @@ class Climate:
     def solve(self, *, S, obliquity, ecc, rotation_period_h, elevation, sea_level, ocean,
               vegetation, p_co2, p_ch4, p_total, p_w_max, water_factor, currents=None,
               dist_ocean=None, max_iter=120, tol=0.03, transient_dt_s=None,
-              aerosol_albedo=0.0) -> ClimateState:
+              aerosol_albedo=0.0, season=None) -> ClimateState:
         """Climat d'équilibre, ou, avec ``transient_dt_s``, avance d'un pas de temps réel.
 
         En mode transitoire, la température suit C dT/dt = ASR − OLR + transport, avec la capacité
         calorifique de la couche de mélange océanique (50 m d'eau) ou du sol et de l'air sur les
         terres : l'océan répond en quelques années, les continents en quelques semaines.
         ``aerosol_albedo`` ajoute la réflexion des aérosols volcaniques stratosphériques.
+        ``season`` = (début, durée) en fractions d'année : l'insolation est celle de cette période
+        (saisons résolues) au lieu de la moyenne annuelle.
         """
         g = self.grid
         nlat, nlon = g.shape
         Qm, Qmax, Qmin = annual_insolation(g.lat, obliquity, ecc, S)
+        if season is not None:
+            # saisons résolues pas à pas : plus d'amplitude saisonnière sous-maille
+            Qm = seasonal_insolation(g.lat, obliquity, ecc, S, season[0], season[1])
+            Qmax = Qmin = Qm
         Q = np.repeat(Qm[:, None], nlon, axis=1)
         dQ = np.repeat((Qmax - Qmin)[:, None], nlon, axis=1)
         omega = 2 * np.pi / (rotation_period_h * 3600.0)
@@ -220,7 +245,10 @@ class Climate:
         transient = transient_dt_s is not None
         if transient:
             T_old = T0.copy()
-            cap_dt = np.where(ocean, HEAT_CAP_OCEAN, HEAT_CAP_LAND) / float(transient_dt_s)
+            # la banquise isole l'océan : sa surface a la faible inertie des terres
+            ice0 = np.clip((268.0 - T_old) / 10.0, 0.0, 1.0)
+            cap = np.where(ocean, HEAT_CAP_OCEAN * (1.0 - ice0) + HEAT_CAP_LAND * ice0, HEAT_CAP_LAND)
+            cap_dt = cap / float(transient_dt_s)
             max_iter = max(max_iter, 80)
         hadley = hadley_extent_deg(self.g, self.R, rotation_period_h)
         H = self.H_ocean if currents is not None else np.zeros(g.shape)

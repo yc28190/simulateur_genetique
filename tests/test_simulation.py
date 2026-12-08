@@ -59,19 +59,21 @@ def test_phase_temps_reel_et_reprise(tmp_path):
     """La vie apparaît : la simulation passe en temps réel, puis reprend après sauvegarde."""
     import pickle
     from simulateur.report import write_report
-    sim = Simulation(_petite(13, water_mass_fraction=6e-4, realtime_years=5))
+    sim = Simulation(_petite(13, water_mass_fraction=6e-4, realtime_years=2))
     res = sim.run()
     rt = res.realtime
-    assert rt is not None and rt.years == 5.0
-    assert rt.history.n == 5
-    assert np.all(np.diff(rt.history["year"]) == 1.0)
+    assert rt is not None and abs(rt.years - 2.0) < 1e-9
+    assert rt.history.n == 24                                  # pas d'un mois
+    assert np.allclose(np.diff(rt.history["year"]), 1.0 / 12.0)
+    # saisons : la température varie au fil des mois
+    assert np.ptp(rt.history["T_max"]) > 0.5
     # la géologie s'est arrêtée à l'apparition de la vie
     assert res.end_time == sim.realtime.h["t"]
     page, images, data = write_report(res, str(tmp_path), animation=False)
     assert "temps_reel" in images and "historique_temps_reel" in data
     sim2 = pickle.loads(pickle.dumps(sim))
-    res2 = sim2.continue_realtime(3)
-    assert res2.realtime.years == 8.0 and res2.realtime.history.n == 8
+    res2 = sim2.continue_realtime(1)
+    assert abs(res2.realtime.years - 3.0) < 1e-9 and res2.realtime.history.n == 36
 
 
 def test_mode_vie_geologique():

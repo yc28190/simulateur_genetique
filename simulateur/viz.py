@@ -539,7 +539,8 @@ def plot_realtime(res, path):
     a.legend(loc="upper left")
     for a in axes[-1]:
         a.set_xlabel("années depuis l'apparition de la vie")
-    fig.suptitle(f"{res.planet_name} — phase temps réel ({rt.years:.0f} ans, pas de {rt.years_per_step:g} an)",
+    from .realtime import format_step
+    fig.suptitle(f"{res.planet_name} — phase temps réel ({rt.years:.1f} ans, pas de {format_step(rt.years_per_step)})",
                  x=0.01, ha="left", fontsize=13, fontweight="bold", color=INK)
     fig.savefig(path, dpi=110)
     plt.close(fig)

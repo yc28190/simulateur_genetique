@@ -34,6 +34,22 @@ from .biosphere import GUILDS
 from .events import History
 
 SECONDS_PER_YEAR = 3.156e7
+MONTHS = ["mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
+          "décembre", "janvier", "février"]     # l'année commence à l'équinoxe de printemps (nord)
+
+
+def format_year(year):
+    """« an 12, juillet » : l'année et le mois (fin du pas)."""
+    k = int(np.floor(year * 12 + 1e-6)) - 1
+    y, m = divmod(max(k, 0), 12)
+    return f"an {y + 1}, {MONTHS[m]}"
+
+
+def format_step(dt_yr):
+    m = dt_yr * 12
+    if abs(m - round(m)) < 1e-6 and m < 12:
+        return f"{int(round(m))} mois"
+    return f"{dt_yr:g} an" + ("s" if dt_yr >= 2 else "")
 
 # Éruptions explosives (indice VEI ≥ 6, aérosols stratosphériques) : sur Terre, environ une tous
 # les 50 ans pour VEI ≥ 6 (Pinatubo 1991), une par millénaire pour VEI ≥ 7 (Tambora 1815) et une
@@ -56,7 +72,7 @@ class RealTimeEvent:
     message: str
 
     def line(self):
-        return f"[an {self.year:8.0f}] {self.message}"
+        return f"[{format_year(self.year):>16}] {self.message}"
 
 
 @dataclass
@@ -72,12 +88,12 @@ class RealTimeResult:
 class RealTimePhase:
     """Avance la planète et sa biosphère par pas de quelques années."""
 
-    def __init__(self, sim, h: dict, years_per_step: float = 1.0, n_candidates: int = 40,
+    def __init__(self, sim, h: dict, years_per_step: float = 1.0 / 12.0, n_candidates: int = 40,
                  record_every: int = 1):
         self.sim = sim
         self.h = h                                 # état de la planète au moment où la vie apparaît
-        self.dt_yr = float(np.clip(years_per_step, 0.01, 5.0))
-        self.n_candidates = int(n_candidates)
+        self.dt_yr = float(np.clip(years_per_step, 1.0 / 365.0, 5.0))
+        self.n_candidates = int(n_candidates)          # mutants examinés par an
         self.record_every = max(int(record_every), 1)
         self.res = RealTimeResult(start_myr=h["t"], years_per_step=self.dt_yr)
         self.rng = sim.rs["misc"]
@@ -127,7 +143,9 @@ class RealTimePhase:
                                  water_factor=h["water_factor"], currents=currents,
                                  dist_ocean=h["dist_ocean"], max_iter=600 if not transient else 120,
                                  transient_dt_s=self.dt_yr * SECONDS_PER_YEAR if transient else None,
-                                 aerosol_albedo=self.aerosol)
+                                 aerosol_albedo=self.aerosol,
+                                 season=((self.year - self.dt_yr) % 1.0, self.dt_yr)
+                                 if transient and self.dt_yr < 1.0 else None)
 
     # ------------------------------------------------------------------- un pas
     def step(self):
@@ -202,7 +220,8 @@ class RealTimePhase:
                 hint.append("changement climatique brutal")
             if self.aerosol > 0.05:
                 hint.append("hiver volcanique")
-            brep = bio.step_realtime(t, dt, env, self.cell_area, n_candidates=self.n_candidates,
+            n_cand = int(rng.poisson(self.n_candidates * dt))
+            brep = bio.step_realtime(t, dt, env, self.cell_area, n_candidates=n_cand,
                                      stress_hint=", ".join(hint))
             for cat, msg in brep.events:
                 self._event(cat, msg)
@@ -233,11 +252,13 @@ class RealTimePhase:
         self.res.history.record(**rec)
 
     # --------------------------------------------------------------- boucle
-    def run(self, n_years: float, progress_every_s: float = 5.0):
-        """Avance de ``n_years`` années, ou jusqu'à l'extinction de la vie, ou jusqu'à Ctrl+C."""
+    def run(self, n_years: float, progress_every_s: float = 5.0, max_minutes=None):
+        """Avance de ``n_years`` années, ou jusqu'à l'extinction de la vie, ou jusqu'à Ctrl+C, ou
+        jusqu'à ``max_minutes`` minutes de calcul."""
         sim = self.sim
-        n_steps = int(np.ceil(n_years / self.dt_yr))
+        n_steps = int(np.ceil(n_years / self.dt_yr - 1e-9))
         last = time.time()
+        wall0 = time.time()
         reason = "terminée"
         # Ctrl+C : on termine le pas en cours, puis on s'arrête proprement
         self._stop = False
@@ -256,9 +277,12 @@ class RealTimePhase:
                 if sim.bio is None or not sim.bio.alive:
                     reason = "arrêtée : la vie s'est éteinte"
                     break
+                if max_minutes is not None and time.time() - wall0 > 60.0 * max_minutes:
+                    reason = f"arrêtée après {max_minutes:g} minutes de calcul"
+                    break
                 if sim.log is not None and time.time() - last > progress_every_s:
                     last = time.time()
-                    sim._say(f"  … an {self.year:8.0f} | T = {self.cl.T_mean-273.15:6.1f} °C | "
+                    sim._say(f"  … {format_year(self.year):>16} | T = {self.cl.T_mean-273.15:6.1f} °C | "
                              f"{brep.n_species} espèces, {brep.n_strains} souches | "
                              f"{brep.generations:.0f} générations/an | mutants établis "
                              f"{brep.mutants_established}")

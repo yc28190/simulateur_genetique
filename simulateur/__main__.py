@@ -7,10 +7,11 @@ Exemples ::
     python -m simulateur --star-mass 0.9 --orbit 0.95 --max-time 8000
     python -m simulateur --water 0.002 --obliquity 23 --out sorties/ma_planete
     python -m simulateur --seed 1 --preset rapide --annees 5000
+    python -m simulateur --seed 1 --preset rapide --annees 100000 --duree-max 10
     python -m simulateur --continuer sorties/planete_1 --annees 10000
 
 Quand la vie apparaît, la simulation géologique s'arrête et la planète est suivie en temps réel,
-année après année, pendant --annees ans. Ctrl+C arrête proprement la phase temps réel : le rapport
+mois après mois, pendant --annees ans (ou --duree-max minutes de calcul). Ctrl+C arrête proprement la phase temps réel : le rapport
 est écrit et l'état est sauvegardé (etat.pkl), ce qui permet de la reprendre avec --continuer.
 """
 
@@ -43,8 +44,12 @@ def build_parser():
     p.add_argument("--out", type=str, default=None, help="dossier de sortie (défaut : sorties/planete_<graine>)")
     p.add_argument("--annees", type=float, default=None,
                    help="années simulées en temps réel après l'apparition de la vie (défaut : 100)")
+    p.add_argument("--pas-mois", type=float, default=None,
+                   help="pas de temps de la phase temps réel, en mois (défaut : 1)")
     p.add_argument("--pas-annees", type=float, default=None,
-                   help="pas de temps de la phase temps réel, en années (défaut : 1, au plus 5)")
+                   help="pas de temps de la phase temps réel, en années (au plus 5) ; remplace --pas-mois")
+    p.add_argument("--duree-max", type=float, default=None, metavar="MINUTES",
+                   help="arrête proprement la phase temps réel après ce temps de calcul")
     p.add_argument("--vie-geologique", action="store_true",
                    help="ne pas passer en temps réel : la vie évolue sur les temps géologiques")
     p.add_argument("--continuer", type=str, default=None, metavar="DOSSIER",
@@ -52,6 +57,14 @@ def build_parser():
     p.add_argument("--no-animation", action="store_true", help="ne pas produire le GIF animé")
     p.add_argument("--quiet", action="store_true", help="n'affiche que le résumé")
     return p
+
+
+def _step_years(args):
+    if args.pas_annees:
+        return args.pas_annees
+    if args.pas_mois:
+        return args.pas_mois / 12.0
+    return None
 
 
 def _save_state(sim, out):
@@ -99,9 +112,11 @@ def main(argv=None):
             sim.log = print
             if hasattr(sim.chron, "log"):
                 sim.chron.log = print
-        if args.pas_annees:
-            sim.realtime.dt_yr = float(min(max(args.pas_annees, 0.01), 5.0))
-        res = sim.continue_realtime(args.annees if args.annees is not None else sim.cfg.realtime_years)
+        step = _step_years(args)
+        if step:
+            sim.realtime.dt_yr = float(min(max(step, 1.0 / 365.0), 5.0))
+        res = sim.continue_realtime(args.annees if args.annees is not None else sim.cfg.realtime_years,
+                                    max_minutes=args.duree_max)
         out = args.continuer
         print("\nGénération du rapport…")
         page, images, data = write_report(res, out, animation=not args.no_animation)
@@ -110,7 +125,8 @@ def main(argv=None):
 
     over = dict(seed=args.seed, star_mass=args.star_mass, orbit_au=args.orbit, max_time_myr=args.max_time,
                 water_mass_fraction=args.water, obliquity_deg=args.obliquity, n_embryos=args.embryos,
-                verbose=not args.quiet, realtime_years=args.annees, realtime_step_years=args.pas_annees)
+                verbose=not args.quiet, realtime_years=args.annees, realtime_step_years=_step_years(args),
+                realtime_max_minutes=args.duree_max)
     if args.vie_geologique:
         over["realtime"] = False
     if args.grid:

@@ -9,6 +9,7 @@ import os
 import numpy as np
 
 from .events import CATEGORIES, format_time
+from .realtime import format_step, format_year
 from .viz import render_all
 
 
@@ -44,7 +45,7 @@ def write_data_files(res, outdir):
         files["historique_temps_reel"] = p
         p = os.path.join(outdir, "chronique_temps_reel.txt")
         with open(p, "w", encoding="utf-8") as f:
-            f.write(f"Phase temps réel de {res.planet_name} : {rt.years:.0f} ans, pas de {rt.years_per_step:g} an "
+            f.write(f"Phase temps réel de {res.planet_name} : {rt.years:.1f} ans, pas de {format_step(rt.years_per_step)} "
                     f"({rt.end_reason})\n" + "=" * 72 + "\n")
             f.write("\n".join(ev.line() for ev in rt.events) + "\n")
         files["chronique_temps_reel"] = p
@@ -83,7 +84,7 @@ h2 { font-size:20px; margin:36px 0 10px; padding-bottom:6px; border-bottom:1px s
 .kv .v { font-size:16px; font-weight:600; }
 img { max-width:100%; border-radius:8px; border:1px solid var(--hair); }
 ol.chron { list-style:none; padding:0; margin:0; }
-ol.chron li { padding:5px 0; border-bottom:1px solid var(--hair); display:grid; grid-template-columns:90px 26px 1fr; }
+ol.chron li { padding:5px 0; border-bottom:1px solid var(--hair); display:grid; grid-template-columns:150px 26px 1fr; }
 ol.chron .t { color:var(--ink2); font-variant-numeric:tabular-nums; }
 ol.chron li.i1 .m { font-weight:600; }
 table { border-collapse:collapse; width:100%; font-size:13px; background:var(--surface); }
@@ -141,8 +142,8 @@ def write_html(res, outdir, images: dict, data_files: dict):
     rt = getattr(res, "realtime", None)
     if rt is not None:
         parts.append(f"<h2>Phase temps réel</h2><p>Après l'apparition de la vie, la planète est suivie par pas de "
-                     f"{rt.years_per_step:g} an : climat transitoire, éruptions, atmosphère, populations, "
-                     f"générations et mutations. Durée : {rt.years:.0f} ans ({e(rt.end_reason)}).</p>")
+                     f"{format_step(rt.years_per_step)} : saisons, climat transitoire, éruptions, atmosphère, "
+                     f"populations, générations et mutations. Durée : {rt.years:.1f} ans ({e(rt.end_reason)}).</p>")
         for k in ("générations par an (moyenne)", "mutants tirés / établis",
                   "température en temps réel min/max (°C)"):
             if k in s:
@@ -153,7 +154,7 @@ def write_html(res, outdir, images: dict, data_files: dict):
             parts.append("<ol class='chron'>")
             for ev in rt.events[-200:]:
                 sym = CATEGORIES.get(ev.category, "•")
-                parts.append(f"<li><span class='t'>an {ev.year:.0f}</span><span>{sym}</span>"
+                parts.append(f"<li><span class='t'>{e(format_year(ev.year))}</span><span>{sym}</span>"
                              f"<span class='m'>{e(ev.message)}</span></li>")
             parts.append("</ol>")
 

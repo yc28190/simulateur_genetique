@@ -59,8 +59,9 @@ class SimConfig:
     # Phase 2 : temps réel après l'apparition de la vie
     realtime: bool = True              # False : la vie évolue sur les temps géologiques (ancien mode)
     realtime_years: float = 100.0      # années simulées en temps réel
-    realtime_step_years: float = 1.0   # pas de temps (au plus 5 ans)
-    realtime_mutants: int = 40         # mutants examinés par pas
+    realtime_step_years: float = 1.0 / 12.0   # pas de temps : un mois (au plus 5 ans)
+    realtime_mutants: int = 40         # mutants examinés par an
+    realtime_max_minutes: Optional[float] = None   # arrêt après ce temps de calcul (minutes)
     realtime_record_every: int = 1     # enregistrement des séries tous les N pas
 
     # Sorties

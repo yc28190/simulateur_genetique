@@ -26,9 +26,9 @@ La simulation se déroule en **deux phases** :
 
 1. **Phase géologique**, par pas de 1 à 10 millions d'années : de la formation de la planète jusqu'à
    l'apparition de la vie, ou jusqu'à sa destruction si la vie n'apparaît jamais.
-2. **Phase temps réel**, si la vie apparaît : la planète est suivie année après année. Le climat, les
-   éruptions, l'atmosphère, les courants et les populations vivantes (générations, mutations, sélection)
-   évoluent à chaque pas d'un an. Cette phase dure le nombre d'années demandé, s'arrête si la vie s'éteint,
+2. **Phase temps réel**, si la vie apparaît : la planète est suivie mois après mois, avec ses saisons. Le
+   climat, les éruptions, l'atmosphère, les courants et les populations vivantes (générations, mutations,
+   sélection) évoluent à chaque pas d'un mois. Cette phase dure le nombre d'années demandé, s'arrête si la vie s'éteint,
    et peut être interrompue à tout moment (Ctrl+C) puis reprise.
 
 Rien n'est scénarisé. Chaque graine aléatoire produit une planète différente : un monde-océan, un désert sec,
@@ -70,7 +70,9 @@ python -m simulateur --seed 42 --preset rapide
 | `--grid 48x96` | résolution de la grille de surface |
 | `--out DOSSIER` | dossier de sortie (par défaut `sorties/planete_<graine>`) |
 | `--annees N` | années simulées en temps réel après l'apparition de la vie (100 par défaut) |
-| `--pas-annees X` | pas de temps de la phase temps réel, en années (1 par défaut, au plus 5) |
+| `--pas-mois X` | pas de temps de la phase temps réel, en mois (1 par défaut) |
+| `--pas-annees X` | pas de temps de la phase temps réel, en années (au plus 5) ; remplace `--pas-mois` |
+| `--duree-max M` | arrête proprement la phase temps réel après M minutes de calcul |
 | `--continuer DOSSIER` | reprend la phase temps réel sauvegardée dans `DOSSIER`, pour `--annees` de plus |
 | `--vie-geologique` | pas de phase temps réel : la vie évolue sur les temps géologiques (ancien mode) |
 | `--no-animation` | ne produit pas le GIF animé |
@@ -87,7 +89,8 @@ processeur, figures et rapport compris :
 
 Ces durées valent pour une planète sans vie, ou avec `--vie-geologique`. Quand la vie apparaît, la phase
 géologique s'arrête à ce moment (souvent après quelques secondes de calcul), puis la phase temps réel coûte
-environ 10 à 30 ms par année simulée en `rapide` : 1000 ans prennent de 10 à 30 secondes.
+environ 0,16 seconde par année simulée en `rapide`, avec des pas d'un mois : 10 minutes de calcul
+simulent environ 3800 ans.
 
 ### La phase temps réel
 
@@ -95,7 +98,8 @@ environ 10 à 30 ms par année simulée en `rapide` : 1000 ans prennent de 10 à
 python -m simulateur --seed 1 --preset rapide --annees 5000
 ```
 
-* **Arrêt** : Ctrl+C termine l'année en cours, puis écrit le rapport normalement.
+* **Arrêt** : Ctrl+C termine le mois en cours, puis écrit le rapport normalement. `--duree-max 10` arrête
+  de même après 10 minutes de calcul.
 * **Sauvegarde** : à la fin, l'état complet est sauvegardé dans `etat.pkl`, dans le dossier de sortie.
 * **Reprise** : on continue autant d'années que l'on veut, puis le rapport est réécrit :
 

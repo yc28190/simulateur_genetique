@@ -41,7 +41,7 @@ from .interior import REGIME_NAMES, Interior
 from .names import NameGenerator
 from .ocean import OceanCirculation, solve_sea_level
 from .prebiotic import SITE_NAMES, PrebioticWorld
-from .realtime import RealTimePhase
+from .realtime import RealTimePhase, format_step
 from .star import PHASE_NAMES, Star
 from .tectonics import Tectonics
 from .volcanism import EARTH_NEW_CRUST_AREA, Volcanism
@@ -572,18 +572,18 @@ class Simulation:
                                           n_candidates=cfg.realtime_mutants,
                                           record_every=cfg.realtime_record_every)
             self._say(f"=== Phase temps réel : {cfg.realtime_years:g} ans par pas de "
-                      f"{self.realtime.dt_yr:g} an(s) (Ctrl+C pour arrêter) ===")
-            self.realtime.run(cfg.realtime_years)
+                      f"{format_step(self.realtime.dt_yr)} (Ctrl+C pour arrêter) ===")
+            self.realtime.run(cfg.realtime_years, max_minutes=cfg.realtime_max_minutes)
             self._finish_realtime()
         return self._result(t, wall0)
 
-    def continue_realtime(self, years):
+    def continue_realtime(self, years, max_minutes=None):
         """Reprend la phase temps réel pour ``years`` années de plus (après une sauvegarde)."""
         wall0 = time.time()
         if self.realtime is None:
             raise ValueError("cette simulation n'a pas de phase temps réel à reprendre")
         self._say(f"=== Reprise de la phase temps réel : {years:g} ans de plus (Ctrl+C pour arrêter) ===")
-        self.realtime.run(years)
+        self.realtime.run(years, max_minutes=max_minutes)
         self._finish_realtime()
         return self._result(self._t_end, wall0, runtime_add=self._runtime)
 
@@ -930,7 +930,8 @@ class Simulation:
         rt = getattr(self, "realtime", None)
         if rt is not None:
             r = rt.res
-            out["phase temps réel"] = f"{r.years:.0f} ans par pas de {r.years_per_step:g} an(s) ({r.end_reason})"
+            out["phase temps réel"] = (f"{r.years:.1f} ans ({r.years / r.years_per_step:.0f} pas de "
+                                       f"{format_step(r.years_per_step)}, {r.end_reason})")
             hh = r.history
             if hh.n:
                 gens = hh["generations"]

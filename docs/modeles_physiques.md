@@ -20,7 +20,7 @@ La simulation couple deux phases.
 | 300 premiers millions d'années | 1 Ma (2 Ma en préréglage `rapide`) |
 | ensuite | 5 Ma (10 Ma en `rapide`) |
 | biosphère en mode `--vie-geologique` (sous-pas) | 0,5 Ma (1 Ma en `rapide`, 0,25 Ma en `fin`) |
-| phase temps réel, après l'apparition de la vie | 1 an (au plus 5 ans) |
+| phase temps réel, après l'apparition de la vie | 1 mois (réglable, au plus 5 ans) |
 | phases rapides de l'étoile (géante) | réduit selon la vitesse de variation de la luminosité, jusqu'à 0,25 Ma |
 | planète morte et figée | jusqu'à 25 à 50 Ma |
 
@@ -422,18 +422,25 @@ Un génome compte 16 loci de 16 bits.
 
 ## 15. Phase temps réel (`realtime.py`, `Biosphere.step_realtime`)
 
-Quand la vie apparaît, la phase géologique s'arrête. La planète est suivie par pas d'un an (`--pas-annees`,
-au plus 5 ans), pendant `--annees` ans, jusqu'à l'extinction de la vie, ou jusqu'à Ctrl+C. Ctrl+C termine
-le pas en cours puis écrit le rapport. L'état complet est sauvegardé (`etat.pkl`) et `--continuer` reprend
+Quand la vie apparaît, la phase géologique s'arrête. La planète est suivie par pas d'un mois (`--pas-mois`,
+ou `--pas-annees` jusqu'à 5 ans). La phase dure `--annees` ans, ou s'arrête plus tôt si la vie s'éteint,
+après `--duree-max` minutes de calcul, ou sur Ctrl+C. Ctrl+C termine le pas en cours puis écrit le
+rapport. L'état complet est sauvegardé (`etat.pkl`) et `--continuer` reprend
 là où la simulation s'était arrêtée.
 
 **Ce qui est gelé.** Les continents, le manteau, le noyau et la luminosité de l'étoile changent en millions
 d'années : sur quelques milliers d'années, ces changements sont négligeables. Le relief, le niveau marin et
 les flux volcaniques moyens restent ceux du moment où la vie apparaît.
 
+**Saisons.** Avec un pas plus court qu'un an, chaque pas reçoit l'insolation de sa période de l'année. Elle
+dépend de la déclinaison du soleil, donnée par l'obliquité, et de la distance à l'étoile, donnée par
+l'excentricité. L'année commence à l'équinoxe de printemps de l'hémisphère nord, et le périhélie est placé
+au solstice d'hiver nord, comme sur Terre.
+
 **Climat transitoire.** La température suit C dT/dt = flux absorbé − flux émis + transport. C vaut
-2,1 × 10⁸ J/m²/K sur l'océan (couche de mélange de 50 m) et 10⁷ J/m²/K sur les terres. L'océan répond
-donc en quelques années, les continents en quelques semaines. Chaque pas résout l'équation implicite par
+2,1 × 10⁸ J/m²/K sur l'océan libre (couche de mélange de 50 m) et 10⁷ J/m²/K sur les terres et sur la
+banquise, qui isole l'océan. L'océan libre répond donc en quelques années ; les continents et la glace en
+quelques semaines, d'où de fortes saisons à l'intérieur des continents et aux pôles. Chaque pas résout l'équation implicite par
 les mêmes itérations amorties que l'équilibre, ce qui reste stable même près d'un emballement. La phase
 part d'un équilibre bien convergé.
 
@@ -444,6 +451,9 @@ conditions.
 **Atmosphère.** Ce sont les bilans de la phase géologique, intégrés sur un an. Le méthane relaxe vers son
 équilibre avec sa durée de vie photochimique : 10⁴ ans sans oxygène, une dizaine d'années avec de l'O2. Les
 flux de la biosphère sont transmis sans retard.
+
+Le climat moyen d'une planète aux saisons résolues peut différer de son équilibre annuel. Par exemple,
+l'été fait fondre une partie de la glace, ce qui abaisse l'albédo.
 
 **Éruptions explosives.** Leur fréquence suit celle de la Terre, environ une éruption d'indice VEI ≥ 6 tous
 les 50 ans. Elle est multipliée par le magmatisme aérien relatif et par le volume relatif de croûte
@@ -483,7 +493,7 @@ individus et des générations.
   dispersion active parcourt de 10 à 1000 km par an selon le gène de dispersion.
 * **Mutations.** Le taux de mutation va de 10⁻⁴ à 10⁻¹ par génome et par génération, selon le gène du taux
   de mutation. Une souche produit N × G × μ mutants pendant le pas ; on en examine un échantillon (40 par
-  pas par défaut). Pour chaque mutant :
+  an par défaut, soit environ 3 par mois). Pour chaque mutant :
   1. une seule mutation ponctuelle, parfois une duplication ou un transfert horizontal ;
   2. sa croissance par génération dans sa cellule, comparée à celle de la communauté, donne son avantage s ;
   3. sa probabilité de fixation est celle de Kimura, u = (1 − e^(−2s)) / (1 − e^(−2Ns)), avec la taille N de
@@ -501,9 +511,9 @@ individus et des générations.
   température, à leurs ressources et aux hivers volcaniques ; des mutations qui se fixent par centaines ;
   la colonisation des océans par les courants ; les effets d'une éruption ou d'un impact.
 * Ce que l'on ne voit pas : les grandes innovations (un nouveau métabolisme, la photosynthèse oxygénique)
-  et l'oxygénation de l'atmosphère, qui demandent des millions à des milliards d'années. En `rapide`, il faut
-  10 à 30 ms par année simulée : un million d'années prendrait plusieurs heures, et un milliard d'années
-  plusieurs années de calcul. Pour ces échelles, l'option `--vie-geologique` reste disponible.
+  et l'oxygénation de l'atmosphère, qui demandent des millions à des milliards d'années. En `rapide`, avec des
+  pas d'un mois, il faut environ 0,16 seconde par année simulée (3800 ans en 10 minutes) : un million
+  d'années prendrait près de deux jours, et un milliard d'années des siècles de calcul. Pour ces échelles, l'option `--vie-geologique` reste disponible.
 
 ## 16. Fin de la planète
 
