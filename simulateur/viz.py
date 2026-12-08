@@ -147,9 +147,12 @@ def plot_state_maps(snap, grid, path, title=""):
     ax.scatter(grid.lon_deg[ii], grid.lat_deg[jj], s=1.2, c=INK, marker="s", linewidths=0)
     cj, ci = np.nonzero(snap.cont)
     ax.scatter(grid.lon_deg[ci], grid.lat_deg[cj], s=2.5, c=SERIES[1], marker="s", linewidths=0, alpha=0.35)
-    vj, vi = np.nonzero(snap.vents > 0.5)
+    # seulement les champs hydrothermaux les plus actifs, pour garder la carte lisible
+    pos = snap.vents[snap.vents > 0.5]
+    thr = max(0.5, float(np.quantile(pos, 0.9))) if pos.size > 40 else 0.5
+    vj, vi = np.nonzero(snap.vents > thr)
     ax.scatter(grid.lon_deg[vi], grid.lat_deg[vj], s=9, c=SERIES[7], marker="^", linewidths=0)
-    _map_axes(ax, f"Plaques ({len(np.unique(snap.plate_id))}), croûte continentale, volcans")
+    _map_axes(ax, f"Plaques ({len(np.unique(snap.plate_id))}), croûte continentale, sources hydrothermales")
     # 6. biomasse
     ax = axes[1, 2]
     if snap.biomass is not None and snap.biomass.max() > 0:
