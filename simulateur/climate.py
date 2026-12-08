@@ -66,6 +66,10 @@ def hadley_extent_deg(gravity, radius, rotation_period_h):
     return float(np.clip(np.degrees(np.sqrt(val)) * 1.2, 10.0, 90.0))
 
 
+HEAT_CAP_OCEAN = 2.1e8      # J/m²/K : couche de mélange océanique de 50 m
+HEAT_CAP_LAND = 1.0e7       # J/m²/K : sol superficiel et colonne d'air
+
+
 @dataclass
 class ClimateState:
     T0: np.ndarray            # température « niveau de la mer » [K]
@@ -179,7 +183,15 @@ class Climate:
     # ------------------------------------------------------------------ solve
     def solve(self, *, S, obliquity, ecc, rotation_period_h, elevation, sea_level, ocean,
               vegetation, p_co2, p_ch4, p_total, p_w_max, water_factor, currents=None,
-              dist_ocean=None, max_iter=120, tol=0.03) -> ClimateState:
+              dist_ocean=None, max_iter=120, tol=0.03, transient_dt_s=None,
+              aerosol_albedo=0.0) -> ClimateState:
+        """Climat d'équilibre, ou, avec ``transient_dt_s``, avance d'un pas de temps réel.
+
+        En mode transitoire, la température suit C dT/dt = ASR − OLR + transport, avec la capacité
+        calorifique de la couche de mélange océanique (50 m d'eau) ou du sol et de l'air sur les
+        terres : l'océan répond en quelques années, les continents en quelques semaines.
+        ``aerosol_albedo`` ajoute la réflexion des aérosols volcaniques stratosphériques.
+        """
         g = self.grid
         nlat, nlon = g.shape
         Qm, Qmax, Qmin = annual_insolation(g.lat, obliquity, ecc, S)
@@ -205,6 +217,11 @@ class Climate:
         T0 = self.T0.copy()
 
         p_vap_guess = 0.0
+        transient = transient_dt_s is not None
+        if transient:
+            T_old = T0.copy()
+            cap_dt = np.where(ocean, HEAT_CAP_OCEAN, HEAT_CAP_LAND) / float(transient_dt_s)
+            max_iter = max(max_iter, 80)
         hadley = hadley_extent_deg(self.g, self.R, rotation_period_h)
         H = self.H_ocean if currents is not None else np.zeros(g.shape)
         it = 0
@@ -216,6 +233,8 @@ class Climate:
             D = float(np.clip(0.45 * P_eff ** 0.8 * (OMEGA_EARTH / omega) ** 0.6, 0.05, 40.0))
             alpha_p, sea_ice, snow, Ts_sum, Tw = self._albedo(T0, elev_above, ocean, vegetation, dQ,
                                                               B_season, p_co2, p_ch4, p_vap_guess, g)
+            if aerosol_albedo:
+                alpha_p = np.clip(alpha_p + aerosol_albedo, 0.0, 0.95)
             asr = Q * (1.0 - alpha_p)
             F, dF, tau = self.olr(T0, rh, p_co2, p_ch4, P_eff, p_w_max)
             if currents is not None and (it == 1 or it % 15 == 0):
@@ -223,6 +242,18 @@ class Climate:
                 H = 0.5 * H + 0.5 * np.nan_to_num(Hn)
             res = asr - F + H + D * g.laplacian(T0)
             b = np.maximum(dF, 0.5)
+            if transient:
+                # Euler implicite : C (T − T_old)/dt = flux net. L'équation est résolue par les mêmes
+                # itérations amorties que l'équilibre, ce qui reste stable même quand les rétroactions
+                # (vapeur d'eau, glace) rendent le climat presque instable.
+                res = res - cap_dt * (T0 - T_old)
+                b_row = (b + cap_dt).max(axis=1) + 3.0
+                delta = self._adi_solve(res / b_row[:, None], D / b_row)
+                delta = np.clip(delta, -4.0, 4.0)
+                T0 = np.clip(T0 + delta, 30.0, 3000.0)
+                if np.abs(delta).max() < tol:
+                    break
+                continue
             b_row = b.max(axis=1) + 3.0
             delta = self._adi_solve(res / b_row[:, None], D / b_row)
             # pas limité : évite de sauter d'un bassin d'attraction (glacé/chaud) à l'autre

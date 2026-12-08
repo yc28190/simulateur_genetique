@@ -9,7 +9,8 @@ from simulateur.simulation import Simulation
 def _petite(seed=11, **over):
     return make_config("rapide", seed=seed, nlat=16, nlon=32, n_embryos=14, accretion_sim_years=300.0,
                        max_time_myr=400.0, dt_myr=10.0, dt_early_myr=5.0, climate_iterations=40,
-                       prebiotic_reactors=2, prebiotic_steps=4, max_strains=40, verbose=False, **over)
+                       prebiotic_reactors=2, prebiotic_steps=4, max_strains=40, verbose=False,
+                       **({"realtime_years": 3} | over))
 
 
 def test_simulation_complete_reproductible():
@@ -52,3 +53,28 @@ def test_reproductible_entre_processus():
         outs.append(subprocess.run([sys.executable, "-c", code], cwd=root, env=env, capture_output=True,
                                    text=True, check=True).stdout)
     assert outs[0] == outs[1]
+
+
+def test_phase_temps_reel_et_reprise(tmp_path):
+    """La vie apparaît : la simulation passe en temps réel, puis reprend après sauvegarde."""
+    import pickle
+    from simulateur.report import write_report
+    sim = Simulation(_petite(13, water_mass_fraction=6e-4, realtime_years=5))
+    res = sim.run()
+    rt = res.realtime
+    assert rt is not None and rt.years == 5.0
+    assert rt.history.n == 5
+    assert np.all(np.diff(rt.history["year"]) == 1.0)
+    # la géologie s'est arrêtée à l'apparition de la vie
+    assert res.end_time == sim.realtime.h["t"]
+    page, images, data = write_report(res, str(tmp_path), animation=False)
+    assert "temps_reel" in images and "historique_temps_reel" in data
+    sim2 = pickle.loads(pickle.dumps(sim))
+    res2 = sim2.continue_realtime(3)
+    assert res2.realtime.years == 8.0 and res2.realtime.history.n == 8
+
+
+def test_mode_vie_geologique():
+    res = Simulation(_petite(13, water_mass_fraction=6e-4, realtime=False)).run()
+    assert res.realtime is None
+    assert res.end_time > 300.0

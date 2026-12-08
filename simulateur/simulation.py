@@ -41,6 +41,7 @@ from .interior import REGIME_NAMES, Interior
 from .names import NameGenerator
 from .ocean import OceanCirculation, solve_sea_level
 from .prebiotic import SITE_NAMES, PrebioticWorld
+from .realtime import RealTimePhase
 from .star import PHASE_NAMES, Star
 from .tectonics import Tectonics
 from .volcanism import EARTH_NEW_CRUST_AREA, Volcanism
@@ -86,6 +87,7 @@ class SimulationResult:
     grid: SphericalGrid
     runtime_s: float = 0.0
     transitions: dict = field(default_factory=dict)
+    realtime: object = None
 
 
 class Simulation:
@@ -226,6 +228,8 @@ class Simulation:
         dist_ocean = np.zeros(g.shape)
         recent: dict = {}
         T_prev_mean = None
+        switch_realtime = False
+        handoff = None
 
         while True:
             # ----------------------------------------------------------- pas de temps
@@ -488,10 +492,12 @@ class Simulation:
                     self._add(t_new, "chimie", n, 2)
                 if ev is not None:
                     self._abiogenesis(t_new, ev, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant)
+                    if cfg.realtime:
+                        switch_realtime = True
 
             # ---------------------------------------------------------------- biosphère
             brep = None
-            if self.bio is not None and (self.bio.alive or self.bio.refuge is not None):
+            if self.bio is not None and (self.bio.alive or self.bio.refuge is not None) and not switch_realtime:
                 hint = list(dict.fromkeys(stress))
                 if self.flags.get("snowball"):
                     hint.append("glaciation globale")
@@ -534,6 +540,18 @@ class Simulation:
                 self._say(f"  … {format_time(t):>9} | T = {cl.T_mean-273.15:6.1f} °C | océans "
                           f"{ocean_frac*100:4.0f} % | CO2 {pr['CO2']:.2e} bar | O2 {arep.p_o2:.1e} bar{life}")
 
+            # --------------------------------------------- passage à la phase temps réel
+            if switch_realtime:
+                handoff = dict(t=t, S=S, xuv=xuv, T_eq=T_eq, ist=ist, regime=regime, elevation=elevation,
+                               sea=sea, ocean_mask=ocean_mask, land=land, V_liq=V_liq, vrep=vrep, cl=cl,
+                               ocs=ocs, arep=arep, reductant=reductant, coast_oc=coast_oc,
+                               dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
+                               p_w_max=p_w_max, water_factor=water_factor, liquid_frac=liquid_frac,
+                               spreading_rel=spreading_rel)
+                self._add(t, "vie", "La simulation géologique s'arrête : la planète est désormais suivie en "
+                                    "temps réel, année après année.", 1)
+                break
+
             # ------------------------------------------------------- fin de l'histoire
             if s.phase == 5 and t > star.t_wd + 300.0:
                 self.fate = (f"{self.planet_name} a survécu à la mort de son étoile : planète gelée et stérile en "
@@ -548,7 +566,39 @@ class Simulation:
             self._snapshot(t, elevation, sea, ocean_mask, cl, ocs, vrep, label="final")
         except (NameError, UnboundLocalError):
             pass
-        runtime = time.time() - wall0
+        self.realtime = None
+        if handoff is not None:
+            self.realtime = RealTimePhase(self, handoff, years_per_step=cfg.realtime_step_years,
+                                          n_candidates=cfg.realtime_mutants,
+                                          record_every=cfg.realtime_record_every)
+            self._say(f"=== Phase temps réel : {cfg.realtime_years:g} ans par pas de "
+                      f"{self.realtime.dt_yr:g} an(s) (Ctrl+C pour arrêter) ===")
+            self.realtime.run(cfg.realtime_years)
+            self._finish_realtime()
+        return self._result(t, wall0)
+
+    def continue_realtime(self, years):
+        """Reprend la phase temps réel pour ``years`` années de plus (après une sauvegarde)."""
+        wall0 = time.time()
+        if self.realtime is None:
+            raise ValueError("cette simulation n'a pas de phase temps réel à reprendre")
+        self._say(f"=== Reprise de la phase temps réel : {years:g} ans de plus (Ctrl+C pour arrêter) ===")
+        self.realtime.run(years)
+        self._finish_realtime()
+        return self._result(self._t_end, wall0, runtime_add=self._runtime)
+
+    def _finish_realtime(self):
+        rt = self.realtime.res
+        name = self.planet_name
+        years = f"{int(round(rt.years)):,}".replace(",", " ")
+        self.fate = f"Phase temps réel {rt.end_reason}, {years} ans après l'apparition de la vie sur {name}."
+
+    def _result(self, t, wall0, runtime_add=0.0):
+        cfg = self.cfg
+        star = self.star
+        self._t_end = t
+        runtime = time.time() - wall0 + runtime_add
+        self._runtime = runtime
         species = self.bio.phylogeny() if self.bio is not None else []
         summary = self._summary(t, runtime)
         self._say(f"=== Fin : {format_time(t)} simulés en {runtime:.0f} s ===")
@@ -556,7 +606,8 @@ class Simulation:
                                 accretion=self.acc, bulk=self.bulk, chronicle=self.chron, history=self.hist,
                                 snapshots=self.snapshots, species=species, fate=self.fate, end_time=t,
                                 summary=summary, grid=self.grid, runtime_s=runtime,
-                                transitions=dict(self.bio.transitions) if self.bio else {})
+                                transitions=dict(self.bio.transitions) if self.bio else {},
+                                realtime=self.realtime.res if self.realtime is not None else None)
 
     @staticmethod
     def _relax_fluxes(old, new, dt, tau=BIO_FLUX_TAU_MYR):
@@ -876,4 +927,20 @@ class Simulation:
                 out["extinction de la vie"] = format_time(self.bio.extinct_time)
         else:
             out["apparition de la vie"] = "jamais"
+        rt = getattr(self, "realtime", None)
+        if rt is not None:
+            r = rt.res
+            out["phase temps réel"] = f"{r.years:.0f} ans par pas de {r.years_per_step:g} an(s) ({r.end_reason})"
+            hh = r.history
+            if hh.n:
+                gens = hh["generations"]
+                if np.isfinite(gens).any():
+                    out["générations par an (moyenne)"] = round(float(np.nanmean(gens)), 1)
+                ns_rt = hh["n_species"]
+                if np.isfinite(ns_rt).any():
+                    out["diversité maximale (espèces simultanées)"] = int(max(
+                        out.get("diversité maximale (espèces simultanées)", 0), np.nanmax(ns_rt)))
+                T = hh["T_mean"]
+                out["température en temps réel min/max (°C)"] = (round(float(np.nanmin(T)) - 273.15, 1),
+                                                                  round(float(np.nanmax(T)) - 273.15, 1))
         return out

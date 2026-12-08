@@ -6,12 +6,19 @@ Exemples ::
     python -m simulateur --seed 7 --preset rapide
     python -m simulateur --star-mass 0.9 --orbit 0.95 --max-time 8000
     python -m simulateur --water 0.002 --obliquity 23 --out sorties/ma_planete
+    python -m simulateur --seed 1 --preset rapide --annees 5000
+    python -m simulateur --continuer sorties/planete_1 --annees 10000
+
+Quand la vie apparaît, la simulation géologique s'arrête et la planète est suivie en temps réel,
+année après année, pendant --annees ans. Ctrl+C arrête proprement la phase temps réel : le rapport
+est écrit et l'état est sauvegardé (etat.pkl), ce qui permet de la reprendre avec --continuer.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import pickle
 import sys
 import time
 
@@ -34,16 +41,78 @@ def build_parser():
     p.add_argument("--embryos", type=int, default=None, help="nombre d'embryons planétaires")
     p.add_argument("--grid", type=str, default=None, help="résolution de la grille, ex. 48x96")
     p.add_argument("--out", type=str, default=None, help="dossier de sortie (défaut : sorties/planete_<graine>)")
+    p.add_argument("--annees", type=float, default=None,
+                   help="années simulées en temps réel après l'apparition de la vie (défaut : 100)")
+    p.add_argument("--pas-annees", type=float, default=None,
+                   help="pas de temps de la phase temps réel, en années (défaut : 1, au plus 5)")
+    p.add_argument("--vie-geologique", action="store_true",
+                   help="ne pas passer en temps réel : la vie évolue sur les temps géologiques")
+    p.add_argument("--continuer", type=str, default=None, metavar="DOSSIER",
+                   help="reprendre la phase temps réel sauvegardée dans DOSSIER (avec --annees)")
     p.add_argument("--no-animation", action="store_true", help="ne pas produire le GIF animé")
     p.add_argument("--quiet", action="store_true", help="n'affiche que le résumé")
     return p
 
 
+def _save_state(sim, out):
+    if sim.realtime is None:
+        return None
+    p = os.path.join(out, "etat.pkl")
+    log = sim.log
+    sim.log = None
+    sim.chron.log = None
+    try:
+        with open(p, "wb") as f:
+            pickle.dump(sim, f, protocol=pickle.HIGHEST_PROTOCOL)
+    finally:
+        sim.log = log
+        if hasattr(sim.chron, "log"):
+            sim.chron.log = log
+    return p
+
+
+def _print_summary(res, page, t0, state):
+    print("\n" + "=" * 72)
+    print(f"Planète {res.planet_name} — {res.fate}")
+    for k, v in res.summary.items():
+        if k in ("destin", "étoile"):
+            continue
+        print(f"  {k:42s} {v}")
+    print(f"\nRapport : {os.path.abspath(page)}   ({time.time()-t0:.0f} s au total)")
+    if state:
+        print(f"État sauvegardé : {os.path.abspath(state)}  (reprise : --continuer {os.path.dirname(state)})")
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    from .report import write_report
+
+    t0 = time.time()
+    if args.continuer:
+        p = os.path.join(args.continuer, "etat.pkl")
+        if not os.path.exists(p):
+            print(f"Aucun état sauvegardé dans {args.continuer} (fichier etat.pkl absent).", file=sys.stderr)
+            return 2
+        with open(p, "rb") as f:
+            sim = pickle.load(f)
+        if not args.quiet:
+            sim.log = print
+            if hasattr(sim.chron, "log"):
+                sim.chron.log = print
+        if args.pas_annees:
+            sim.realtime.dt_yr = float(min(max(args.pas_annees, 0.01), 5.0))
+        res = sim.continue_realtime(args.annees if args.annees is not None else sim.cfg.realtime_years)
+        out = args.continuer
+        print("\nGénération du rapport…")
+        page, images, data = write_report(res, out, animation=not args.no_animation)
+        _print_summary(res, page, t0, _save_state(sim, out))
+        return 0
+
     over = dict(seed=args.seed, star_mass=args.star_mass, orbit_au=args.orbit, max_time_myr=args.max_time,
                 water_mass_fraction=args.water, obliquity_deg=args.obliquity, n_embryos=args.embryos,
-                verbose=not args.quiet)
+                verbose=not args.quiet, realtime_years=args.annees, realtime_step_years=args.pas_annees)
+    if args.vie_geologique:
+        over["realtime"] = False
     if args.grid:
         try:
             nlat, nlon = (int(x) for x in args.grid.lower().split("x"))
@@ -55,20 +124,13 @@ def main(argv=None):
     out = args.out or os.path.join("sorties", f"planete_{cfg.seed}")
     cfg.output_dir = out
 
-    from .report import write_report
     from .simulation import Simulation
 
-    t0 = time.time()
-    res = Simulation(cfg).run()
+    sim = Simulation(cfg)
+    res = sim.run()
     print("\nGénération du rapport…")
     page, images, data = write_report(res, out, animation=not args.no_animation)
-    print("\n" + "=" * 72)
-    print(f"Planète {res.planet_name} — {res.fate}")
-    for k, v in res.summary.items():
-        if k in ("destin", "étoile"):
-            continue
-        print(f"  {k:42s} {v}")
-    print(f"\nRapport : {os.path.abspath(page)}   ({time.time()-t0:.0f} s au total)")
+    _print_summary(res, page, t0, _save_state(sim, out))
     return 0
 
 

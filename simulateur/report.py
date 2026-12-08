@@ -37,6 +37,17 @@ def write_data_files(res, outdir):
         json.dump({"résumé": res.summary, "configuration": res.config.to_dict(),
                    "événements": res.chronicle.to_list()}, f, ensure_ascii=False, indent=2, default=_json_default)
     files["resume"] = p
+    rt = getattr(res, "realtime", None)
+    if rt is not None:
+        p = os.path.join(outdir, "historique_temps_reel.csv")
+        rt.history.to_csv(p)
+        files["historique_temps_reel"] = p
+        p = os.path.join(outdir, "chronique_temps_reel.txt")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(f"Phase temps réel de {res.planet_name} : {rt.years:.0f} ans, pas de {rt.years_per_step:g} an "
+                    f"({rt.end_reason})\n" + "=" * 72 + "\n")
+            f.write("\n".join(ev.line() for ev in rt.events) + "\n")
+        files["chronique_temps_reel"] = p
     if res.species:
         p = os.path.join(outdir, "especes.csv")
         with open(p, "w", encoding="utf-8") as f:
@@ -127,6 +138,25 @@ def write_html(res, outdir, images: dict, data_files: dict):
         if key in images:
             parts.append(f"<h2>{e(title)}</h2><img src='{e(rel(images[key]))}' alt='{e(title)}'>")
 
+    rt = getattr(res, "realtime", None)
+    if rt is not None:
+        parts.append(f"<h2>Phase temps réel</h2><p>Après l'apparition de la vie, la planète est suivie par pas de "
+                     f"{rt.years_per_step:g} an : climat transitoire, éruptions, atmosphère, populations, "
+                     f"générations et mutations. Durée : {rt.years:.0f} ans ({e(rt.end_reason)}).</p>")
+        for k in ("générations par an (moyenne)", "mutants tirés / établis",
+                  "température en temps réel min/max (°C)"):
+            if k in s:
+                parts.append(f"<div class='kv'><div class='k'>{e(k)}</div><div class='v'>{e(str(s[k]))}</div></div>")
+        if "temps_reel" in images:
+            parts.append(f"<img src='{e(rel(images['temps_reel']))}' alt='phase temps réel'>")
+        if rt.events:
+            parts.append("<ol class='chron'>")
+            for ev in rt.events[-200:]:
+                sym = CATEGORIES.get(ev.category, "•")
+                parts.append(f"<li><span class='t'>an {ev.year:.0f}</span><span>{sym}</span>"
+                             f"<span class='m'>{e(ev.message)}</span></li>")
+            parts.append("</ol>")
+
     parts.append("<h2>Chronique</h2><ol class='chron'>")
     for ev in res.chronicle.filter(2):
         sym = CATEGORIES.get(ev.category, "•")
@@ -147,7 +177,9 @@ def write_html(res, outdir, images: dict, data_files: dict):
 
     parts.append("<h2>Données</h2><ul>")
     labels = {"chronique": "chronique complète (texte)", "historique": "séries temporelles (CSV)",
-              "resume": "résumé et événements (JSON)", "especes": "toutes les espèces (CSV)"}
+              "resume": "résumé et événements (JSON)", "especes": "toutes les espèces (CSV)",
+              "historique_temps_reel": "séries annuelles de la phase temps réel (CSV)",
+              "chronique_temps_reel": "chronique de la phase temps réel (texte)"}
     for k, p in data_files.items():
         parts.append(f"<li><a href='{e(rel(p))}'>{e(labels.get(k, k))}</a></li>")
     parts.append("</ul></main></body></html>")

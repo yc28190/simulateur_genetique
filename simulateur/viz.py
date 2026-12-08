@@ -479,6 +479,73 @@ def make_animation(res, path, max_frames=60):
 
 
 # ================================================================ tout
+def plot_realtime(res, path):
+    """Séries annuelles de la phase temps réel."""
+    rt = res.realtime
+    if rt is None or rt.history.n == 0:
+        return False
+    setup_style()
+    h = rt.history
+    y = h["year"]
+    fig, axes = plt.subplots(3, 2, figsize=(13, 9), sharex=True, constrained_layout=True)
+    ax = axes.ravel()
+
+    a = ax[0]
+    a.fill_between(y, h["T_min"] - 273.15, h["T_max"] - 273.15, color=SERIES[0], alpha=0.15, linewidth=0,
+                   label="min–max")
+    a.plot(y, h["T_mean"] - 273.15, color=SERIES[0], label="moyenne")
+    a.set_ylabel("°C")
+    a.set_title("Température de surface", loc="left")
+    a.legend(loc="upper left")
+
+    a = ax[1]
+    for i, (k, lab) in enumerate((("p_co2", "CO2"), ("p_o2", "O2"), ("p_ch4", "CH4"))):
+        v = h[k]
+        if np.isfinite(v).any() and np.nanmax(v) > 0:
+            a.plot(y, np.maximum(v, 1e-12), color=SERIES[i], label=lab)
+    a.set_yscale("log")
+    a.set_ylabel("bar")
+    a.set_title("Gaz de l'atmosphère", loc="left")
+    a.legend(loc="upper left")
+
+    a = ax[2]
+    stack = [np.nan_to_num(h[f"guild_{i}"]) for i in range(len(GUILDS))]
+    if any(st.any() for st in stack):
+        a.stackplot(y, *stack, colors=SERIES[:len(GUILDS)], labels=GUILDS, linewidth=0)
+        a.legend(loc="upper left", fontsize=8, ncol=2)
+    a.set_ylabel("biomasse (relative)")
+    a.set_title("Biomasse par mode de vie", loc="left")
+
+    a = ax[3]
+    a.plot(y, h["n_strains"], color=SERIES[6], label="génotypes (souches)")
+    a.plot(y, h["n_species"], color=SERIES[5], label="espèces")
+    a.set_ylabel("nombre")
+    a.set_title("Diversité", loc="left")
+    a.legend(loc="upper left")
+
+    a = ax[4]
+    est = h["mutants_established"]
+    dy = np.diff(np.concatenate([[0.0], np.nan_to_num(est)]))
+    step = np.diff(np.concatenate([[0.0], y]))
+    a.plot(y, dy / np.maximum(step, 1e-9), color=SERIES[1], label="mutants établis par an")
+    a.set_ylabel("par an")
+    a.set_title("Mutations qui s'établissent", loc="left")
+    a.legend(loc="upper left")
+
+    a = ax[5]
+    a.plot(y, h["aerosol"], color=SERIES[7], label="aérosols volcaniques (albédo ajouté)")
+    a.set_ylabel("albédo")
+    a.set_title("Éruptions et impacts", loc="left")
+    a.legend(loc="upper left")
+    for a in axes[-1]:
+        a.set_xlabel("années depuis l'apparition de la vie")
+    fig.suptitle(f"{res.planet_name} — phase temps réel ({rt.years:.0f} ans, pas de {rt.years_per_step:g} an)",
+                 x=0.01, ha="left", fontsize=13, fontweight="bold", color=INK)
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return True
+
+
 def render_all(res, outdir, animation=True):
     os.makedirs(outdir, exist_ok=True)
     files = {}
@@ -503,6 +570,9 @@ def render_all(res, outdir, animation=True):
         p = os.path.join(outdir, "relief_sequence.png")
         if plot_relief_sequence(res, p):
             files["relief"] = p
+    p = os.path.join(outdir, "temps_reel.png")
+    if plot_realtime(res, p):
+        files["temps_reel"] = p
     p = os.path.join(outdir, "phylogenie.png")
     if plot_phylogeny(res, p):
         files["phylogenie"] = p
