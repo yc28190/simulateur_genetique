@@ -19,6 +19,7 @@ La simulation couple deux phases.
 |---|---|
 | 300 premiers millions d'années | 1 Ma (2 Ma en préréglage `rapide`) |
 | ensuite | 5 Ma (10 Ma en `rapide`) |
+| biosphère (sous-pas, quand la vie existe) | 0,5 Ma (1 Ma en `rapide`, 0,25 Ma en `fin`) |
 | phases rapides de l'étoile (géante) | réduit selon la vitesse de variation de la luminosité, jusqu'à 0,25 Ma |
 | planète morte et figée | jusqu'à 25 à 50 Ma |
 
@@ -287,17 +288,29 @@ Elle est simulée par tau-leaping dans des réacteurs placés sur de vrais sites
 c'est-à-dire un réseau où chaque réaction est catalysée par une molécule du réseau et où tout est produit à
 partir de la nourriture. Son **expression** est la part de la masse de polymères qu'il représente.
 
-Les trois ou quatre réacteurs simulés ne sont qu'un échantillon des milliers de sites de la planète. Leur
-activité autocatalytique sert donc à estimer un **taux d'apparition** d'une protocellule, c'est-à-dire d'un
-RAF encapsulé dans une vésicule d'amphiphiles :
+**Membranes et première cellule.** Aucun taux d'apparition de la vie n'est imposé : la première cellule naît
+d'événements chimiques tirés au hasard.
 
-```
-taux (par Ma) = 0,6 · Σ_réacteurs  expression · amphiphiles · (1 + 0,5 · persistance)
-```
+* **Amphiphiles.** Les réacteurs produisent aussi des molécules amphiphiles (acides gras), par synthèse de
+  type Fischer-Tropsch sur les minéraux en milieu réducteur. Leur production croît avec l'énergie et les
+  réducteurs, et double dans les mares, où l'évaporation les concentre. Elles sont perdues par dilution et
+  par hydrolyse, plus vite à chaud.
+* **Vésicules.** Au-delà d'une concentration critique, les amphiphiles s'assemblent en vésicules. Ce seuil
+  est trois fois plus élevé en eau de mer (sources, rivages) qu'en eau douce (mares), car les ions Mg²⁺ et
+  Ca²⁺ déstabilisent les membranes d'acides gras.
+* **Encapsulation.** Chaque vésicule enferme au hasard, molécule par molécule (tirage binomial), environ
+  25 % du contenu du réacteur. Le réacteur représente en effet un micro-compartiment (pore minéral,
+  gouttelette) de taille voisine. Les petites molécules de nourriture traversent la membrane.
+* **Naissance.** La vésicule devient une protocellule si les molécules qu'elle contient forment, à elles
+  seules, un ensemble autocatalytique d'au moins trois réactions : elle peut alors croître et se diviser.
 
-* La somme porte sur les réacteurs qui contiennent un RAF d'au moins trois réactions.
-* « Persistance » compte les pas consécutifs où le RAF reste bien exprimé, plafonnée à 4.
-* À chaque pas, la vie apparaît avec une probabilité 1 − exp(−taux · dt).
+La vie apparaît donc là où les membranes se forment **et** où une vésicule capture un réseau complet. Sur 16
+planètes simulées, un réseau autocatalytique apparaît presque partout, mais la vie seulement sur 9. Elle
+manque là où les amphiphiles restent sous le seuil critique, surtout en eau de mer.
+
+**Paramètres choisis.** Le débit de synthèse des amphiphiles, les deux concentrations critiques, la taille des
+vésicules et la fraction enfermée sont des choix de modélisation. Leurs valeurs réelles sont mal connues, et
+elles déterminent directement la fréquence de la vie. Ils sont regroupés en tête de `prebiotic.py`.
 
 Aux sources hydrothermales, la serpentinisation des roches fournit du H2 sur place, même sous une atmosphère
 peu réductrice. Une source a une température tirée entre 47 et 102 °C, mais toujours supérieure d'au moins
@@ -306,8 +319,18 @@ s'arrête donc.
 
 Les sites bougent avec la tectonique. Un réacteur dont le site change de nature disparaît : une source
 dont le plancher a émergé, ou une mare noyée par la mer. Un réacteur qui n'a plus de site du même type à
-proximité ne survit qu'avec une probabilité de 80 % par pas. La première population s'installe dans l'habitat le plus proche
-du site d'origine. Pour une source hydrothermale, c'est la source la plus active du voisinage.
+proximité ne survit qu'avec une probabilité de 80 % par pas. 
+**Premier génome.** Il est construit uniquement à partir des polymères enfermés (A = 0, B = 1). Aucun gène
+d'enzyme n'est placé près de sa forme fonctionnelle : la première cellule ne sait ni capter la lumière, ni
+utiliser l'hydrogène. Deux grandeurs viennent de son lieu de naissance, parce qu'elles y sont mesurées :
+
+* son optimum thermique est la température de l'habitat où elle s'installe, le plus proche du site d'origine
+  (pour une source, la source la plus active du voisinage) ;
+* sa capacité à se nourrir des molécules organiques abiotiques est l'expression de son réseau, c'est-à-dire
+  la part de la nourriture qu'il transforme.
+
+Tout métabolisme efficace doit ensuite être découvert par mutation et sélection. Une protocellule peut donc
+naître puis s'éteindre aussitôt, faute de métabolisme viable.
 
 Selon les lois chimiques tirées et l'environnement, la vie apparaît donc vite, tard ou jamais.
 
@@ -341,6 +364,10 @@ Un génome compte 16 loci de 16 bits.
 
 **Dynamique.**
 
+* **Générations.** Un pas planétaire (1 à 10 Ma) est découpé en sous-pas biologiques : 1 Ma en `rapide`,
+  0,5 Ma en `standard`, 0,25 Ma en `fin`. À chaque sous-pas : dispersion, compétition pour les ressources,
+  puis apparition de mutants individuels. Même 0,25 Ma représente des millions de générations microbiennes :
+  simuler chaque génération sur des milliards d'années est hors de portée.
 * **Gain.** Chaque ressource R est partagée entre les souches selon gain_i = B_i e_i² R / Σ_j B_j e_j. La
   biomasse d'une cellule est donc limitée par ses ressources.
 * **Efficacité.** L'efficacité e combine l'activité enzymatique et la tolérance locale : température
@@ -348,14 +375,29 @@ Un génome compte 16 loci de 16 bits.
   chaque fonction. La toxicité de l'O2 est calculée par cellule. Près des sources hydrothermales, les
   fluides réduits gardent des refuges anoxiques ; et partout sous le fond marin, quelques centimètres de
   sédiment restent anoxiques. Les anaérobes survivent ainsi à la Grande Oxydation. Les photosynthétiseurs
-  oxygéniques, qui fabriquent l'O2 dans leurs propres cellules, sont en partie protégés contre lui. Une grande taille est coûteuse, sauf avec la respiration aérobie, qui la rend avantageuse.
+  oxygéniques, qui fabriquent l'O2 dans leurs propres cellules, sont en partie protégés contre lui. Une
+  grande taille est coûteuse, sauf avec la respiration aérobie, qui la rend avantageuse.
 * **Sélection naturelle.** C'est une dynamique de réplicateur : les génotypes les mieux adaptés localement
   remplacent les autres.
 * **Dispersion et transport.** Les organismes se dispersent entre cellules voisines, selon leur gène de
   dispersion, et sont transportés par les courants marins.
-* **Mutations.** Elles surviennent au taux codé par le génome, qui est donc lui-même soumis à la sélection.
-  S'y ajoutent les duplications et les transferts horizontaux de gènes. Les nouvelles souches naissent en
-  proportion de la biomasse de leur parent.
+* **Mutants individuels.** À chaque sous-pas, des mutants sont tirés (20 à 40 par Ma selon le préréglage,
+  davantage si le taux de mutation moyen est élevé) :
+  1. un parent est choisi en proportion de sa biomasse et de son propre taux de mutation, qui est un gène ;
+  2. le mutant naît dans une cellule où vit son parent, tirée en proportion de la biomasse du parent ;
+  3. son génome reçoit 1 + Poisson(0,5 + 3 × taux de mutation) bits inversés ; parfois, un gène d'enzyme
+     est dupliqué (8 %) ou copié depuis une souche de la même cellule (transfert horizontal, 20 %) ;
+  4. on calcule sa croissance par unité de biomasse dans cette cellule, face à la communauté qui y vit, et on
+     la compare à celle de la communauté : c'est sa valeur sélective relative m ;
+  5. un seul individu peut disparaître par malchance même s'il est meilleur. Sa lignée s'établit avec la
+     probabilité d'un processus de branchement, 1 − q, où q = exp(−m (1 − q)) : environ 2s pour un petit
+     avantage s (Haldane), 0 pour un désavantage. Un mutant neutre s'établit par dérive avec une probabilité
+     de 2 %, ce qui permet de traverser les plateaux du paysage adaptatif ;
+  6. s'il s'établit, il devient une souche de faible biomasse dans sa cellule. Sa propagation dans l'espèce
+     et sur la planète découle ensuite de la compétition et de la dispersion.
+
+  Les mutants testés ne sont qu'un échantillon : une vraie population produit à chaque génération toutes les
+  mutations ponctuelles possibles. Environ un mutant tiré sur dix s'établit.
 * **Spéciation.** Une souche fonde une nouvelle espèce quand elle s'écarte de 10 bits ou plus du fondateur de
   son espèce. La phylogénie complète est conservée et chaque espèce reçoit un nom latin généré.
 * **Grandes transitions.** Elles sont détectées quand un phénotype atteint un seuil de biomasse : chimiotrophie,

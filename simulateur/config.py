@@ -53,7 +53,8 @@ class SimConfig:
 
     # Biosphère
     max_strains: int = 220
-    max_new_strains_per_step: int = 24
+    bio_substep_myr: float = 0.5       # durée d'un sous-pas biologique (générations successives)
+    mutants_per_myr: int = 30          # mutants individuels tirés par Ma
 
     # Sorties
     snapshot_every_myr: float = 250.0
@@ -68,12 +69,14 @@ PRESETS = {
     # rapide : test / aperçu (~1 minute)
     "rapide": dict(nlat=32, nlon=64, dt_myr=10.0, dt_early_myr=2.0, n_embryos=24,
                    accretion_sim_years=700.0, climate_iterations=80, max_strains=160,
+                   bio_substep_myr=1.0, mutants_per_myr=20,
                    prebiotic_reactors=3, prebiotic_steps=10, snapshot_every_myr=500.0),
     # standard : bon compromis
     "standard": dict(),
     # fin : plus de résolution, plus lent
     "fin": dict(nlat=64, nlon=128, dt_myr=2.5, n_embryos=40, accretion_sim_years=1500.0,
                 climate_iterations=160, max_strains=300, prebiotic_reactors=6,
+                bio_substep_myr=0.25, mutants_per_myr=40,
                 prebiotic_steps=20, snapshot_every_myr=200.0),
 }
 

@@ -589,9 +589,9 @@ class Simulation:
     def _abiogenesis(self, t, ev, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant):
         if self.bio is None:
             self.bio = Biosphere(self.grid, self.rs["biosphere"], self.names, max_strains=self.cfg.max_strains,
-                                 max_new_per_step=self.cfg.max_new_strains_per_step)
+                                 substep_myr=self.cfg.bio_substep_myr, mutants_per_myr=self.cfg.mutants_per_myr)
         env = self._bio_env(cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant)
-        sp = self.bio.seed(t, ev.cell, ev.kind, ev.T, ev.sequences, env)
+        sp = self.bio.seed(t, ev.cell, ev.kind, ev.T, ev.sequences, env, expression=ev.expression)
         la = np.degrees(self.grid.LAT.ravel()[ev.cell])
         lo = np.degrees(self.grid.LON.ravel()[ev.cell])
         seqs = ", ".join(ev.sequences[:3])
@@ -802,6 +802,7 @@ class Simulation:
             rec.update(biomass=brep.total_biomass, n_species=brep.n_species, n_strains=brep.n_strains,
                        productivity=brep.productivity_rel, oxygenic=brep.oxygenic_rel, land_cover=brep.land_cover,
                        extinctions=brep.extinctions, originations=brep.originations,
+                       mutants_tried=brep.mutants_tried, mutants_established=brep.mutants_established,
                        **{f"guild_{i}": gb.get(name, 0.0) for i, name in enumerate(GUILDS)})
             for k in ("T_opt", "size", "hetero", "resp", "oxygenic", "mutrate"):
                 rec[f"trait_{k}"] = brep.mean_traits.get(k, np.nan)
@@ -867,6 +868,7 @@ class Simulation:
             sp = self.bio.phylogeny()
             out["apparition de la vie"] = format_time(sp[0].born) if sp else "—"
             out["espèces apparues"] = len(sp)
+            out["mutants tirés / établis"] = f"{self.bio.mut_tried} / {self.bio.mut_established}"
             ns = h["n_species"]
             out["diversité maximale (espèces simultanées)"] = int(np.nanmax(ns)) if np.isfinite(ns).any() else 0
             out["grandes transitions"] = {k: format_time(v) for k, v in self.bio.transitions.items()}

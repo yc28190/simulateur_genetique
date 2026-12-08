@@ -47,6 +47,8 @@ from . import genetics as gen
 from .names import NameGenerator
 
 SPECIATION_BITS = 10
+MUTANT_BIOMASS = 1e-4       # biomasse d'une lignée mutante qui vient de s'établir (dans sa cellule)
+P_DRIFT = 0.02              # probabilité d'établissement d'un mutant neutre (dérive génétique)
 GUILDS = ["chimiolithotrophe", "méthanogène", "phototrophe anoxygénique", "phototrophe oxygénique",
           "hétérotrophe anaérobie", "hétérotrophe aérobie"]
 P_EARTH_REF = 0.12          # productivité oxygénique « terrestre » (unités internes), calibrée
@@ -109,17 +111,23 @@ class BioReport:
     mean_traits: dict = field(default_factory=dict)
     dominant: str = ""
     alive: bool = True
+    mutants_tried: int = 0
+    mutants_established: int = 0
 
 
 class Biosphere:
     def __init__(self, grid, rng: np.random.Generator, names: NameGenerator, *, max_strains=220,
-                 max_new_per_step=24):
+                 substep_myr=0.5, mutants_per_myr=30):
         self.grid = grid
         self.rng = rng
         self.names = names
         self.biochem = gen.Biochemistry(rng)
         self.max_strains = int(max_strains)
-        self.max_new = int(max_new_per_step)
+        self.substep = float(substep_myr)          # durée d'un sous-pas biologique [Ma]
+        self.tries_per_myr = int(mutants_per_myr)  # mutants individuels tirés par Ma
+        self.mut_tried = 0
+        self.mut_established = 0
+        self._eff = None
         C = grid.size
         self.C = C
         self.genomes = np.zeros((0, gen.N_LOCI), dtype=np.uint16)
@@ -142,34 +150,23 @@ class Biosphere:
         self.last_kill = 0.0          # fraction de la biomasse tuée par la dernière catastrophe
 
     # =================================================================== origine
-    def seed(self, t, cell, kind, T_site, sequences, env: BioEnv):
-        """Première cellule vivante, issue de l'ensemble autocatalytique encapsulé."""
+    def seed(self, t, cell, kind, T_site, sequences, env: BioEnv, expression=0.1):
+        """Première cellule vivante : la vésicule qui a enfermé un réseau autocatalytique.
+
+        Son génome est entièrement tiré des polymères du réseau (A = 0, B = 1) : aucun gène
+        n'est placé près d'une enzyme fonctionnelle. Deux grandeurs seulement viennent de son
+        lieu de naissance, parce qu'elles y sont mesurées :
+        * son optimum thermique est la température de l'habitat où elle vit ;
+        * sa capacité à se nourrir de molécules organiques abiotiques (hétérotrophie) est
+          l'expression de son réseau, c'est-à-dire la part de la nourriture qu'il transforme.
+        Tout métabolisme plus efficace devra être découvert par mutation et sélection.
+        """
         rng = self.rng
         g = gen.genome_from_sequences(sequences, rng)
-        # la protocellule s'installe dans l'habitat le plus favorable du voisinage
         cell = self._seed_cell(cell, kind, env)
         T_hab = float(self.effective_T(env)[cell])
-        T_opt = 0.25 * T_site + 0.75 * T_hab + rng.normal(0, 2.0)
-        g[gen.T_OPT] = gen.gray_encode((T_opt - 240.0) / 160.0)
-        g[gen.T_WIDTH] = gen.gray_encode(0.35 + rng.normal(0, 0.05))
-        g[gen.MUTRATE] = gen.gray_encode(0.6)
-        g[gen.DISPERSAL] = gen.gray_encode(0.5)
-        g[gen.O2_TOL] = gen.gray_encode(0.1)
-        g[gen.DESICC] = gen.gray_encode(0.15)
-        g[gen.UV_PROT] = gen.gray_encode(0.2)
-        g[gen.SIZE] = gen.gray_encode(0.1)
-        # le premier métabolisme reflète l'environnement d'origine
-        if kind == "vent":
-            g[gen.CHEMO] = self.biochem.near_motif(gen.CHEMO, 3, rng)
-            g[gen.METHANO] = self.biochem.near_motif(gen.METHANO, 5, rng)
-            g[gen.PS1] = self.biochem.near_motif(gen.PS1, 6, rng)
-            g[gen.HETERO] = gen.gray_encode(0.35)
-        else:
-            g[gen.HETERO] = gen.gray_encode(0.8)
-            g[gen.PS1] = self.biochem.near_motif(gen.PS1, 5, rng)
-            g[gen.CHEMO] = self.biochem.near_motif(gen.CHEMO, 4, rng)
-        for k in (gen.PS2, gen.RESP):
-            g[k] = int(rng.integers(0, 1 << 16))
+        g[gen.T_OPT] = gen.gray_encode((T_hab - 240.0) / 160.0)
+        g[gen.HETERO] = gen.gray_encode(float(np.clip(expression, 0.05, 1.0)))
         b = np.zeros(self.C)
         b[cell] = 1e-2
         self._add_strain(g, b, t, parent_species=None)
@@ -302,6 +299,270 @@ class Biosphere:
             return np.roll(B3, -1, axis=2)
         return np.roll(B3, 1, axis=2)
 
+    # ============================================================ écologie (helpers)
+    def _context(self, env: BioEnv) -> dict:
+        """Grandeurs d'environnement fixes pendant un pas planétaire : ressources, O2, température."""
+        f_o2 = max(env.f_o2, 0.0)
+        ocean = env.ocean.astype(bool)
+        land = env.land.astype(bool) & ~ocean
+        light = np.clip(env.insolation / 340.0, 0.0, 2.0)
+        light = np.where(ocean, light * (1.0 - 0.9 * np.clip(env.sea_ice, 0, 1)),
+                         light * (1.0 - np.clip(env.snow, 0, 1)))
+        nut_glob = 0.3 + 0.7 * min(env.weathering_rel, 1.5) / 1.5
+        nutrient = np.clip(0.12 + 0.6 * env.upwelling + 0.35 * env.coast, 0.0, 1.0) * nut_glob
+        water_av = np.clip(env.precip / 0.8, 0.0, 1.0)
+        h2_glob = float(np.clip(env.h2_supply / 1e19, 0.0, 2.0))
+        vents = np.clip(env.vents, 0.0, 3.0)
+        T_eff = self.effective_T(env)
+        return {
+            "f_o2": f_o2,
+            "o2_av": f_o2 / (f_o2 + 2e-3),
+            "ox_av": f_o2 / (f_o2 + 1e-4),
+            "donor": 0.55 * np.exp(-f_o2 / 1e-4) + 0.4 * min(1.0, env.p_h2 / 1e-3),
+            "ocean": ocean,
+            "land": land,
+            "nut_glob": nut_glob,
+            "uv": env.uv,
+            "R_light": np.where(ocean, light * nutrient, np.where(land, 0.8 * light * water_av * nut_glob, 0.0)),
+            "R_h2": np.where(ocean, 0.25 * vents + 0.04 * h2_glob, 0.0),
+            "R_abio": np.where(ocean, 0.01 * min(env.reductant, 2.0) + 0.03 * vents, 0.0),
+            "T_eff": T_eff,
+            "T_bad": (T_eff < 235.0) | (T_eff > 400.0),
+            # toxicité de l'O2 par cellule : les sources hydrothermales (fluides réduits) restent
+            # des refuges anoxiques
+            "o2_cell": f_o2 * np.where(ocean, 1.0 - 0.97 * np.clip(env.vents, 0.0, 1.0), 1.0),
+        }
+
+    def _efficiency(self, ph: dict, ctx: dict) -> dict:
+        """Efficacités des souches pour chaque ressource et chaque cellule (tableaux (S, C)).
+
+        Tout découle du phénotype et de l'environnement local : activité des enzymes, coûts,
+        température, UV, toxicité de l'O2, dessiccation sur les terres.
+        """
+        f_o2, o2_av, ox_av = ctx["f_o2"], ctx["o2_av"], ctx["ox_av"]
+        ocean, land = ctx["ocean"], ctx["land"]
+        chemo_eff = ph["chemo"] * (0.35 + 0.65 * ox_av)
+        meth_eff = ph["methano"] * (0.25 + 0.75 * np.exp(-f_o2 / 2e-3))
+        a_h2 = np.clip(0.8 * chemo_eff + meth_eff, 0.0, 1.5)
+        a_anox = 0.45 * ph["ps1"] * ctx["donor"]
+        a_ox = ph["ps1"] * ph["ps2"]
+        # un photosystème II partiel aide déjà (apport d'électrons supplémentaire) : pente adaptative
+        a_light = np.maximum(a_anox, a_ox) + 0.3 * np.minimum(a_anox, a_ox)
+        oxy_frac = np.where(a_ox >= a_anox, a_ox, 0.3 * a_ox) / np.maximum(a_light, 1e-12)
+        aer = ph["resp"] * o2_av
+        a_org = ph["hetero"] * (0.3 + 0.7 * aer) * (1.0 + 0.6 * ph["size"] * aer)
+        cost = (0.10 * (ph["chemo"] + ph["methano"] + ph["ps1"] + ph["ps2"] + ph["resp"])
+                + 0.08 * ph["uv_prot"] + 0.10 * ph["desicc"] + 0.06 * ph["o2_tol"]
+                + 0.05 * ph["dispersal"] + 0.04 * ph["mutrate"] + 0.05 * ph["hetero"]
+                # être à la fois photosynthétique et prédateur coûte cher (mixotrophie)
+                + 0.3 * ph["hetero"] * ph["ps1"] * ph["ps2"])
+        f_cost = np.clip(1.0 - cost, 0.05, 1.0)
+        f_size = (1.0 - 0.35 * ph["size"]) * (1.0 + 1.5 * ph["size"] * aer)
+        # les photosynthétiseurs oxygéniques produisent l'O2 dans leurs propres cellules : ils
+        # possèdent des défenses (catalases, superoxyde dismutases) qui les rendent en partie tolérants
+        tol = 1.0 - (1.0 - ph["o2_tol"]) * (1.0 - 0.85 * ph["resp"]) * (1.0 - 0.6 * a_ox)
+        f_tox = np.exp(-(ctx["o2_cell"][None, :] / 2e-3) * ((1.0 - tol) ** 2)[:, None])
+        # sous quelques centimètres de sédiment, le fond marin reste anoxique partout
+        f_tox = np.where(ocean[None, :], np.maximum(f_tox, 0.03), f_tox)
+        # la respiration profite aussi aux autotrophes (énergie tirée de leurs propres réserves)
+        nut_glob = ctx["nut_glob"]
+        f_strain = f_cost * f_size * (1.0 + 0.3 * aer) * (0.85 + 0.3 * ph["nutrient"] * (1 - nut_glob))
+        uvp = ph["uv_prot"]
+        hab_oc = np.exp(-0.4 * ctx["uv"] * (1.0 - uvp))
+        hab_land = ph["desicc"] ** 3 * np.exp(-4.0 * ctx["uv"] * (1.0 - uvp))
+        # facteur thermique : spécialistes efficaces / généralistes tolérants
+        Tc = ctx["T_eff"][None, :]
+        theta = np.exp(-((Tc - ph["T_opt"][:, None]) / ph["T_width"][:, None]) ** 2)
+        theta *= (1.0 - 0.4 * (ph["T_width"][:, None] - 4.0) / 36.0)
+        hab = np.where(ocean[None, :], hab_oc[:, None], np.where(land[None, :], hab_land[:, None], 0.0))
+        F = theta * hab * f_strain[:, None] * f_tox
+        F[:, ctx["T_bad"]] = 0.0
+        F = F.astype(np.float32)
+        return {
+            "e_h2": a_h2.astype(np.float32)[:, None] * F,
+            "e_l": a_light.astype(np.float32)[:, None] * F,
+            "e_o": a_org.astype(np.float32)[:, None] * F,
+            "oxy_frac": oxy_frac, "oxy": oxy_frac > 0.5,
+            "chemo_eff": chemo_eff, "meth_eff": meth_eff,
+        }
+
+    @staticmethod
+    def _eff_take(eff: dict, keep) -> dict:
+        return {k: v[keep] for k, v in eff.items()}
+
+    @staticmethod
+    def _eff_append(eff: dict, new: dict) -> dict:
+        return {k: np.concatenate([eff[k], new[k]], axis=0) for k in eff}
+
+    def _disperse(self, B, ph, env, h):
+        """Dispersion entre cellules voisines (gène de dispersion) et transport par les courants."""
+        S = B.shape[0]
+        if S == 0:
+            return B
+        B = B.astype(np.float32, copy=False)
+        rate = np.float32(min(1.0, h / 2.0))
+        dcoef = ((0.05 + 0.45 * ph["dispersal"]) * rate).astype(np.float32)[:, None, None]
+        nlat, nlon = self.grid.shape
+        B3 = B.reshape(S, nlat, nlon)
+        nb = np.empty_like(B3)
+        nb[:, 1:] = B3[:, :-1]
+        nb[:, :1] = B3[:, :1]
+        nb[:, :-1] += B3[:, 1:]
+        nb[:, -1:] += B3[:, -1:]
+        nb += np.roll(B3, 1, axis=2)
+        nb += np.roll(B3, -1, axis=2)
+        nb *= 0.25
+        nb -= B3
+        nb *= dcoef
+        B3 = B3 + nb
+        if env.u is not None:
+            vmax = max(float(np.abs(env.u).max()), float(np.abs(env.v).max()), 1e-6)
+            k_adv = np.float32(0.2 / vmax) * rate
+            ue = (np.clip(env.u, 0, None) * k_adv).astype(np.float32).reshape(1, nlat, nlon)
+            uw = (np.clip(-env.u, 0, None) * k_adv).astype(np.float32).reshape(1, nlat, nlon)
+            vn = (np.clip(env.v, 0, None) * k_adv).astype(np.float32).reshape(1, nlat, nlon)
+            vs = (np.clip(-env.v, 0, None) * k_adv).astype(np.float32).reshape(1, nlat, nlon)
+            out = B3 * (ue + uw + vn + vs)
+            inc = np.roll(B3 * ue, 1, axis=2) + np.roll(B3 * uw, -1, axis=2)
+            inc[:, 1:] += (B3 * vn)[:, :-1]
+            inc[:, :-1] += (B3 * vs)[:, 1:]
+            B3 = B3 - out + inc
+        return B3.reshape(S, self.C)
+
+    def _compete(self, eff, R_h2, R_light, R_abio):
+        """Compétition pour les ressources (dynamique de réplicateur) : c'est la sélection naturelle.
+
+        La part d'une ressource R revenant à la souche s est B_s e_s / Σ B e ; son gain vaut
+        part × R × e_s. Renvoie les récoltes par ressource, utiles aux flux et aux mutants.
+        """
+        B = self.B.astype(np.float32, copy=False)
+        R_h2f, R_lf = R_h2.astype(np.float32), R_light.astype(np.float32)
+
+        def gain(e, R):
+            tot = (B * e).sum(axis=0)
+            fac = np.where(tot > 0, R / np.maximum(tot, 1e-30), 0.0).astype(np.float32)
+            return B * e * e * fac[None, :], tot
+
+        h_h2, tot_h2 = gain(eff["e_h2"], R_h2f)
+        h_l, tot_l = gain(eff["e_l"], R_lf)
+        R_org = (0.3 * (h_h2.sum(axis=0) + h_l.sum(axis=0)) + R_abio).astype(np.float32)
+        h_o, tot_o = gain(eff["e_o"], R_org)
+        Bn = h_h2 + h_l + h_o
+        Bn[Bn < 1e-6] = 0.0
+        self.B = Bn
+        return {"h_h2": h_h2, "h_l": h_l, "R_org": R_org, "B_prev": B,
+                "T_h2": tot_h2, "T_l": tot_l, "T_o": tot_o}
+
+    def _harvest_fluxes(self, hv, eff, ctx):
+        w = self.weights
+        h_h2, h_l = hv["h_h2"], hv["h_l"]
+        of = eff["oxy_frac"].astype(np.float32)[:, None]
+        harvest_ox = (h_l * of).sum(axis=0)
+        harvest_anox = (h_l * (1.0 - of)).sum(axis=0)
+        meth_share = eff["meth_eff"] / np.maximum(0.8 * eff["chemo_eff"] + eff["meth_eff"], 1e-9)
+        harvest_meth = (h_h2 * meth_share[:, None]).sum(axis=0)
+        R_h2_tot = float((ctx["R_h2"] * w).sum()) + 1e-12
+        return {
+            "P_ox": float((harvest_ox * w).sum()),
+            "P_tot": float(((h_l.sum(0) + h_h2.sum(0)) * w).sum()),
+            "cov_h2": float((h_h2.sum(0) * w).sum()) / R_h2_tot,
+            "anox_frac": float((harvest_anox * w).sum()) / max(float((ctx["R_light"] * w).sum()), 1e-12),
+            "meth_cov": float((harvest_meth * w).sum()) / R_h2_tot,
+        }
+
+    @staticmethod
+    def establishment_probability(m):
+        """Probabilité qu'une lignée issue d'un seul mutant échappe à la disparition par hasard.
+
+        Processus de branchement (descendance de Poisson, moyenne m par génération) : la lignée
+        s'éteint avec la probabilité q solution de q = exp(-m (1 - q)). Un mutant avantagé
+        (m > 1) s'établit avec la probabilité 1 - q (≈ 2s pour un petit avantage s : Haldane).
+        Un mutant neutre peut encore se répandre par dérive (P_DRIFT) ; un mutant désavantagé
+        presque jamais.
+        """
+        m = np.asarray(m, dtype=float)
+        q = np.full(m.shape, 0.5)
+        for _ in range(60):
+            q = np.exp(-m * (1.0 - q))
+        p_branch = np.where(m > 1.0, 1.0 - q, 0.0)
+        p_drift = P_DRIFT * np.clip(m, 0.0, 1.0) ** 40
+        return np.maximum(p_branch, p_drift)
+
+    def _mutate(self, t, h, eff, ctx, hv):
+        """Mutants individuels : chacun naît dans une cellule où vit son parent ; son avantage
+        local (croissance relative à la communauté de la cellule) décide s'il s'établit."""
+        rng = self.rng
+        S = self.genomes.shape[0]
+        if S == 0:
+            return 0, 0, 0
+        ph = self.phenotypes()
+        B = hv["B_prev"]
+        tot_s = (self.B * self.weights[None, :]).sum(axis=1)
+        if tot_s.sum() <= 0:
+            return 0, 0, 0
+        mu_w = float((tot_s * ph["mutrate"]).sum() / tot_s.sum())
+        n_try = int(min(rng.poisson(self.tries_per_myr * h * (0.4 + 0.6 * mu_w)), 4 * self.tries_per_myr))
+        if n_try == 0:
+            return 0, 0, 0
+        pw = tot_s * (0.3 + ph["mutrate"])
+        parents = rng.choice(S, size=n_try, p=pw / pw.sum())
+        children, cells = [], []
+        for p in parents:
+            row = self.B[p].astype(np.float64)
+            cell = int(rng.choice(self.C, p=row / row.sum()))
+            child = gen.mutate(self.genomes[p], rng, int(1 + rng.poisson(0.5 + 3.0 * ph["mutrate"][p])))
+            if rng.uniform() < 0.2 and S > 1:
+                # transfert horizontal : un gène enzymatique copié d'une souche de la même cellule
+                col = self.B[:, cell].astype(np.float64)
+                col[p] = 0.0
+                if col.sum() > 0:
+                    d = int(rng.choice(S, p=col / col.sum()))
+                    locus = int(rng.choice(gen.ENZYMES))
+                    child[locus] = self.genomes[d][locus]
+            children.append(child)
+            cells.append(cell)
+        children = np.array(children, dtype=np.uint16)
+        cells = np.array(cells)
+        ph_c = gen.decode(children, self.biochem)
+        eff_c = self._efficiency(ph_c, ctx)
+        # croissance par unité de biomasse d'un mutant rare, comparée à celle de la communauté locale
+        R = {"h2": ctx["R_h2"][cells], "l": ctx["R_light"][cells], "o": hv["R_org"][cells]}
+        T = {"h2": hv["T_h2"][cells], "l": hv["T_l"][cells], "o": hv["T_o"][cells]}
+        idx = np.arange(len(cells))
+        g_mut = np.zeros(len(cells))
+        for r, key in (("h2", "e_h2"), ("l", "e_l"), ("o", "e_o")):
+            e = eff_c[key][idx, cells].astype(np.float64)
+            g_mut += e * e * R[r] / np.maximum(T[r], MUTANT_BIOMASS * e + 1e-30)
+        B_cell = B[:, cells].astype(np.float64).sum(axis=0)
+        g_res = self.B[:, cells].astype(np.float64).sum(axis=0) / np.maximum(B_cell, 1e-30)
+        m = g_mut / np.maximum(g_res, 1e-12)
+        p_est = self.establishment_probability(m)
+        est = rng.uniform(size=len(cells)) < p_est
+        if not est.any():
+            return 0, n_try, 0
+        sel = np.flatnonzero(est)
+        b = np.zeros((sel.size, self.C), dtype=np.float32)
+        b[np.arange(sel.size), cells[sel]] = MUTANT_BIOMASS
+        csp = [self.strain_species[int(parents[i])] for i in sel]
+        o = self._add_strains(children[sel], b, t, csp)
+        self._eff = self._eff_append(eff, self._eff_take(eff_c, sel))
+        return o, n_try, int(sel.size)
+
+    def _prune(self, t, h, eff):
+        """Retire les souches éteintes ; au-delà du nombre maximal, les plus rares (hors mutants récents)."""
+        tot_s = (self.B * self.weights[None, :]).sum(axis=1)
+        keep = tot_s > 1e-10
+        if keep.sum() > self.max_strains:
+            young = np.array(self.strain_born) > t - 3.0 * h
+            order = np.argsort(np.where(young, np.inf, tot_s))
+            n_drop = int(keep.sum() - self.max_strains)
+            drop = [i for i in order if keep[i]][:n_drop]
+            keep[drop] = False
+        if keep.all():
+            return 0
+        self._eff = self._eff_take(self._eff, keep)
+        return self._remove(keep, t)
+
     # ===================================================================== pas
     def step(self, t, dt, env: BioEnv, stress_hint: str = "") -> BioReport:
         rep = BioReport()
@@ -331,153 +592,59 @@ class Biosphere:
                 self.alive = False
                 return rep
 
-        ph = self.phenotypes()
-        S = self.genomes.shape[0]
         f_o2 = max(env.f_o2, 0.0)
         self.f_o2 = f_o2
-        o2_av = f_o2 / (f_o2 + 2e-3)
-        ox_av = f_o2 / (f_o2 + 1e-4)
+        ctx = self._context(env)
+        ocean, land = ctx["ocean"], ctx["land"]
+        R_h2, R_light, R_abio = ctx["R_h2"], ctx["R_light"], ctx["R_abio"]
+        nut_glob = ctx["nut_glob"]
+        self._eff = self._efficiency(self.phenotypes(), ctx)
 
-        # ---------------------------------------------------- ressources par cellule
-        ocean = env.ocean.astype(bool)
-        land = env.land.astype(bool) & ~ocean
-        light = np.clip(env.insolation / 340.0, 0.0, 2.0)
-        light = np.where(ocean, light * (1.0 - 0.9 * np.clip(env.sea_ice, 0, 1)),
-                         light * (1.0 - np.clip(env.snow, 0, 1)))
-        nut_glob = 0.3 + 0.7 * min(env.weathering_rel, 1.5) / 1.5
-        nutrient = np.clip(0.12 + 0.6 * env.upwelling + 0.35 * env.coast, 0.0, 1.0) * nut_glob
-        water_av = np.clip(env.precip / 0.8, 0.0, 1.0)
-        R_light = np.where(ocean, light * nutrient, np.where(land, 0.8 * light * water_av * nut_glob, 0.0))
-        h2_glob = float(np.clip(env.h2_supply / 1e19, 0.0, 2.0))
-        vents = np.clip(env.vents, 0.0, 3.0)
-        R_h2 = np.where(ocean, 0.25 * vents + 0.04 * h2_glob, 0.0)
-        R_abio = np.where(ocean, 0.01 * min(env.reductant, 2.0) + 0.03 * vents, 0.0)
-
-        # ---------------------------------------------------- efficacités des souches
-        chemo_eff = ph["chemo"] * (0.35 + 0.65 * ox_av)
-        meth_eff = ph["methano"] * (0.25 + 0.75 * np.exp(-f_o2 / 2e-3))
-        a_h2 = np.clip(0.8 * chemo_eff + meth_eff, 0.0, 1.5)
-        donor = 0.55 * np.exp(-f_o2 / 1e-4) + 0.4 * min(1.0, env.p_h2 / 1e-3)
-        a_anox = 0.45 * ph["ps1"] * donor
-        a_ox = ph["ps1"] * ph["ps2"]
-        # un photosystème II partiel aide déjà (apport d'électrons supplémentaire) : pente adaptative
-        a_light = np.maximum(a_anox, a_ox) + 0.3 * np.minimum(a_anox, a_ox)
-        oxy_frac = np.where(a_ox >= a_anox, a_ox, 0.3 * a_ox) / np.maximum(a_light, 1e-12)
-        oxy = oxy_frac > 0.5
-        aer = ph["resp"] * o2_av
-        a_org = ph["hetero"] * (0.3 + 0.7 * aer) * (1.0 + 0.6 * ph["size"] * aer)
-
-        cost = (0.10 * (ph["chemo"] + ph["methano"] + ph["ps1"] + ph["ps2"] + ph["resp"])
-                + 0.08 * ph["uv_prot"] + 0.10 * ph["desicc"] + 0.06 * ph["o2_tol"]
-                + 0.05 * ph["dispersal"] + 0.04 * ph["mutrate"] + 0.05 * ph["hetero"]
-                # être à la fois photosynthétique et prédateur coûte cher (mixotrophie)
-                + 0.3 * ph["hetero"] * ph["ps1"] * ph["ps2"])
-        f_cost = np.clip(1.0 - cost, 0.05, 1.0)
-        f_size = (1.0 - 0.35 * ph["size"]) * (1.0 + 1.5 * ph["size"] * aer)
-        # les photosynthétiseurs oxygéniques produisent l'O2 dans leurs propres cellules : ils
-        # possèdent des défenses (catalases, superoxyde dismutases) qui les rendent en partie tolérants
-        tol = 1.0 - (1.0 - ph["o2_tol"]) * (1.0 - 0.85 * ph["resp"]) * (1.0 - 0.6 * a_ox)
-        # toxicité de l'O2 par cellule : les sources hydrothermales (fluides réduits) et les
-        # sédiments qui les entourent restent des refuges anoxiques
-        o2_cell = f_o2 * np.where(ocean, 1.0 - 0.97 * np.clip(env.vents, 0.0, 1.0), 1.0)
-        f_tox = np.exp(-(o2_cell[None, :] / 2e-3) * ((1.0 - tol) ** 2)[:, None])
-        # sous quelques centimètres de sédiment, le fond marin reste anoxique partout
-        f_tox = np.where(ocean[None, :], np.maximum(f_tox, 0.03), f_tox)
-        # la respiration profite aussi aux autotrophes (énergie tirée de leurs propres réserves)
-        f_strain = f_cost * f_size * (1.0 + 0.3 * aer) * (0.85 + 0.3 * ph["nutrient"] * (1 - nut_glob))
-        uvp = ph["uv_prot"]
-        hab_oc = np.exp(-0.4 * env.uv * (1.0 - uvp))
-        hab_land = ph["desicc"] ** 3 * np.exp(-4.0 * env.uv * (1.0 - uvp))
-
-        # facteur thermique (S, C) : spécialistes efficaces / généralistes tolérants
-        T_eff = self.effective_T(env)
-        Tc = T_eff[None, :]
-        theta = np.exp(-((Tc - ph["T_opt"][:, None]) / ph["T_width"][:, None]) ** 2)
-        theta *= (1.0 - 0.4 * (ph["T_width"][:, None] - 4.0) / 36.0)
-        hab = np.where(ocean[None, :], hab_oc[:, None], np.where(land[None, :], hab_land[:, None], 0.0))
-        F = theta * hab * f_strain[:, None] * f_tox
-        F[:, (T_eff < 235.0) | (T_eff > 400.0)] = 0.0
-
-        # --------------------------------------------------------------- dispersion
-        B = self.B.astype(np.float32, copy=False)
-        F = F.astype(np.float32)
-        n_disp = int(np.clip(round(dt / 2.0), 1, 3))
-        dcoef = (0.05 + 0.45 * ph["dispersal"]).astype(np.float32)[:, None, None]
-        nlat, nlon = self.grid.shape
-        B3 = B.reshape(S, nlat, nlon)
-        adv = None
-        if env.u is not None:
-            vmax = max(float(np.abs(env.u).max()), float(np.abs(env.v).max()), 1e-6)
-            k_adv = np.float32(0.2 / vmax)
-            ue = (np.clip(env.u, 0, None) * k_adv).astype(np.float32).reshape(1, nlat, nlon)
-            uw = (np.clip(-env.u, 0, None) * k_adv).astype(np.float32).reshape(1, nlat, nlon)
-            vn = (np.clip(env.v, 0, None) * k_adv).astype(np.float32).reshape(1, nlat, nlon)
-            vs = (np.clip(-env.v, 0, None) * k_adv).astype(np.float32).reshape(1, nlat, nlon)
-            adv = (ue, uw, vn, vs)
-        for _ in range(n_disp):
-            nb = np.empty_like(B3)
-            nb[:, 1:] = B3[:, :-1]
-            nb[:, :1] = B3[:, :1]
-            nb[:, :-1] += B3[:, 1:]
-            nb[:, -1:] += B3[:, -1:]
-            nb += np.roll(B3, 1, axis=2)
-            nb += np.roll(B3, -1, axis=2)
-            nb *= 0.25
-            nb -= B3
-            nb *= dcoef
-            B3 = B3 + nb
-            if adv is not None:
-                # transport par les courants marins (schéma amont)
-                ue, uw, vn, vs = adv
-                out = B3 * (ue + uw + vn + vs)
-                inc = np.roll(B3 * ue, 1, axis=2) + np.roll(B3 * uw, -1, axis=2)
-                inc[:, 1:] += (B3 * vn)[:, :-1]
-                inc[:, :-1] += (B3 * vs)[:, 1:]
-                B3 = B3 - out + inc
-        B = B3.reshape(S, C)
-
-        # ------------------------------------------------ compétition (réplicateur)
-        # part d'une ressource R pour la souche s : B_s e_s / Σ B e ; gain = part × R × e_s
-        n_sel = int(np.clip(round(dt / 2.0), 1, 3))
-        e_h2 = a_h2.astype(np.float32)[:, None] * F
-        e_l = a_light.astype(np.float32)[:, None] * F
-        e_o = a_org.astype(np.float32)[:, None] * F
-        e2_h2, e2_l, e2_o = e_h2 * e_h2, e_l * e_l, e_o * e_o
-        R_h2f, R_lf, R_abf = R_h2.astype(np.float32), R_light.astype(np.float32), R_abio.astype(np.float32)
-
-        def gain(Bm, e, e2, R):
-            tot = (Bm * e).sum(axis=0)
-            fac = np.where(tot > 0, R / np.maximum(tot, 1e-30), 0.0).astype(np.float32)
-            return Bm * e2 * fac[None, :]
-
-        h_h2 = h_l = None
-        for _ in range(n_sel):
-            h_h2 = gain(B, e_h2, e2_h2, R_h2f)
-            h_l = gain(B, e_l, e2_l, R_lf)
-            prod = h_h2.sum(axis=0) + h_l.sum(axis=0)
-            B = h_h2 + h_l + gain(B, e_o, e2_o, (0.3 * prod + R_abf).astype(np.float32))
-        B[B < 1e-6] = 0.0
+        # ------------------------------------------------------- générations successives
+        # Le pas planétaire est découpé en sous-pas biologiques. À chaque sous-pas : dispersion,
+        # compétition pour les ressources (sélection), puis apparition de mutants individuels
+        # dont le sort (établissement ou disparition) dépend de leur avantage local.
+        n_sub = max(1, int(round(dt / self.substep)))
+        h = dt / n_sub
+        originations = 0
+        n_ext = 0
+        alive_before = len(set(self.strain_species))
+        flux_acc = None
+        for k in range(n_sub):
+            t_k = t - dt + (k + 1) * h
+            self.B = self._disperse(self.B, self.phenotypes(), env, h)
+            harvest = self._compete(self._eff, R_h2, R_light, R_abio)
+            fx = self._harvest_fluxes(harvest, self._eff, ctx)
+            flux_acc = fx if flux_acc is None else {key: flux_acc[key] + fx[key] for key in fx}
+            o, tried, est = self._mutate(t_k, h, self._eff, ctx, harvest)
+            originations += o
+            self.mut_tried += tried
+            self.mut_established += est
+            n_ext += self._prune(t_k, h, self._eff)
+            if self.genomes.shape[0] == 0:
+                break
+        ph = self.phenotypes()
+        S = self.genomes.shape[0]
+        rep.extinctions = n_ext
+        rep.originations = originations
 
         # ----------------------------------------------------------- flux planétaires
-        of = oxy_frac.astype(np.float32)[:, None]
-        harvest_ox = (h_l * of).sum(axis=0)
-        harvest_anox = (h_l * (1.0 - of)).sum(axis=0)
-        meth_share = meth_eff / np.maximum(0.8 * chemo_eff + meth_eff, 1e-9)
-        harvest_meth = (h_h2 * meth_share[:, None]).sum(axis=0)
-        P_ox = float((harvest_ox * w).sum())
-        P_tot = float(((h_l.sum(0) + h_h2.sum(0)) * w).sum())
-        R_h2_tot = float((R_h2 * w).sum()) + 1e-12
-        cov_h2 = float((h_h2.sum(0) * w).sum()) / R_h2_tot
-        anox_frac = float((harvest_anox * w).sum()) / max(float((R_light * w).sum()), 1e-12)
-        meth_cov = float((harvest_meth * w).sum()) / R_h2_tot
-        h2_uptake = float(np.clip(0.9 * cov_h2 + 3.0 * anox_frac, 0.0, 0.95))
-        ox_rel = P_ox / P_EARTH_REF
-        has_meth = float(np.clip(meth_cov * 20.0, 0.0, 1.0))
-        ch4_org = CH4_BIO_EARTH * (P_tot / P_EARTH_REF) * has_meth * 0.3
-        ch4 = 0.25 * env.h2_supply * min(meth_cov * 1.5, 0.95) + ch4_org
+        if flux_acc is not None:
+            fx = {key: v / n_sub for key, v in flux_acc.items()}
+        else:
+            fx = {"P_ox": 0.0, "P_tot": 0.0, "cov_h2": 0.0, "anox_frac": 0.0, "meth_cov": 0.0}
+        o2_av = ctx["o2_av"]
+        h2_uptake = float(np.clip(0.9 * fx["cov_h2"] + 3.0 * fx["anox_frac"], 0.0, 0.95))
+        ox_rel = fx["P_ox"] / P_EARTH_REF
+        has_meth = float(np.clip(fx["meth_cov"] * 20.0, 0.0, 1.0))
+        ch4_org = CH4_BIO_EARTH * (fx["P_tot"] / P_EARTH_REF) * has_meth * 0.3
+        ch4 = 0.25 * env.h2_supply * min(fx["meth_cov"] * 1.5, 0.95) + ch4_org
         # végétation : producteurs terrestres (les grands organismes comptent plus que les tapis microbiens)
-        veg_w = (0.2 + 0.8 * ph["size"]) * oxy
-        veg = (B * veg_w[:, None]).sum(axis=0) * land
+        if S:
+            veg_w = (0.2 + 0.8 * ph["size"]) * self._eff["oxy"]
+            veg = (self.B * veg_w[:, None]).sum(axis=0) * land
+        else:
+            veg = np.zeros(C)
         self.vegetation = np.clip(veg / 0.5, 0.0, 1.0)
         rep.fluxes = {
             # enfouissement potentiel ; l'atmosphère y applique l'efficacité d'enfouissement, qui
@@ -486,62 +653,16 @@ class Biosphere:
             "ch4_production": float(ch4),
             # méthane issu de matière organique faite par photosynthèse oxygénique : son oxydation
             # consomme l'O2 libéré lors de la synthèse de cette matière, sans puits net
-            "ch4_o2_neutral": float(ch4_org * P_ox / max(P_tot, 1e-30)),
+            "ch4_o2_neutral": float(ch4_org * fx["P_ox"] / max(fx["P_tot"], 1e-30)),
             "h2_uptake": h2_uptake,
             "vegetation": self.vegetation.reshape(self.grid.shape),
             "org_remineralized": 0.0,
             "o2_extra": 0.0,
         }
-        rep.productivity_rel = P_tot / P_EARTH_REF
+        rep.productivity_rel = fx["P_tot"] / P_EARTH_REF
         rep.oxygenic_rel = ox_rel
-
-        # ---------------------------------------------------- mutations, HGT, nouveautés
-        self.B = B
-        tot_s = (B * w[None, :]).sum(axis=1)
-        mu_w = float((tot_s * ph["mutrate"]).sum() / max(tot_s.sum(), 1e-30))
-        lam = self.max_new * (0.4 + 0.6 * mu_w) * min(1.0, dt / 5.0)
-        n_new = int(min(rng.poisson(lam), self.max_new))
-        originations = 0
-        if n_new > 0 and tot_s.sum() > 0:
-            pw = tot_s * (0.3 + ph["mutrate"])
-            pw = pw / pw.sum()
-            parents = rng.choice(S, size=n_new, p=pw)
-            children, cb, csp = [], [], []
-            for p in parents:
-                child = self.genomes[p].copy()
-                k = 1 + rng.poisson(0.5 + 3.0 * ph["mutrate"][p])
-                child = gen.mutate(child, rng, int(k))
-                if rng.uniform() < 0.2 and S > 1:
-                    # transfert horizontal : un gène enzymatique copié d'une souche voisine
-                    cell = int(np.argmax(B[p]))
-                    col = B[:, cell].astype(np.float64)
-                    col[p] = 0.0
-                    if col.sum() > 0:
-                        d = int(rng.choice(S, p=col / col.sum()))
-                        locus = int(rng.choice(gen.ENZYMES))
-                        child[locus] = self.genomes[d][locus]
-                b = 0.04 * B[p]
-                B[p] -= b
-                children.append(child)
-                cb.append(b)
-                csp.append(self.strain_species[p])
-            originations = self._add_strains(np.array(children), np.array(cb, dtype=np.float32), t, csp)
-        ph = self.phenotypes()
-
-        # ---------------------------------------------------------------- extinctions
-        tot_s = (self.B * w[None, :]).sum(axis=1)
-        keep = tot_s > 1e-10
-        if keep.sum() > self.max_strains:
-            order = np.argsort(-tot_s)
-            keep = np.zeros_like(keep)
-            keep[order[:self.max_strains]] = True
-            keep &= tot_s > 1e-10
-        alive_before = len(set(self.strain_species))
-        n_ext = self._remove(keep, t)
-        ph = self.phenotypes()
-        S = self.genomes.shape[0]
-        rep.extinctions = n_ext
-        rep.originations = originations
+        rep.mutants_tried = self.mut_tried
+        rep.mutants_established = self.mut_established
 
         if S == 0:
             self.alive = False

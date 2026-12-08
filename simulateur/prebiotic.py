@@ -26,9 +26,10 @@ Réactions :
 La vie n'est pas programmée : on détecte l'émergence d'un **ensemble
 autocatalytique RAF** (Hordijk & Steel) — un réseau de réactions où chaque
 réaction est catalysée par une molécule du réseau et où tout est produit à
-partir de la nourriture — puis on exige qu'il domine la masse de polymères
-plusieurs pas de suite. Il doit enfin être encapsulé dans une vésicule
-d'amphiphiles (événement aléatoire) : c'est la première protocellule.
+partir de la nourriture. Les réacteurs produisent aussi des amphiphiles qui,
+au-delà d'une concentration critique, forment des vésicules ; chacune enferme
+au hasard une partie des molécules. Si une vésicule contient à elle seule un
+réseau autocatalytique complet, c'est la première protocellule.
 Selon la chimie tirée et l'environnement, cela peut arriver vite, tard… ou
 jamais.
 """
@@ -43,6 +44,17 @@ import numpy as np
 from .constants import R_GAS
 
 COMP = str.maketrans("AB", "BA")
+
+# Amphiphiles et vésicules (unités du réacteur : nombres de molécules)
+LIPID_SYNTH = 30.0          # synthèse d'amphiphiles par pas (énergie, réducteurs, minéraux)
+CVC_FRESH = 300             # concentration critique de formation des vésicules, eau douce
+CVC_SALINE = 900            # idem en eau de mer : Mg2+ et Ca2+ déstabilisent les membranes
+LIPIDS_PER_VESICLE = 60     # amphiphiles consommés par vésicule formée
+MAX_VESICLES = 25           # vésicules examinées par pas (limite de calcul)
+# Un réacteur représente un micro-compartiment (pore minéral, gouttelette) de taille voisine de
+# celle d'une vésicule : une vésicule qui s'y forme enferme une bonne part de son contenu.
+VESICLE_FRACTION = 0.25     # fraction du contenu du réacteur enfermée par une vésicule
+MIN_RAF = 3                 # réactions minimales d'un réseau capable de se reproduire
 FOOD = ["A", "B", "AA", "AB", "BA", "BB"] + [a + b + c for a in "AB" for b in "AB" for c in "AB"]
 FOOD_SET = frozenset(FOOD)
 
@@ -88,7 +100,7 @@ class ReactorEnv:
     oxidant: float        # fraction d'O2
     wetdry: bool
     mineral: bool
-    amphiphile: float
+    saline: bool          # eau de mer : les ions Mg/Ca déstabilisent les vésicules d'acides gras
 
 
 class Reactor:
@@ -106,6 +118,7 @@ class Reactor:
         self.best_raf: set = set()
         self.best_expression = 0.0
         self.T_site = 330.0
+        self.lipids = 0           # molécules amphiphiles (acides gras) libres dans le réacteur
 
     # ------------------------------------------------------------ cinétique
     def run(self, env: ReactorEnv, n_steps: int):
@@ -126,6 +139,12 @@ class Reactor:
                 k = rng.poisson(lam * w)
                 if k:
                     c[f] = c.get(f, 0) + int(k)
+        # 1 bis. amphiphiles : synthèse de type Fischer-Tropsch sur les minéraux (milieu réducteur),
+        # concentration par évaporation dans les mares ; dilution et hydrolyse
+        lam_l = (LIPID_SYNTH * env.energy * min(env.reductant, 1.5) * (1.0 if env.mineral else 0.4)
+                 * (2.0 if env.wetdry else 1.0) * (0.05 if env.oxidant > 1e-3 else 1.0))
+        p_loss = 0.025 + 0.004 * arr(60000.0)
+        self.lipids = int(rng.binomial(self.lipids, 1.0 - min(p_loss, 0.9)) + rng.poisson(lam_l))
         if not c:
             return
         seqs = list(c.keys())
@@ -262,6 +281,7 @@ class Reactor:
         """Calcule le RAF maximal du réseau catalytique actuel et son expression."""
         c = self.counts
         R = self.network()
+        self.last_network = R
         raf = max_raf(R, FOOD_SET)
         products = {x + y for _, x, y in raf} - FOOD_SET
         mass_poly = sum(v * len(s) for s, v in c.items() if len(s) >= 4) + 1e-9
@@ -274,6 +294,37 @@ class Reactor:
         else:
             self.raf_streak = 0
         return raf, expr
+
+    def encapsulate(self, env: ReactorEnv, R: set):
+        """Formation de vésicules et tentative d'encapsulation d'un réseau autocatalytique.
+
+        Au-dessus de la concentration critique (plus élevée en eau salée), les amphiphiles
+        s'assemblent en vésicules. Chaque vésicule enferme au hasard une petite fraction des
+        polymères du réacteur (tirage binomial molécule par molécule). Les petites molécules
+        de nourriture traversent la membrane. La vésicule devient une protocellule si les
+        molécules qu'elle contient forment, à elles seules, un ensemble autocatalytique (RAF)
+        d'au moins MIN_RAF réactions : elle peut alors croître et se diviser.
+
+        Renvoie (RAF interne, séquences enfermées) pour la meilleure vésicule viable, ou None.
+        """
+        cvc = CVC_SALINE if env.saline else CVC_FRESH
+        n_ves = min(int((self.lipids - cvc) // LIPIDS_PER_VESICLE), MAX_VESICLES)
+        if n_ves <= 0 or not R or not self.counts:
+            return None, 0
+        rng = self.rng
+        seqs = sorted(self.counts)
+        n = np.array([self.counts[x] for x in seqs], dtype=np.int64)
+        best = None
+        for _ in range(n_ves):
+            k = rng.binomial(n, VESICLE_FRACTION)
+            inside = {x for x, v in zip(seqs, k) if v > 0} | FOOD_SET
+            R_in = {r for r in R if r[0] in inside and r[1] in inside and r[2] in inside}
+            if len(R_in) < MIN_RAF:
+                continue
+            raf = max_raf(R_in, FOOD_SET)
+            if len(raf) >= MIN_RAF and (best is None or len(raf) > len(best[0])):
+                best = (raf, sorted(inside - FOOD_SET, key=lambda x: (-self.counts.get(x, 0), x)))
+        return best, n_ves
 
     def diversity(self):
         return len(self.counts)
@@ -309,6 +360,8 @@ class AbiogenesisEvent:
     T: float
     raf_size: int
     sequences: list = field(default_factory=list)
+    expression: float = 0.0     # part de la masse des polymères du réacteur tenue par le réseau
+    n_vesicles: int = 0
 
 
 SITE_NAMES = {"vent": "source hydrothermale sous-marine", "pool": "mare volcanique",
@@ -316,9 +369,6 @@ SITE_NAMES = {"vent": "source hydrothermale sous-marine", "pool": "mare volcaniq
 
 
 class PrebioticWorld:
-    # taux d'encapsulation d'un réseau autocatalytique (par Ma et par unité d'expression)
-    K_LIFE = 0.6
-
     def __init__(self, grid, rng, n_reactors, n_steps):
         self.grid = grid
         self.rng = rng
@@ -327,6 +377,7 @@ class PrebioticWorld:
         self.n_steps = n_steps
         self.reactors: list[Reactor] = []
         self.first_raf_time = None
+        self.first_vesicle_time = None
         self.max_length = 0
         self.total_reactor_time = 0
 
@@ -355,12 +406,12 @@ class PrebioticWorld:
             # la serpentinisation des roches du plancher produit du H2 sur place,
             # même sous une atmosphère peu réductrice
             return ReactorEnv(T=Tr, energy=1.0, reductant=max(reductant, 0.6), oxidant=f_o2, wetdry=False,
-                              mineral=True, amphiphile=0.35)
+                              mineral=True, saline=True)
         if r.kind == "pool":
             return ReactorEnv(T=Tc + 25.0, energy=0.5 + 0.5 * uv, reductant=reductant, oxidant=f_o2,
-                              wetdry=True, mineral=True, amphiphile=0.8)
+                              wetdry=True, mineral=True, saline=False)
         return ReactorEnv(T=Tc, energy=0.25 + 0.6 * uv * min(reductant, 1.0), reductant=reductant,
-                          oxidant=f_o2, wetdry=True, mineral=False, amphiphile=0.5)
+                          oxidant=f_o2, wetdry=True, mineral=False, saline=True)
 
     def step(self, t, dt, *, vents, ocean, land, T, precip, volcano_cells_subaerial, coast,
              reductant, f_o2, uv, liquid_water):
@@ -399,8 +450,8 @@ class PrebioticWorld:
             if kind == "vent":
                 r.T_site = float(rng.uniform(320.0, 375.0))
             self.reactors.append(r)
-        # chimie
-        hazard = 0.0
+        # chimie, puis formation de vésicules : la vie naît si une vésicule enferme, par hasard,
+        # un réseau autocatalytique complet (aucun taux imposé : tout dépend des molécules présentes)
         best = None
         for r in self.reactors:
             env = self.env_for(r, T=T, reductant=reductant, f_o2=f_o2, uv=uv)
@@ -415,20 +466,18 @@ class PrebioticWorld:
                 self.first_raf_time = t
                 notes.append(f"Premier ensemble autocatalytique (RAF de {len(raf)} réactions) dans une "
                              f"{SITE_NAMES[r.kind]} : la chimie commence à s'auto-entretenir.")
-            if len(raf) >= 3:
-                # un RAF bien exprimé, qui persiste, a plus de chances d'être encapsulé
-                w = expr * env.amphiphile * (1.0 + 0.5 * min(r.raf_streak, 4))
-                hazard += w
-                if best is None or w > best[0]:
-                    best = (w, r, raf, env)
-        # Les quelques réacteurs simulés sont un échantillon des milliers de sites de la planète :
-        # leur activité autocatalytique donne un taux d'apparition d'une protocellule (par Ma).
+            if len(raf) < MIN_RAF:
+                continue
+            cell_raf, n_ves = r.encapsulate(env, raf)
+            if n_ves > 0 and self.first_vesicle_time is None:
+                self.first_vesicle_time = t
+                notes.append(f"Premières vésicules : des molécules amphiphiles s'assemblent en petites bulles "
+                             f"dans une {SITE_NAMES[r.kind]}.")
+            if cell_raf is not None and (best is None or len(cell_raf[0]) > len(best[1][0])):
+                best = (r, cell_raf, env, expr, n_ves)
         if best is not None:
-            p_life = 1.0 - np.exp(-self.K_LIFE * hazard * min(dt, 10.0))
-            if rng.uniform() < p_life:
-                _, r, raf, env = best
-                prods = sorted({x + y for _, x, y in raf}, key=lambda s: (-r.counts.get(s, 0), s))
-                ev = AbiogenesisEvent(time=t, cell=r.cell, kind=r.kind, T=env.T, raf_size=len(raf),
-                                      sequences=prods[:12])
-                return ev, notes
+            r, (raf, inside), env, expr, n_ves = best
+            ev = AbiogenesisEvent(time=t, cell=r.cell, kind=r.kind, T=env.T, raf_size=len(raf),
+                                  sequences=inside[:12], expression=float(expr), n_vesicles=n_ves)
+            return ev, notes
         return None, notes

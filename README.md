@@ -15,10 +15,11 @@ modèles physiques et chimiques simplifiés mais quantitatifs :
 * atmosphère et cycles du carbone, de l'oxygène, du méthane et de l'hydrogène, ainsi que la perte de l'eau
   vers l'espace ;
 * impacts d'astéroïdes et de comètes ;
-* **chimie prébiotique aléatoire**. La vie peut apparaître si un réseau autocatalytique émerge spontanément ;
-  sinon, elle n'apparaît jamais ;
-* **évolution génétique et sélection naturelle** : génomes, mutations, duplications de gènes, transferts
-  horizontaux, spéciation, extinctions et phylogénie. La vie modifie aussi la planète : elle peut oxygéner
+* **chimie prébiotique aléatoire**. La vie peut apparaître si un réseau autocatalytique émerge spontanément
+  et se retrouve enfermé dans une vésicule de molécules amphiphiles ; sinon, elle n'apparaît jamais ;
+* **évolution génétique et sélection naturelle** : génomes, mutants individuels dont l'établissement dépend
+  de leur avantage local, duplications de gènes, transferts horizontaux, spéciation, extinctions et
+  phylogénie. La vie modifie aussi la planète : elle peut oxygéner
   l'atmosphère, piéger le carbone ou verdir les continents.
 
 Rien n'est scénarisé. Chaque graine aléatoire produit une planète différente : un monde-océan, un désert sec,
@@ -67,8 +68,8 @@ processeur, figures et rapport compris :
 
 | préréglage | grille | durée typique |
 |---|---|---|
-| `rapide` | 32 × 64 | 1 à 2 minutes |
-| `standard` (par défaut) | 48 × 96 | 8 à 10 minutes |
+| `rapide` | 32 × 64 | 1 à 3 minutes |
+| `standard` (par défaut) | 48 × 96 | 5 à 10 minutes |
 | `fin` | 64 × 128 | 30 minutes à 1 heure (estimation) |
 
 Ces durées sont plus longues quand la vie apparaît, car la biosphère représente l'essentiel du calcul.
@@ -118,19 +119,21 @@ write_report(res, "sorties/essai")
 
 Voici le bilan de 16 graines (1 à 16) en préréglage `rapide`, sur les 4 premiers milliards d'années :
 
-* toutes les planètes ont eu des océans ;
-* la vie est apparue sur 13 d'entre elles, entre 130 Ma et 3 Ga après la formation de l'étoile ;
-* la photosynthèse oxygénique est apparue sur 6 ;
-* l'oxygène s'est accumulé dans l'air (Grande Oxydation) sur 3, de 0,7 à 1,3 Ga après l'apparition de la
-  photosynthèse oxygénique. Sur les autres, l'oxygène ne fait que des « bouffées » passagères ;
-* sur une planète, la respiration aérobie puis les cellules complexes sont apparues avant 4 Ga ;
-* une planète trop chaude a accumulé de l'oxygène sans la vie : la vapeur d'eau, cassée par les UV, perd
-  son hydrogène dans l'espace.
+* toutes les planètes ont eu des océans, et un réseau autocatalytique est apparu presque partout ;
+* la vie est apparue sur 9 planètes, de 14 à 152 Ma après la formation de l'étoile : là où des membranes se
+  sont formées et ont enfermé un réseau complet. Elle manque ailleurs, faute de vésicules ;
+* partie d'un génome purement chimique, elle a découvert seule ses métabolismes. La méthanogenèse, la
+  chimiosynthèse et la photosynthèse anoxygénique apparaissent en quelques centaines de millions d'années ;
+* la photosynthèse oxygénique est apparue sur 3 planètes, et l'oxygène s'est accumulé dans l'air sur 2,
+  0,5 et 1,5 Ga plus tard.
 
-Les cellules complexes et la multicellularité exigent de l'oxygène. Elles n'apparaissent donc qu'après la
-Grande Oxydation, souvent après une longue période pauvre en oxygène, comme le Protérozoïque terrestre.
+Sur des durées plus longues, la respiration aérobie, les cellules complexes, la multicellularité et les
+plantes apparaissent sur certaines planètes, après une longue période pauvre en oxygène. La vie peut aussi
+s'éteindre (emballement de l'effet de serre, par exemple), puis réapparaître par la chimie. Une nouvelle
+protocellule peut alors mourir aussitôt, faute de métabolisme viable.
 
-Ces chiffres sont indicatifs : ils changent avec la version du modèle et avec le préréglage.
+Ces chiffres sont indicatifs : ils changent avec la version du modèle et avec le préréglage. La fréquence de
+la vie dépend directement des paramètres des membranes (voir `docs/modeles_physiques.md`, section 12).
 
 ## Organisation du code
 
