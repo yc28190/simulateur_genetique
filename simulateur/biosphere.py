@@ -1395,7 +1395,8 @@ class Biosphere:
         """Mutations des lignées, évaluées dans les cellules où elles vivent (voir ``mutations`` et ``popgen``).
 
         Pour la mutation j de la lignée p dans la cellule c (N individus, taille efficace Ne) :
-        * avantage s = g_mutant / ḡ − 1, calculé avec les ressources, les prédateurs et les proies de la cellule ;
+        * avantage s = g_mutant / g_parent − 1, calculé avec les ressources, les prédateurs et les proies de la
+          cellule ;
         * nombre attendu de substitutions pendant le pas : Λ = G × μ_j × K(s), où K(s) = N π(s) si la sélection
           voit la mutation (Ne s > 1 : N mutants apparaissent, chacun s'établit avec π ≈ 2s), et f(Ne s) sinon
           (la dérive décide : neutre ou légèrement nuisible) ;

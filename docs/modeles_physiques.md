@@ -367,7 +367,11 @@ potentiels standard (volts, à pH 7) sont ceux de la chimie :
   imposé, mais il est probable. Chacun des deux types de photosystèmes (a et b) suffit seul à une
   photosynthèse sans oxygène, comme chez les bactéries pourpres et les héliobactéries ; leur réunion dans une
   même lignée (par transfert de gènes ou duplication) ouvre la voie à l'oxygène. Un photosystème seul peut aussi
-  servir de pompe à protons lumineuse, sans fixer le carbone.
+  servir de pompe à protons lumineuse, sans fixer le carbone. Cette règle n'est pas un raccourci pour aider
+  l'évolution : c'est de la biochimie. Un centre réactionnel de type I (héliobactéries, bactéries vertes
+  sulfureuses) ou de type II (bactéries pourpres, Chloroflexus) fonctionne seul, et l'énergie d'un photon
+  suffit pour H2, H2S ou Fe²⁺. La retirer serait faux, avec ou sans tunnel stochastique : le photosystème b
+  serait alors inutile seul, et sa naissance un col artificiel.
 * **Carbone.** Les organismes qui ne fixent pas le CO2 ont besoin de matière organique.
 
 ### Protéines propres à chaque planète
@@ -377,7 +381,13 @@ une enzyme de fermentation, deux photosystèmes (a et b), et une enzyme de fixat
 composants ne sont pas des métabolismes : l'**adhésine** (coller les cellules filles) et la
 **phagocytose** (englober d'autres cellules). Cela fait 16 composants en tout. Pour chaque planète, chaque composant reçoit un **motif** aléatoire de 128 bits et un **rayon
 d'activité** de 8 à 14 bits. Un gène dont la distance de Hamming d au motif est inférieure au rayon r a
-l'activité (1 − d/(r+1))². Une réaction fonctionne au niveau de son composant le plus faible.
+l'activité (1 − d/(r+1))². Les composants d'une réaction se suivent sur le flux d'électrons, comme les
+enzymes d'une chaîne : chacun oppose une résistance 1/a, et le flux vaut n / Σ 1/a_i (Kacser et Burns 1973).
+Il vaut 1 si tous sont parfaits et 0 s'il en manque un. Il est proche de l'activité du plus faible, sans
+jamais dépasser n fois celle-ci, mais améliorer n'importe lequel l'augmente. Avec un minimum strict, deux
+composants exactement aussi faibles formaient un plateau : améliorer l'un seul ne servait à rien. Une lignée
+en route vers la photosynthèse oxygénique s'y arrêtait à une activité de 0,25, alors que la pente montait
+jusqu'au bout (+96 % de croissance).
 
 Les motifs sont regroupés en **familles** (les réductases entre elles, les transporteurs entre eux, les deux
 photosystèmes), avec des distances tirées pour chaque planète. Un gène de réductase peut donc, par
@@ -603,7 +613,10 @@ reste sans biais.
 
 **Devenir d'une mutation** (`popgen.py`). Pour la mutation j de la lignée p dans la cellule c :
 
-* l'avantage s = g_mutant / ḡ − 1 est calculé avec les ressources, les prédateurs et les proies de la cellule ;
+* l'avantage s = g_mutant / g_parent − 1 est calculé avec les ressources, les prédateurs et les proies de la
+  cellule. Le mutant naît dans la lignée de son parent et doit l'y remplacer : c'est à lui qu'on le compare,
+  avec la même formule (s = 0 pour un mutant identique). Là où le parent ne pousse pas, la référence est la
+  croissance moyenne de la communauté ;
 * deux tailles de population interviennent :
   * N, l'effectif réel de la lignée dans la cellule. C'est le nombre de mutants qui apparaissent (N × μ par
     génération), et un mutant avantagé s'établit localement avec π ≈ 2s (processus de branchement) ;
@@ -630,8 +643,13 @@ s'établit avec π₂ ≈ 2 s₂.
   1/Ne borne la durée de vie d'une lignée neutre avant que la dérive ne l'efface.
 * **Validation.** Une simulation de Wright-Fisher (2000 individus, trois génotypes) donne le même taux à 10 à
   25 % près, du col profond (s₁ = −5 %) au cas neutre (test `test_tunnel_stochastique_contre_wright_fisher`).
-* **Toutes les sortes de mutations.** Les premières mutations neutres ou nuisibles (Ne s₁ ≤ 1, coût < 10 %)
-  sont tirées en proportion de μ₁ T, six par lignée et par manche, chacune comptée avec son poids.
+* **Toutes les sortes de mutations.** Six premières mutations neutres ou nuisibles (Ne s₁ ≤ 1, coût < 10 %)
+  sont tirées par lignée et par manche, chacune comptée avec l'inverse de sa probabilité d'être tirée. La
+  moitié des tirages suit μ₁ T, l'autre est uniforme (échantillonnage « défensif », Hesterberg 1995). Le
+  taux d'une paire dépend aussi de μ₂ π₂, inconnu avant l'évaluation. Une première mutation peu probable,
+  mais suivie d'une seconde très avantageuse, doit garder sa chance d'être examinée. Sinon, la saturation
+  1 − e^(−λ) sous-estimerait son franchissement : un passage presque certain dans la population réelle ne
+  serait vu que si l'échantillon le tirait.
 * **Seconde mutation.** Pour chaque génome intermédiaire, on évalue toutes les mutations qui touchent le même
   élément (le même gène, organe ou trait, ou celui qu'il vient de créer), et un échantillon d'environ 24
   autres, chacune pondérée par l'inverse de sa probabilité d'être tirée. L'estimation reste sans biais pour
@@ -847,7 +865,10 @@ fonction qui change de plus de 0,1, ou un plan du corps qui change.
 * **Génétique des populations.** Ne est une loi empirique en fonction de la masse, et non le résultat des
   balayages simulés. Le tunnel stochastique est évalué pour des paires de mutations seulement : les cols qui
   demandent trois mutations ou plus, dont aucune n'aide seule, ne passent que par des étapes quasi neutres
-  successives (dérive). Les secondes mutations sont échantillonnées (estimation sans biais, mais bruitée).
+  successives (dérive), ou par une séquence nouvelle (naissance d'un gène, transfert horizontal). Dans les
+  très grandes populations microbiennes (10²³ individus par cellule de la grille), un col de trois ou quatre
+  pas serait pourtant franchi presque aussitôt. Les mutations sont échantillonnées : l'espérance du taux est
+  juste, mais un passage très probable mal tiré peut attendre plusieurs pas.
   Les lignées trop rares (moins de 10⁻⁹ de la biomasse) sont élaguées, et 160 à 300 lignées au plus sont
   suivies : la réserve de variants à l'équilibre mutation-sélection n'est représentée que par le tunnel.
 * **Vie.** La génétique et la chimie sont abstraites. Plusieurs valeurs sont des choix et non des mesures :
