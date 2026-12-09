@@ -26,6 +26,9 @@ KINDS = {
     "perte": "perte d'un gène",
     "recolonisation": "recolonisation depuis la croûte",
     "organe": "organe modifié",
+    "silence": "gène rendu silencieux",
+    "réveil": "gène silencieux réexprimé",
+    "dérive": "dérive neutre de gènes silencieux",
     "organe_nouveau": "naissance d'un organe",
     "organe_dupliqué": "duplication d'un organe",
     "organe_perdu": "perte d'un organe",
@@ -127,9 +130,37 @@ def describe_mutation(biochem, gen, g0, g1, make, comp0, comp1, ph0=None, ph1=No
     if kind in ("module", "mod_del", "mod_dup", "mod_birth"):
         from .morphology import describe_module_change
         return describe_module_change(g0, make)
+    from .biochem import ACTIVE_MIN
+
+    def gene_words(gene):
+        a = biochem.gene_activity(np.asarray(gene).reshape(1, -1))[0]
+        if a.max() >= ACTIVE_MIN:
+            k = int(np.argmax(a))
+            return f"{names[k]} (activité {a[k]:.2f})", True
+        if a.max() > 0:
+            k = int(np.argmax(a))
+            return f"activité secondaire de {names[k]} ({a[k]:.1e})", False
+        return "sans fonction", False
+
     dcomp = np.asarray(comp1, dtype=float) - np.asarray(comp0, dtype=float)
     k_best = int(np.argmax(np.abs(dcomp))) if dcomp.size else 0
     func = bool(dcomp.size and abs(dcomp[k_best]) > 0.1)
+    if kind == "pair":
+        k1, t1, m1 = describe_mutation(biochem, gen, g0, gen.apply_mutation(g0, make[1]), make[1], comp0, comp0)
+        k2, t2, m2 = describe_mutation(biochem, gen, gen.apply_mutation(g0, make[1]), g1, make[2], comp0, comp1)
+        return k2, f"{t2} (col franchi : après « {t1} »)", True
+    if kind == "dupgene":
+        w, ok = gene_words(g0.genes[make[1]])
+        return "duplication", f"duplication du gène {w}", ok and func
+    if kind == "silence":
+        w, ok = gene_words(g0.genes[make[1]])
+        return "silence", f"le gène {w} cesse d'être exprimé (copie silencieuse)", func
+    if kind == "activate":
+        w, ok = gene_words(g0.genes[make[1]])
+        return "réveil", f"un gène silencieux s'exprime de nouveau : {w}", func or ok
+    if kind == "drift":
+        n_bits = int(sum(bin(int(a) ^ int(b)).count("1") for a, b in zip(g0.genes.ravel(), make[1].ravel())))
+        return "dérive", f"dérive neutre : {n_bits} bits changent dans {g0.n_silent} gène(s) silencieux", False
 
     def act(k):
         return f"activité {comp0[k]:.2f} → {comp1[k]:.2f}"
@@ -153,11 +184,9 @@ def describe_mutation(biochem, gen, g0, g1, make, comp0, comp1, ph0=None, ph1=No
         return "trait", text, body
     if kind == "del":
         i = make[1]
-        a = biochem.gene_activity(g0.genes[i:i + 1])[0]
-        if a.max() > 0:
-            k = int(np.argmax(a))
-            return "perte", f"perte du gène de {names[k]} (activité {a[k]:.2f})", func
-        return "perte", "perte d'un gène sans fonction", False
+        w, ok = gene_words(g0.genes[i])
+        silent = " silencieux" if g0.mask()[i] else ""
+        return "perte", f"perte d'un gène{silent} ({w})", func
     if kind == "mod":
         i = make[1]
         c = make[3] if len(make) > 3 else k_best
@@ -168,12 +197,10 @@ def describe_mutation(biochem, gen, g0, g1, make, comp0, comp1, ph0=None, ph1=No
     # ajout d'un gène
     origin = make[2] if len(make) > 2 else "dup"
     info = make[3] if len(make) > 3 else None
-    a = biochem.gene_activity(np.asarray(make[1]).reshape(1, -1))[0]
-    k = int(np.argmax(a)) if a.max() > 0 else k_best
-    what = f"{names[k]} (activité {a[k]:.2f})" if a.max() > 0 else "un gène sans fonction"
+    what, _ = gene_words(make[1])
     if origin == "hgt":
         src = f" de {info}" if info else ""
-        return "transfert", f"reçoit par transfert horizontal{src} un gène de {what}", func
+        return "transfert", f"reçoit par transfert horizontal{src} un gène : {what}", func
     if origin == "birth":
-        return "naissance", f"un gène de {what} naît d'ADN non codant", func
-    return "duplication", f"un gène dupliqué devient {what}", func
+        return "naissance", f"un gène naît d'ADN non codant : {what}", func
+    return "duplication", f"un gène dupliqué : {what}", func

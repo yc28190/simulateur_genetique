@@ -95,21 +95,56 @@ class Genome:
     traits: np.ndarray          # (N_TRAITS,) uint16
     genes: np.ndarray           # (n, 2) uint64 : n gènes de 128 bits, n variable
     modules: np.ndarray = field(default_factory=_no_modules)   # (k, 7) uint16 : gènes d'organes
+    silent: np.ndarray = None   # (n,) bool : gène silencieux (non exprimé : copie d'ADN presque gratuite)
+
+    def __post_init__(self):
+        if self.silent is None or len(self.silent) != len(self.genes):
+            self.silent = np.zeros(len(self.genes), dtype=bool)
+
+    def __setstate__(self, state):
+        # génomes sauvegardés avant l'ajout des gènes silencieux
+        self.__dict__.update(state)
+        if self.__dict__.get("silent") is None or len(self.__dict__["silent"]) != len(self.genes):
+            self.silent = np.zeros(len(self.genes), dtype=bool)
+
+    def mask(self) -> np.ndarray:
+        """Marques de silence, réalignées si la liste des gènes a été modifiée directement."""
+        s = self.__dict__.get("silent")
+        if s is None or len(s) != len(self.genes):
+            s = np.zeros(len(self.genes), dtype=bool) if s is None else \
+                np.concatenate([s[:len(self.genes)], np.zeros(max(len(self.genes) - len(s), 0), dtype=bool)])
+            self.silent = s
+        return s
 
     def copy(self) -> "Genome":
-        return Genome(self.traits.copy(), self.genes.copy(), self.modules.copy())
+        return Genome(self.traits.copy(), self.genes.copy(), self.modules.copy(), self.mask().copy())
 
     def key(self) -> bytes:
         """Identité du génotype (l'ordre des gènes et des organes n'importe pas)."""
         g = self.genes.reshape(-1, GENE_WORDS)
-        order = np.lexsort((g[:, 1], g[:, 0])) if len(g) else np.arange(0)
+        sil = self.mask().astype(np.uint64)
+        order = np.lexsort((sil, g[:, 1], g[:, 0])) if len(g) else np.arange(0)
         m = self.modules
         mo = np.lexsort(m.T[::-1]) if len(m) else np.arange(0)
-        return self.traits.tobytes() + g[order].tobytes() + b"|" + m[mo].tobytes()
+        return (self.traits.tobytes() + g[order].tobytes() + self.silent[order].tobytes() + b"|"
+                + m[mo].tobytes())
 
     @property
     def n_genes(self) -> int:
+        """Nombre de gènes (exprimés et silencieux)."""
         return int(self.genes.shape[0])
+
+    @property
+    def expressed(self) -> np.ndarray:
+        return self.genes[~self.mask()]
+
+    @property
+    def n_expressed(self) -> int:
+        return int((~self.mask()).sum())
+
+    @property
+    def n_silent(self) -> int:
+        return int(self.mask().sum())
 
     @property
     def n_modules(self) -> int:
@@ -173,11 +208,15 @@ def decode(genomes: list, biochem) -> dict:
     K = biochem.n_components
     comp = np.zeros((S, K), dtype=np.float32)
     n_genes = np.zeros(S, dtype=np.float32)
+    n_sil = np.zeros(S, dtype=np.float32)
     for i, g in enumerate(genomes):
-        n_genes[i] = g.n_genes
-        if g.n_genes:
-            comp[i] = biochem.gene_activity(g.genes).max(axis=0)
-    ph["n_genes"] = n_genes
+        ex = g.expressed
+        n_genes[i] = len(ex)
+        n_sil[i] = g.n_silent
+        if len(ex):
+            comp[i] = biochem.gene_activity(ex).max(axis=0)
+    ph["n_genes"] = n_genes            # gènes exprimés
+    ph["n_silent"] = n_sil             # gènes silencieux
     ph["modules"], ph["n_modules"] = pack_modules([g.modules for g in genomes])
     return complete(ph, comp, biochem)
 
@@ -214,6 +253,8 @@ def distance(a: Genome, b: Genome) -> int:
     proche de l'autre génome (moyenne des deux sens), plafonnée à 16 bits par gène, plus 2 par gène
     d'écart de taille (une duplication différencie deux lignées)."""
     d = int(POPCOUNT16[a.traits ^ b.traits].sum()) + _module_distance(a.modules, b.modules)
+    a = Genome(a.traits, a.expressed, a.modules)
+    b = Genome(b.traits, b.expressed, b.modules)
     if a.n_genes == 0 and b.n_genes == 0:
         return d
     if a.n_genes == 0 or b.n_genes == 0:
@@ -265,7 +306,52 @@ def genome_from_sequences(seqs, rng, n_genes: int = 4) -> Genome:
 
 
 def genome_to_string(g: Genome) -> str:
-    s = "".join(f"{int(x):04x}" for x in g.traits) + ":" + ".".join(f"{gene_to_int(x):032x}" for x in g.genes)
+    s = "".join(f"{int(x):04x}" for x in g.traits) + ":" + ".".join(
+        f"{'~' if sil else ''}{gene_to_int(x):032x}" for x, sil in zip(g.genes, g.mask()))
     if g.n_modules:
         s += ":" + ".".join("".join(f"{int(x):04x}" for x in row) for row in g.modules)
     return s
+
+
+def apply_mutation(g0: Genome, make) -> Genome:
+    """Génome obtenu en appliquant une mutation décrite par ``make`` (voir ``Biosphere._mutate_neighbors``).
+
+    Formes : ("traits", traits) ; ("del", i) ; ("mod", i, gène, composant, sous-type) ; ("add", gène, origine,
+    info) ; ("dupgene", i) ; ("silence", i) ; ("activate", i) ; ("drift", gènes) ; ("module", k, ligne) ;
+    ("mod_del", k) ; ("mod_dup", k, ligne) ; ("mod_birth", None, ligne) ; ("pair", m1, m2) pour deux
+    mutations successives (franchissement d'un col).
+    """
+    kind = make[0]
+    tr, genes, mods, sil = g0.traits, g0.genes, g0.modules, g0.mask()
+    if kind == "pair":
+        return apply_mutation(apply_mutation(g0, make[1]), make[2])
+    if kind == "traits":
+        return Genome(np.asarray(make[1]).copy(), genes.copy(), mods.copy(), sil.copy())
+    if kind == "del":
+        return Genome(tr.copy(), np.delete(genes, make[1], axis=0), mods.copy(), np.delete(sil, make[1]))
+    if kind == "mod":
+        g2 = genes.copy()
+        g2[make[1]] = make[2]
+        return Genome(tr.copy(), g2, mods.copy(), sil.copy())
+    if kind == "add":
+        g2 = np.vstack([genes.reshape(-1, GENE_WORDS), np.asarray(make[1], dtype=np.uint64)[None, :]])
+        return Genome(tr.copy(), g2, mods.copy(), np.append(sil, False))
+    if kind == "dupgene":
+        g2 = np.vstack([genes, genes[make[1]][None, :]])
+        return Genome(tr.copy(), g2, mods.copy(), np.append(sil, False))
+    if kind in ("silence", "activate"):
+        s2 = sil.copy()
+        s2[make[1]] = kind == "silence"
+        return Genome(tr.copy(), genes.copy(), mods.copy(), s2)
+    if kind == "drift":
+        return Genome(tr.copy(), np.asarray(make[1], dtype=np.uint64).copy(), mods.copy(), sil.copy())
+    if kind == "module":
+        m2 = mods.copy()
+        m2[make[1]] = make[2]
+        return Genome(tr.copy(), genes.copy(), m2, sil.copy())
+    if kind == "mod_del":
+        return Genome(tr.copy(), genes.copy(), np.delete(mods, make[1], axis=0), sil.copy())
+    if kind in ("mod_dup", "mod_birth"):
+        row = np.asarray(make[2], dtype=np.uint16)[None, :]
+        return Genome(tr.copy(), genes.copy(), np.vstack([mods, row]), sil.copy())
+    raise ValueError(f"mutation inconnue : {kind}")

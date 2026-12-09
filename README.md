@@ -20,9 +20,12 @@ modèles physiques et chimiques simplifiés mais quantitatifs :
 * **une biochimie propre à chaque planète** : les lois de l'énergie (potentiels redox, photosystèmes) sont
   universelles, mais les protéines capables de les exploiter sont tirées au hasard pour chaque planète, dans
   un immense espace de séquences. Chaque monde découvre donc ses métabolismes dans son propre ordre ;
-* **évolution génétique et sélection naturelle** : génomes de taille variable (gènes de 128 bits), mutations
-  dont la fixation dépend de leur avantage local, duplications de gènes, délétions, transferts horizontaux,
-  naissance de gènes, spéciation, extinctions et phylogénie ;
+* **évolution génétique et sélection naturelle** : génomes de taille variable (gènes de 128 bits, exprimés
+  ou silencieux), activités secondaires faibles des protéines, duplications, délétions, transferts
+  horizontaux, naissance de gènes, spéciation, extinctions et phylogénie. La génétique des populations
+  distingue l'effectif réel (qui fournit les mutants) de la taille efficace Ne (qui fixe la force de la
+  dérive), et les « cols » évolutifs se franchissent par tunnel stochastique (deux mutations dont la
+  première, seule, n'aide pas), validé contre une simulation de Wright-Fisher ;
 * **une complexité qui émerge de la physique** : taille des cellules, colonies, corps multicellulaires et
   système de transport interne sont des traits comme les autres. La diffusion limite la taille (d'autant plus
   que l'oxygène ou les nutriments manquent) ; la prédation selon la taille pousse à grandir. Aucun seuil
@@ -214,6 +217,8 @@ simulateur/
   biochem.py      chimie redox universelle et protéines propres à chaque planète (motifs, rayons d'activité)
   genetics.py     génomes de taille variable (traits + gènes de 128 bits), carte génotype-phénotype, plan du corps
   morphology.py   forme du corps et organes : nage, marche, vue, saisie, morsure, carapace, branchies, lumière
+  mutations.py    mutations possibles d'un génome et leurs taux
+  popgen.py       génétique des populations : taille efficace, fixation, tunnel stochastique
   lineage.py      registre des lignées : chaque mutation établie, ascendances
   individuals.py  première population cellule par cellule, vies d'individus
   biosphere.py    écologie, sélection, spéciation, phylogénie, rétroactions sur la planète

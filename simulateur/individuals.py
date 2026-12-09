@@ -18,6 +18,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import genetics as gen
+from .biochem import ACTIVE_MIN
 from .lineage import describe_mutation
 
 HOURS_PER_YEAR = 8766.0
@@ -52,31 +53,32 @@ def _mutate_random(genome: gen.Genome, n_mut: int, rng, P_DUP: float, P_DEL: flo
     for _ in range(n_mut):
         u = rng.uniform()
         if u < P_DUP and g.n_genes:
-            i = int(rng.integers(g.n_genes))
-            new = g.genes[i].copy()
-            g = gen.Genome(g.traits.copy(), np.vstack([g.genes, new[None, :]]), g.modules.copy())
-            makes.append(("add", new, "dup", None))
-            continue
-        if u < P_DUP + P_DEL and g.n_genes > 1:
-            i = int(rng.integers(g.n_genes))
-            makes.append(("del", i, g.genes[i].copy()))
-            g = gen.Genome(g.traits.copy(), np.delete(g.genes, i, axis=0), g.modules.copy())
-            continue
-        nb_tr = gen.N_TRAITS * gen.LOCUS_BITS
-        b = int(rng.integers(nb_tr + g.n_genes * gen.GENE_BITS))
-        if b < nb_tr:
-            tr = g.traits.copy()
-            tr[b // gen.LOCUS_BITS] ^= np.uint16(1 << (b % gen.LOCUS_BITS))
-            g = gen.Genome(tr, g.genes.copy(), g.modules.copy())
-            makes.append(("traits", tr))
+            mk = ("dupgene", int(rng.integers(g.n_genes)))
+        elif u < P_DUP + P_DEL and g.n_genes > 1:
+            mk = ("del", int(rng.integers(g.n_genes)))
         else:
-            b -= nb_tr
-            i, k = divmod(b, gen.GENE_BITS)
-            genes = g.genes.copy()
-            word, bit = divmod(k, 64)
-            genes[i, word] ^= np.uint64(1) << np.uint64(bit)
-            g = gen.Genome(g.traits.copy(), genes, g.modules.copy())
-            makes.append(("point", i))
+            nb_tr = gen.N_TRAITS * gen.LOCUS_BITS
+            b = int(rng.integers(nb_tr + g.n_genes * gen.GENE_BITS))
+            if b < nb_tr:
+                tr = g.traits.copy()
+                tr[b // gen.LOCUS_BITS] ^= np.uint16(1 << (b % gen.LOCUS_BITS))
+                mk = ("traits", tr)
+            else:
+                b -= nb_tr
+                i, k = divmod(b, gen.GENE_BITS)
+                newg = g.genes[i].copy()
+                word, bit = divmod(k, 64)
+                newg[word] ^= np.uint64(1) << np.uint64(bit)
+                mk = ("point", i, newg)
+        if mk[0] == "point":
+            g = gen.apply_mutation(g, ("mod", mk[1], mk[2]))
+        else:
+            if mk[0] == "del":
+                makes.append(("del", mk[1], g.genes[mk[1]].copy()))
+                g = gen.apply_mutation(g, mk)
+                continue
+            g = gen.apply_mutation(g, mk)
+        makes.append(mk)
     return g, makes
 
 
@@ -212,7 +214,7 @@ def _describe_random(bc, g0, g1, makes, ph0, ph1):
         if mk[0] == "point":
             a0 = bc.gene_activity(g0.genes[mk[1]:mk[1] + 1])[0] if mk[1] < g0.n_genes else np.zeros(1)
             a1 = bc.gene_activity(g1.genes[mk[1]:mk[1] + 1])[0] if mk[1] < g1.n_genes else np.zeros(1)
-            if a0.max() > 0 or a1.max() > 0:
+            if a0.max() >= ACTIVE_MIN or a1.max() >= ACTIVE_MIN:
                 c = int(np.argmax(np.maximum(a0, a1)))
                 parts.append(f"mutation ponctuelle du gène de {bc.component_names[c].replace('_', ' ')} "
                              f"({a0[c]:.2f} → {a1[c]:.2f})")

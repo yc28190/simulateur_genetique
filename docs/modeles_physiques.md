@@ -562,31 +562,88 @@ vivante est **un seul individu**.
 * **Démographie.** On compte des individus entiers. En dessous d'un million d'individus dans une cellule, leur
   nombre est tiré au hasard (loi de Poisson) : les petites populations peuvent disparaître par malchance.
 
-**Mutations** (`_mutate_neighbors`, tous régimes). Pour les lignées principales (au moins 0,5 % de la
-biomasse, dix au plus), **toutes** les mutations accessibles sont évaluées dans les cellules où elles vivent.
-Avec μ_b le taux par bit :
+**Mutations** (`mutations.py`, `popgen.py`, `Biosphere._mutate_neighbors`, tous régimes). Pour chaque lignée
+évaluée, **toutes** les mutations accessibles sont évaluées dans les cellules où elle vit. Avec μ_b le taux par
+bit et μ le taux par génome :
 
-* chaque bit des traits quantitatifs (taux μ_b) ;
-* **escalade** : pour un gène déjà actif, un bit corrigé vers le motif (taux μ_b × d) ;
-* **tunnel** : un gène à k ≤ 8 bits du rayon d'activité d'un motif y entre par k mutations simultanées
-  (taux μ_b^k × C(d, k), où C(d, k) compte les chemins), sur place ou sur une **copie dupliquée** qui
-  garde l'original ;
-* **délétion** d'un gène ;
-* **transfert horizontal** d'un gène actif d'une voisine ;
-* **naissance d'un gène** à partir d'ADN non codant, qui tombe par hasard dans le rayon d'un motif (taux
-  μ × 1 % × 10⁻²⁷ à 10⁻²¹).
+* chaque bit fort des traits quantitatifs (μ_b ; les 4 bits de poids faible, à l'effet négligeable, sont omis) ;
+* pour un **gène exprimé** : sa perte (μ × 3 % / n), sa duplication (μ × 5 % / n), sa mise sous silence par
+  une mutation de son promoteur (μ_b × 20 sites), et un bit corrigé vers chaque cible à portée de son activité
+  principale **ou secondaire** (μ_b × d, d bits faux) ;
+* pour un **gène silencieux** : sa perte, sa réexpression (μ_b × 2 sites) ; sa séquence dérive librement ;
+* **transfert horizontal** d'un gène fonctionnel d'une voisine ; **naissance d'un gène** à partir d'ADN non
+  codant : une séquence quelconque (presque toujours sans fonction), ou, très rarement, une séquence qui tombe
+  dans le rayon d'une cible (μ × 1 % × 10⁻²⁷ à 10⁻²¹) ;
+* les mutations des organes (section 16).
 
-Pour la mutation j de la souche p dans la cellule c :
+**Activités secondaires.** Une protéine catalyse aussi, faiblement, les réactions de sa famille : au-delà
+de son rayon d'activité r, et jusqu'à r + 30 bits, son activité prolonge celle du bord du rayon et diminue de
+moitié tous les 3 bits (de 5 × 10⁻³ à 10⁻⁵ pour les composants voisins). Une séquence au hasard n'en a
+presque jamais. La sélection peut donc améliorer pas à pas une activité secondaire utile, comme le font les
+enzymes réelles (promiscuité enzymatique).
 
-* son avantage est s = g_mutant / ḡ − 1, calculé avec les ressources et la consommation réelles de la cellule ;
-* sa probabilité de fixation est celle de Kimura, u = (1 − e^(−2s)) / (1 − e^(−2Ns)) ;
-* le nombre attendu de fixations pendant le pas vaut Λ = N × G × μ_j × u, où μ_j est le taux de cette mutation
-  par génération ;
-* elle se fixe avec la probabilité 1 − e^(−Λ).
+**Gènes silencieux.** Un gène peut cesser d'être exprimé. Il n'a alors plus aucune activité, et ne coûte
+que la copie de son ADN. Les coûts suivent Lynch et Marinov (2015), relativement au budget de la cellule :
 
-Parmi les mutants avantagés qui se fixent, seuls les trois meilleurs par lignée sont retenus : c'est
-l'interférence clonale, où, dans une grande population asexuée, le mutant le plus avantageux gagne la course. Au
-plus une mutation neutre par lignée et par pas remplace son génotype parent (dérive génétique).
+* gène exprimé : 3 × 10⁻⁴ × V^-½ ;
+* gène silencieux : 10⁻⁶ × V^-1 ;
+* V : volume de la cellule, rapporté à celui d'une bactérie.
+
+Aucune sélection ne s'exerce sur la séquence d'un gène silencieux : chaque bit s'y substitue au taux neutre
+μ_b par génération. Une copie silencieuse explore ainsi l'espace des séquences, puis peut être réexprimée avec
+une nouvelle fonction (scénario d'Ohno). Chez un microbe (Ne ≈ 10⁹), un gène silencieux coûte 10⁶ fois 1/Ne
+et il est vite perdu. Chez un grand organisme (grandes cellules, Ne ≈ 10⁵), il est quasi neutre et peut
+persister. C'est la **barrière de dérive** de Lynch : elle explique les génomes compacts des bactéries et
+encombrés des grands eucaryotes.
+
+**Lignées évaluées.** Ce sont les deux tiers des lignées qui produisent le plus de mutants (N × G × μ), plus
+un tirage parmi les autres, en proportion de leur production de mutants. Une lignée tirée avec la
+probabilité π compte pour 1/π : les lignées rares ne sont pas oubliées, et l'estimation de l'innovation totale
+reste sans biais.
+
+**Devenir d'une mutation** (`popgen.py`). Pour la mutation j de la lignée p dans la cellule c :
+
+* l'avantage s = g_mutant / ḡ − 1 est calculé avec les ressources, les prédateurs et les proies de la cellule ;
+* deux tailles de population interviennent :
+  * N, l'effectif réel de la lignée dans la cellule. C'est le nombre de mutants qui apparaissent (N × μ par
+    génération), et un mutant avantagé s'établit localement avec π ≈ 2s (processus de branchement) ;
+  * Ne, la taille efficace, qui fixe la force de la dérive (auto-stop génétique, structure, fluctuations).
+    C'est une loi empirique, ajustée sur les estimations de Lynch et Conery (2003) et Lynch (2007) :
+    Ne ≈ 5 × 10⁸ × (M / 10⁻¹⁵ kg)^(−0,27), sans dépasser N. Cela donne environ 5 × 10⁸ pour une bactérie,
+    8 × 10⁷ pour un protiste, 6 × 10⁵ pour un invertébré de 0,1 g, 2 × 10⁴ pour un animal de 10 kg ;
+* taux de substitution relatif au taux d'apparition, K/μ :
+  * si la sélection voit la mutation (Ne s > 1) : N × π(s) (π de Kimura avec N) ;
+  * sinon, la dérive décide : f(Ne s) = 2 Ne s / (1 − e^(−2 Ne s)). Cela vaut 1 pour une mutation neutre,
+    et un peu moins de 1 pour une mutation légèrement nuisible, qui peut donc se fixer si son coût
+    est inférieur à environ 1/Ne. Au-delà de quelques 1/Ne, elle ne se fixe presque plus (Kimura, Ohta) ;
+* nombre attendu de substitutions pendant le pas : Λ = G × μ_j × K/μ (G : générations du pas) ;
+* la mutation se produit avec la probabilité 1 − e^(−Λ).
+
+**Franchir un col : le tunnel stochastique.** Un passage peut demander deux mutations dont la première,
+seule, est neutre ou nuisible. Exemples : une ébauche d'organe qui ne sert qu'une fois agrandie, une copie
+de gène qui ne sert qu'une fois modifiée. La première n'a pas besoin de se fixer. Ses porteurs, rares et voués à
+disparaître, vivent en tout ≈ T générations-individus, et l'un d'eux peut recevoir la seconde mutation, qui
+s'établit avec π₂ ≈ 2 s₂.
+
+* **Taux** (Iwasa, Michor et Nowak 2004) : R = N μ₁ μ₂ π₂ T, avec T = 1 / max(|s₁|, √(μ₂ π₂), 1/Ne). Le terme
+  √(μ₂ π₂) vaut pour une première mutation quasi neutre dans une grande population (Weissman et al. 2009) ;
+  1/Ne borne la durée de vie d'une lignée neutre avant que la dérive ne l'efface.
+* **Validation.** Une simulation de Wright-Fisher (2000 individus, trois génotypes) donne le même taux à 10 à
+  25 % près, du col profond (s₁ = −5 %) au cas neutre (test `test_tunnel_stochastique_contre_wright_fisher`).
+* **Toutes les sortes de mutations.** Les premières mutations neutres ou nuisibles (Ne s₁ ≤ 1, coût < 10 %)
+  sont tirées en proportion de μ₁ T, six par lignée et par manche, chacune comptée avec son poids.
+* **Seconde mutation.** Pour chaque génome intermédiaire, on évalue toutes les mutations qui touchent le même
+  élément (le même gène, organe ou trait, ou celui qu'il vient de créer), et un échantillon d'environ 24
+  autres, chacune pondérée par l'inverse de sa probabilité d'être tirée. L'estimation reste sans biais pour
+  toutes les sortes de mutations : traits, gènes, organes.
+* **Enregistrement.** Une paire qui passe entre en compétition avec les mutations simples avantagées
+  (interférence clonale). Le génome intermédiaire est gardé dans le registre des lignées, noté « porteurs
+  rares », et la mutation suivante est marquée « col franchi ».
+
+**Interférence clonale et dérive.** Parmi les mutations avantagées qui se produisent, simples ou paires,
+seules les trois meilleures par lignée l'emportent : dans une grande population asexuée, le mutant le plus
+avantageux gagne la course. Au plus une mutation quasi neutre par lignée et par manche remplace son génotype
+parent : c'est la dérive génétique. Elle est tirée en proportion de son taux, et peut être légèrement nuisible.
 
 * **Pas courts.** Un mutant fixé démarre avec environ 1/s individus et se répand par la dynamique.
 * **Régime stable** (`step_stable`). Un balayage sélectif ne dure que quelques années : le mutant prend
@@ -597,13 +654,15 @@ plus une mutation neutre par lignée et par pas remplace son génotype parent (d
   pas et qu'une mutation d'avantage s ≥ 1 % s'est fixée. Une enzyme peut ainsi être affinée bit après bit
   pendant un long pas, sans que la durée du pas fixe le nombre de mutations successives.
 
-**Conséquence.** Avec 10²⁵ microbes, toutes les mutations ponctuelles apparaissent en permanence ; mais
-une fonction nouvelle demande de franchir plusieurs bits d'un coup, ce qui coûte μ_b^k. Les innovations
-s'étalent donc sur des dizaines à des centaines de millions d'années. Leur ordre dépend de la planète : de la
-distance entre familles de motifs, des rayons d'activité et des ressources disponibles. Sur une planète de
-test, la fermentation apparaît en une dizaine d'années (elle n'a besoin que d'une enzyme), la pompe lumineuse
-vers 30 Ma, les photosynthèses anoxygéniques entre 40 et 80 Ma, la fixation du carbone vers 60 Ma et la
-ferri-réduction vers 180 Ma ; la photosynthèse oxygénique, qui exige trois composants, peut ne jamais venir.
+**Conséquence.** Les innovations dépendent maintenant de trois choses :
+
+* la proximité des protéines dans l'espace des séquences, qui varie d'une planète à l'autre ;
+* l'intérêt écologique du premier pas : une activité secondaire, même faible, s'améliore pas à pas si elle
+  sert ;
+* les cols : deux mutations dont la première, seule, n'aide pas.
+
+Aucun passage n'est automatique : des innovations qui demandent plusieurs pas nuisibles d'affilée, ou une
+séquence entièrement nouvelle, restent rares.
 
 ## 16. Organisation du vivant, individus et lignées (`genetics.body_plan`, `biosphere.py`, `individuals.py`, `lineage.py`)
 
@@ -785,6 +844,12 @@ fonction qui change de plus de 0,1, ou un plan du corps qui change.
   radiative-convective.
 * **Océan.** Il est barotrope, à une couche, sans circulation thermohaline explicite.
 * **Tectonique.** C'est une cinématique imposée par l'intérieur, et non une convection 3D.
+* **Génétique des populations.** Ne est une loi empirique en fonction de la masse, et non le résultat des
+  balayages simulés. Le tunnel stochastique est évalué pour des paires de mutations seulement : les cols qui
+  demandent trois mutations ou plus, dont aucune n'aide seule, ne passent que par des étapes quasi neutres
+  successives (dérive). Les secondes mutations sont échantillonnées (estimation sans biais, mais bruitée).
+  Les lignées trop rares (moins de 10⁻⁹ de la biomasse) sont élaguées, et 160 à 300 lignées au plus sont
+  suivies : la réserve de variants à l'équilibre mutation-sélection n'est représentée que par le tunnel.
 * **Vie.** La génétique et la chimie sont abstraites. Plusieurs valeurs sont des choix et non des mesures :
   rayons d'activité, coûts des protéines, pression de prédation, refuge des proies, rendement des
   particules. Elles fixent la vitesse des innovations. Les tendances (diffusion, fenêtres de taille,

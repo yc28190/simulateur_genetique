@@ -44,6 +44,9 @@ ACCEPTOR_REDUCED = {"CO2": "CH4", "O2": None, "SO4": "S", "Fe3": "Fe"}
 E_ORGANIC = -0.43               # potentiel du carbone organique (CO2/CH2O)
 PHOTOSYSTEM_GAIN = 1.0          # élévation d'énergie d'un électron par un photosystème [V]
 MIN_DE = 0.10                   # énergie minimale exploitable par électron [V]
+TAIL_RANGE = 30            # portée de l'activité secondaire au-delà du rayon [bits] (même famille de protéines)
+TAIL_HALF = 3.0            # l'activité secondaire diminue de moitié tous les 3 bits
+ACTIVE_MIN = 0.005         # activité à partir de laquelle un gène est « fonctionnel » (bord du rayon)
 SAME_COUPLE = {("CH4", "CO2"), ("Fe", "Fe3"), ("S", "SO4")}
 
 DONOR_NAMES = {"light": "la lumière", "H2": "l'hydrogène", "CH4": "le méthane", "Fe": "le fer ferreux", "S": "le sulfure",
@@ -232,11 +235,21 @@ class Biochemistry:
         return gene_distance(genes, self.motifs)
 
     def gene_activity(self, genes) -> np.ndarray:
-        """Activité de chaque gène pour chaque composant : (1 − d/(r+1))² à moins de r bits, 0 sinon."""
+        """Activité de chaque gène pour chaque composant (n, K).
+
+        * À moins de r bits de la cible : activité principale (1 − d/(r+1))².
+        * Au-delà, jusqu'à r + TAIL_RANGE bits : **activité secondaire** faible, qui prolonge l'activité du bord
+          du rayon et diminue de moitié tous les TAIL_HALF bits. C'est la promiscuité des enzymes réelles : une
+          protéine catalyse souvent faiblement les réactions de sa famille (10⁻³ à 10⁻⁶ de son activité
+          principale). Plus loin (repliement sans rapport), plus rien.
+        """
         d = self.gene_distances(genes)
         r = self.radius[None, :]
-        a = np.clip(1.0 - d / (r + 1.0), 0.0, 1.0) ** 2
-        return np.where(d <= r, a, 0.0).astype(np.float32)
+        core = np.clip(1.0 - d / (r + 1.0), 0.0, 1.0) ** 2
+        edge = (1.0 / (r + 1.0)) ** 2
+        tail = edge * 2.0 ** (-(d - r) / TAIL_HALF)
+        a = np.where(d <= r, core, np.where(d <= r + TAIL_RANGE, tail, 0.0))
+        return a.astype(np.float32)
 
     def reaction_activity(self, comp: np.ndarray) -> np.ndarray:
         """Activité des réactions (S, R) : celle du composant requis le plus faible. Pour oxyder la matière

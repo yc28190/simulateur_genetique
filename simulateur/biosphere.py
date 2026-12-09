@@ -46,7 +46,7 @@ import numpy as np
 from math import comb
 
 from . import genetics as gen
-from .biochem import Biochemistry
+from .biochem import ACTIVE_MIN, Biochemistry
 from .lineage import LineageBook, describe_mutation
 from .morphology import (MAX_MODULES, MOD_DEV, MOD_FIELDS, MOD_FLAGS, MOD_POS, MOD_ANGLE, MOD_POWER, MOD_SIZE,
                          MOD_TYPE, N_ORGAN_TYPES, QUANT_FIELDS, body_functions, plural)
@@ -69,6 +69,10 @@ EPS_BASE = 0.1              # rendement de transfert sans métabolisme organique
 PRED_MAX = 0.5              # gain maximal d'un prédateur par génération (satiété), relatif à sa biomasse
 B_REFUGE = 0.05             # biomasse en dessous de laquelle une proie devient difficile à trouver
 DETRITUS_YIELD = 0.25       # rendement de la phagocytose de matière organique en particules
+TUNNEL_FIRST = 6            # premières mutations (neutres ou nuisibles) explorées par lignée et par manche
+TUNNEL_SAMPLE = 24          # secondes mutations tirées au hasard (en plus de celles du même élément)
+S1_MAX = 0.1                # coût maximal d'une première mutation pour un franchissement de col
+GENE_COST_SILENT = 1e-6     # coût d'un gène silencieux chez une bactérie (copie de l'ADN seulement)
 MAX_BESTIARY = 24          # organismes dessinés au plus dans le bestiaire
 MAX_BIOGRAPHIES = 12        # vies d'individus racontées au plus pendant une simulation
 PART_FRACTION = 0.3         # part de la matière organique libérée sous forme de particules (cellules mortes)
@@ -76,7 +80,7 @@ TRAIT_LOW_BITS = 4          # bits de poids faible des traits non évalués (eff
 MODULE_LOW_BITS = 8         # idem pour les champs des organes
 ORGAN_DRAFTS = 3            # ébauches d'organe évaluées par type et par lignée
 P_ORGAN_BIRTH = 0.002       # part des mutations qui font naître un organe (un repli, un bourgeon de tissu)
-GENE_COST = 0.001           # coût énergétique relatif d'un gène (copie, expression de base)
+GENE_COST = 3e-4            # coût relatif d'un gène exprimé chez une bactérie (transcription ; Lynch et Marinov 2015)
 COMPONENT_COST = 0.01       # coût d'une protéine pleinement exprimée (~1 % des ressources de la cellule)
 ASSIM_YIELD = 0.15          # rendement de l'assimilation directe de matière organique (sans enzyme)
 ORG_FRACTION = 0.3          # part de la production primaire disponible comme matière organique
@@ -320,10 +324,11 @@ class Biosphere:
 
     def _functional(self, genome):
         """Génome réduit à ses gènes actifs : la dérive des gènes sans fonction ne fait pas d'espèce."""
-        if genome.n_genes == 0:
-            return genome
-        act = self.biochem.gene_activity(genome.genes).max(axis=1)
-        return gen.Genome(genome.traits, genome.genes[act > 0], genome.modules)
+        ex = genome.expressed
+        if len(ex) == 0:
+            return gen.Genome(genome.traits, ex, genome.modules)
+        act = self.biochem.gene_activity(ex).max(axis=1)
+        return gen.Genome(genome.traits, ex[act >= ACTIVE_MIN], genome.modules)
 
     def _new_species(self, genome, ph, j, t, parent):
         sid = self.next_sid
@@ -533,7 +538,12 @@ class Biosphere:
         aer = A[:, bc.aerobic] * o2_av
         o2_use = A[:, bc.o2_users].max(axis=1)
         multi = np.clip(np.log2(ph["n_cells"]) / 10.0, 0.0, 1.0)      # 0 pour une cellule seule, 1 dès 1000
-        cost = (GENE_COST * ph["n_genes"] + COMPONENT_COST * comp.sum(axis=1)
+        # coût des gènes (Lynch et Marinov 2015) : relatif au budget de la cellule, qui croît avec son volume ;
+        # l'expression (transcription) d'un gène pèse ∝ V^-½, la simple copie de son ADN ∝ 1/V
+        vol_rel = (ph["cell_radius"] / gen.CELL_RADIUS_MIN) ** 3
+        n_sil = ph.get("n_silent", np.zeros_like(ph["n_genes"]))
+        cost = (GENE_COST * ph["n_genes"] / np.sqrt(vol_rel) + GENE_COST_SILENT * n_sil / vol_rel
+                + COMPONENT_COST * comp.sum(axis=1)
                 + 0.08 * ph["uv_prot"] + 0.10 * ph["desicc"] + 0.06 * ph["o2_tol"]
                 + 0.05 * ph["dispersal"] + 0.04 * ph["mutrate"] + 0.05 * ph["hetero"]
                 # être à la fois photosynthétique et prédateur coûte cher (mixotrophie)
@@ -1082,6 +1092,7 @@ class Biosphere:
         hv, G = self._population_step(years, env, ctx, cell_area, ph)
         fx = self._harvest_fluxes(hv, self._eff, ctx)
         gen_mean = float((G * tot_before).sum() / max(tot_before.sum(), 1e-300)) / years
+        self._silent_drift(t, G)
         est = self._mutate_neighbors(t, years, ctx, hv, cell_area, G, stable=False,
                                      max_parents=self._mp(), n_cells=self._mc())
         n_ext = self._prune_simple(t)
@@ -1113,6 +1124,7 @@ class Biosphere:
         mass = ph["mass"]
         G = years / self.generation_time_yr(mass)
         gen_mean = float((G * tot_before).sum() / max(tot_before.sum(), 1e-300)) / years
+        self._silent_drift(t, G)
         # Balayages successifs : chaque manche fixe les meilleures mutations disponibles ; elle dure le temps
         # d'attente de ces mutations plus celui de leur balayage. On enchaîne les manches tant qu'il reste du
         # temps dans le pas et que des mutations avantagées se fixent : une enzyme peut ainsi être affinée
@@ -1253,25 +1265,132 @@ class Biosphere:
     def _mc(self):
         return getattr(self, "mut_cells", 6)
 
+    def _silent_drift(self, t, G):
+        """Dérive neutre des gènes silencieux. Aucune sélection ne s'exerce sur la séquence d'un gène qui n'est
+        pas exprimé : chaque bit s'y substitue au taux neutre μ_b par génération (Kimura). Sur G générations,
+        un bit a changé avec la probabilité ½ (1 − e^(−2 G μ_b)). Le génome de la lignée change donc sans
+        changer ses capacités ; la lignée suivante est notée dans le registre."""
+        ph = self.phenotypes()
+        mu = self.mutation_rate(ph["mutrate"])
+        rng = self.rng
+        bc = self.biochem
+        for i, g in enumerate(self.genomes):
+            if g.n_silent == 0 or float(self.B[i].sum()) <= 0:
+                continue
+            total = gen.N_TRAITS * gen.LOCUS_BITS + g.n_genes * gen.GENE_BITS
+            mu_b = float(mu[i]) / total
+            p_flip = 0.5 * -np.expm1(-2.0 * float(G[i]) * mu_b)
+            if p_flip < 1e-15:
+                continue
+            new = g.genes.copy()
+            changed = False
+            for k in np.flatnonzero(g.mask()):
+                for w in range(gen.GENE_WORDS):
+                    flips = rng.random(64) < p_flip
+                    if flips.any():
+                        new[k, w] ^= np.uint64(int(np.packbits(flips[::-1]).view(">u8")[0]))
+                        changed = True
+            if not changed:
+                continue
+            mk = ("drift", new)
+            g1 = gen.apply_mutation(g, mk)
+            kind, text, _ = describe_mutation(bc, gen, g, g1, mk, ph["comp"][i], ph["comp"][i])
+            lid = self.lineages.new(self.strain_lineage[i], t, self.strain_species[i], int(np.argmax(self.B[i])),
+                                    kind, text, False, g1.n_genes)
+            self.lineages.end(self.strain_lineage[i], t)
+            self.genomes[i] = g1
+            self.strain_lineage[i] = lid
+
+    def _sample_parents(self, N, G, mu, k, rng):
+        """Lignées dont on évalue les mutations : les plus grandes sources de mutants (N × G × μ), plus un
+        tirage parmi les autres, pondéré par leur production de mutants. Une lignée tirée avec la probabilité π
+        compte pour 1/π : l'estimation de l'innovation totale reste sans biais, sans oublier les lignées rares."""
+        supply = N.sum(axis=1) * G * mu
+        alive = np.flatnonzero(supply > 0)
+        if alive.size == 0:
+            return []
+        order = alive[np.argsort(-supply[alive])]
+        k_top = max(1, int(np.ceil(2 * k / 3)))
+        top = [(int(i), 1.0) for i in order[:k_top]]
+        rest = order[k_top:]
+        k_rand = min(k - k_top, rest.size)
+        if k_rand <= 0:
+            return top
+        w = supply[rest] / supply[rest].sum()
+        pick = rng.choice(rest.size, size=k_rand, replace=False, p=w)
+        incl = np.minimum(1.0, k_rand * w[pick])
+        return top + [(int(rest[q]), float(1.0 / max(pi, 1e-12))) for q, pi in zip(pick, incl)]
+
+    def _moves_arrays(self, moves, mods_dummy=None):
+        """Phénotypes (traits, composants, plan du corps) d'une liste de mutations."""
+        bc = self.biochem
+        traits = np.array([m.traits for m in moves], dtype=np.uint16)
+        ph_c = gen.decode_traits(traits)
+        ph_c["n_genes"] = np.array([m.n_expr for m in moves], dtype=np.float32)
+        ph_c["n_silent"] = np.array([m.n_sil for m in moves], dtype=np.float32)
+        ph_c["modules"], ph_c["n_modules"] = gen.pack_modules([m.mods for m in moves])
+        return gen.complete(ph_c, np.array([m.comp for m in moves], dtype=np.float32), bc)
+
+    def _fitness(self, ph_c, cc, ctx, hv, gbar):
+        """Avantage s = g_mutant / ḡ − 1 de mutants dans les cellules cc, face à la communauté qui y vit :
+        ressources réellement disponibles, prédateurs qui peuvent les attraper, proies qu'ils peuvent prendre."""
+        bc = self.biochem
+        eff_c = self._efficiency(ph_c, self._ctx_cells(ctx, cc))
+        M = len(ph_c["n_genes"])
+        g_mut = np.zeros((M, len(cc)))
+        for ch in bc.channels + ["part"]:
+            e = eff_c["e_" + ch].astype(np.float64)
+            R = hv["R"][ch][cc].astype(np.float64)
+            T = hv["T"][ch][cc].astype(np.float64)
+            g_mut += e * e * R[None, :] / np.maximum(T[None, :], MUTANT_BIOMASS * e + 1e-300)
+        pr = hv.get("pred")
+        if pr is not None:
+            P_m = self.pressure_on(pr, self._defense(eff_c), cc)
+            hunters = np.flatnonzero(eff_c["pred_w"].max(axis=1) > 0)
+            feed = np.zeros_like(P_m)
+            if hunters.size:
+                feed[hunters] = self.feeding_on(pr, self._attack(eff_c, hunters), cc)
+            g_mut = g_mut * np.exp(-P_m) + np.minimum(eff_c["eps"] * eff_c["pred_w"] * feed, PRED_MAX)
+        return g_mut / np.maximum(gbar[cc][None, :], 1e-300) - 1.0
+
+    def _donors(self, p, cell):
+        """Gènes fonctionnels des voisines (transfert horizontal) : (espèce, gène, part du flux de gènes)."""
+        col = self.B[:, cell].astype(np.float64)
+        col[p] = 0.0
+        out = []
+        if col.sum() <= 0:
+            return out
+        bc = self.biochem
+        for dnr in np.argsort(-col)[:3]:
+            dg = self.genomes[int(dnr)]
+            ex = dg.expressed
+            if col[dnr] <= 0 or len(ex) == 0:
+                continue
+            act = bc.gene_activity(ex)
+            good = np.flatnonzero(act.max(axis=1) >= ACTIVE_MIN)
+            name = self.species[self.strain_species[int(dnr)]].name
+            for j in good:
+                out.append((name, ex[j], float(col[dnr] / col.sum() / len(ex))))
+        return out
+
     def _mutate_neighbors(self, t, years, ctx, hv, cell_area, G, stable=False, max_parents=10, n_cells=6,
                           top_beneficial=3):
-        """Évalue les mutations des principales lignées, dans les cellules où elles vivent.
+        """Mutations des lignées, évaluées dans les cellules où elles vivent (voir ``mutations`` et ``popgen``).
 
-        Mutations considérées pour une souche p (taux par génération, μ_b = μ_génome / nombre de bits) :
-        * chaque bit des traits quantitatifs (μ_b) ;
-        * **escalade** : un bit d'un gène actif corrigé vers la cible de son composant (μ_b × d) ;
-        * **tunnel** : un gène à k bits du rayon d'activité d'une cible y entre par k mutations simultanées
-          (μ_b^k × C(d, k)), sur place ou sur une **copie dupliquée** (qui garde l'original) ;
-        * **délétion** d'un gène (un gène inutile coûte de l'énergie à copier) ;
-        * **transfert horizontal** d'un gène actif d'une souche voisine ;
-        * **naissance d'un gène** à partir d'ADN non codant, qui tombe par hasard dans le rayon d'activité
-          d'une cible (probabilité 10⁻²⁷ à 10⁻²⁰ selon le composant).
-        Pour la mutation j dans la cellule c : avantage s = g_mutant / ḡ − 1 (ressources et consommation
-        réelles de la cellule) ; fixation u(s, N) de Kimura ; nombre attendu de fixations pendant le pas
-        Λ = N × G × μ_j × u ; fixation avec la probabilité 1 − e^(−Λ). Parmi les mutants avantagés qui se
-        fixent, seuls les meilleurs l'emportent (interférence clonale) ; une mutation neutre qui se fixe
-        remplace le génotype parent (dérive).
+        Pour la mutation j de la lignée p dans la cellule c (N individus, taille efficace Ne) :
+        * avantage s = g_mutant / ḡ − 1, calculé avec les ressources, les prédateurs et les proies de la cellule ;
+        * nombre attendu de substitutions pendant le pas : Λ = G × μ_j × K(s), où K(s) = N π(s) si la sélection
+          voit la mutation (Ne s > 1 : N mutants apparaissent, chacun s'établit avec π ≈ 2s), et f(Ne s) sinon
+          (la dérive décide : neutre ou légèrement nuisible) ;
+        * elle se produit avec la probabilité 1 − e^(−Λ).
+        Les **cols** : pour des premières mutations neutres ou nuisibles (tirées en proportion de μ₁ T), les
+        mutations du génome intermédiaire sont évaluées ; une paire passe au taux N μ₁ μ₂ π₂ T (tunnel
+        stochastique). Parmi les mutations avantagées qui se produisent (simples ou paires), seules les
+        meilleures l'emportent (interférence clonale) ; une mutation quasi neutre au plus par lignée remplace
+        son parent (dérive).
         """
+        from .mutations import GState, enumerate_moves
+        from .popgen import effective_size, establishment_probability, substitution_factor, tunnel_lifetime
         rng = self.rng
         bc = self.biochem
         self._round_years = 0.0
@@ -1282,240 +1401,126 @@ class Biosphere:
         ph = self.phenotypes()
         N = self.individuals(cell_area)
         mu = self.mutation_rate(ph["mutrate"])
+        Ne_sp = effective_size(ph["mass"])
         tot_s = (self.B * self.weights[None, :]).sum(axis=1)
-        total = float(tot_s.sum())
-        if total <= 0:
+        if float(tot_s.sum()) <= 0:
             return 0
-        order = [int(i) for i in np.argsort(-tot_s) if tot_s[i] >= 0.005 * total][:max_parents]
-        K = bc.n_components
-        c_tr, c_comp, c_ng, c_rate, c_par, c_make, c_mod = [], [], [], [], [], [], []
-
-        def add(p, traits, comp, ng, rate, make, mods=None):
-            if rate <= 0.0:
-                return
-            c_tr.append(traits)
-            c_comp.append(comp)
-            c_ng.append(ng)
-            c_rate.append(rate)
-            c_par.append(p)
-            c_make.append(make)
-            c_mod.append(self.genomes[p].modules if mods is None else mods)
-
-        cells_of = {}
-        for p in order:
-            cs = [int(c) for c in np.argsort(-N[p])[:n_cells] if N[p, c] >= 1.0]
-            if not cs:
-                continue
-            cells_of[p] = cs
-            g = self.genomes[p]
-            n = g.n_genes
-            mu_g = float(mu[p])
-            mu_b = mu_g / (gen.N_TRAITS * gen.LOCUS_BITS + n * gen.GENE_BITS
-                           + g.n_modules * MOD_FIELDS * gen.LOCUS_BITS)
-            comp_p = ph["comp"][p]
-            # les bits de poids faible d'un trait ne changent presque rien : seuls les plus forts sont évalués
-            for locus in range(gen.N_TRAITS):
-                for bit in range(TRAIT_LOW_BITS, gen.LOCUS_BITS):
-                    tr = g.traits.copy()
-                    tr[locus] ^= np.uint16(1 << bit)
-                    add(p, tr, comp_p, n, mu_b, ("traits", tr))
-            # organes : chaque champ (place, angle, taille, développement, puissance), la symétrie et la
-            # répétition ; perte, duplication ; naissance d'un nouvel organe
-            mods = g.modules
-            km = len(mods)
-
-            def with_row(k, row):
-                m2 = mods.copy()
-                m2[k] = row
-                return m2
-
-            for k in range(km):
-                for f in QUANT_FIELDS:
-                    for bit in range(MODULE_LOW_BITS, gen.LOCUS_BITS):
-                        row = mods[k].copy()
-                        row[f] ^= np.uint16(1 << bit)
-                        add(p, g.traits, comp_p, n, mu_b, ("module", k, row), with_row(k, row))
-                row = mods[k].copy()
-                row[MOD_FLAGS] ^= np.uint16(1)
-                add(p, g.traits, comp_p, n, mu_b, ("module", k, row), with_row(k, row))
-                rep = (int(mods[k][MOD_FLAGS]) >> 1) & 7
-                for r2 in (rep - 1, rep + 1):
-                    if 0 <= r2 <= 7:
-                        row = mods[k].copy()
-                        row[MOD_FLAGS] = np.uint16((int(row[MOD_FLAGS]) & 1) | (r2 << 1))
-                        add(p, g.traits, comp_p, n, mu_b * 3, ("module", k, row), with_row(k, row))
-                add(p, g.traits, comp_p, n, mu_g * P_DEL / km, ("mod_del", k), np.delete(mods, k, axis=0))
-                if km < MAX_MODULES:
-                    add(p, g.traits, comp_p, n, mu_g * P_DUP / km, ("mod_dup", k, mods[k].copy()),
-                        np.vstack([mods, mods[k][None, :]]))
-            if km < MAX_MODULES:
-                # un organe naît d'une région de tissu qui se spécialise : sa place, sa taille et sa forme
-                # sont quelconques, son développement faible ; plusieurs ébauches sont évaluées par type
-                for t_org in range(N_ORGAN_TYPES):
-                    for _ in range(ORGAN_DRAFTS):
-                        row = np.zeros(MOD_FIELDS, dtype=np.uint16)
-                        row[MOD_TYPE] = t_org
-                        row[MOD_POS] = gen.gray_encode(rng.uniform())
-                        row[MOD_ANGLE] = gen.gray_encode(rng.uniform())
-                        row[MOD_SIZE] = gen.gray_encode(rng.uniform(0.1, 0.85))
-                        row[MOD_DEV] = gen.gray_encode(rng.uniform(0.0, 0.3))
-                        row[MOD_POWER] = gen.gray_encode(rng.uniform(0.0, 0.6))
-                        row[MOD_FLAGS] = np.uint16(rng.integers(0, 2))
-                        add(p, g.traits, comp_p, n, mu_g * P_ORGAN_BIRTH / ORGAN_DRAFTS, ("mod_birth", None, row),
-                            np.vstack([mods, row[None, :]]))
-            if n:
-                act = bc.gene_activity(g.genes)
-                D = bc.gene_distances(g.genes)
-                loo = np.array([np.delete(act, i, axis=0).max(axis=0) if n > 1 else np.zeros(K, np.float32)
-                                for i in range(n)])
-                for i in range(n):
-                    add(p, g.traits, loo[i], n - 1, mu_g * P_DEL / n, ("del", i))
-                    for c in range(K):
-                        d, r = int(D[i, c]), int(bc.radius[c])
-                        if 0 < d <= r:
-                            newg = bc.toward(g.genes[i], c, 1, rng)
-                            a_new = bc.gene_activity(newg)[0]
-                            add(p, g.traits, np.maximum(loo[i], a_new), n, mu_b * d, ("mod", i, newg, c, "climb"))
-                        elif r < d <= r + K_TUNNEL:
-                            k = d - r
-                            paths = float(comb(d, k))
-                            newg = bc.toward(g.genes[i], c, k, rng)
-                            a_new = bc.gene_activity(newg)[0]
-                            add(p, g.traits, np.maximum(loo[i], a_new), n, mu_b ** k * paths,
-                                ("mod", i, newg, c, "tunnel"))
-                            add(p, g.traits, np.maximum(comp_p, a_new), n + 1,
-                                mu_g * P_DUP / n * mu_b ** k * paths, ("add", newg, "dup", c))
-            # transfert horizontal d'un gène actif d'une voisine
-            col = self.B[:, cs[0]].astype(np.float64)
-            col[p] = 0.0
-            if col.sum() > 0:
-                for dnr in np.argsort(-col)[:3]:
-                    dg = self.genomes[int(dnr)]
-                    if col[dnr] <= 0 or dg.n_genes == 0:
-                        continue
-                    act_d = bc.gene_activity(dg.genes)
-                    for j in np.flatnonzero(act_d.max(axis=1) > 0):
-                        add(p, g.traits, np.maximum(comp_p, act_d[j]), n + 1,
-                            mu_g * P_HGT * col[dnr] / col.sum() / dg.n_genes,
-                            ("add", dg.genes[j].copy(), "hgt", self.species[self.strain_species[int(dnr)]].name))
-            # naissance d'un gène qui tombe par hasard dans le rayon d'activité d'une cible
-            for c in range(K):
-                newg = bc.at_edge(c, rng)
-                add(p, g.traits, np.maximum(comp_p, bc.gene_activity(newg)[0]), n + 1,
-                    mu_g * P_BIRTH * bc.hit_probability(c), ("add", newg, "birth", c))
-        if not c_tr:
-            return 0
-        M = len(c_tr)
-        self.mut_tried += M
-        traits = np.array(c_tr, dtype=np.uint16)
-        comp = np.array(c_comp, dtype=np.float32)
-        ph_c = gen.decode_traits(traits)
-        ph_c["n_genes"] = np.array(c_ng, dtype=np.float32)
-        ph_c["modules"], ph_c["n_modules"] = gen.pack_modules(c_mod)
-        ph_c = gen.complete(ph_c, comp, bc)
-        rate = np.array(c_rate)
-        par = np.array(c_par)
-        mass_c = ph_c["mass"]
         B0 = hv["B_prev"].astype(np.float64).sum(axis=0)
         B1 = hv["B_next"].astype(np.float64).sum(axis=0)
         gbar = B1 / np.maximum(B0, 1e-300)
         index = {self.genomes[i].key(): i for i in range(S)}
         new_g, new_rows, new_sp, new_lin = [], [], [], []
         moved = 0
-        for p, cs in cells_of.items():
-            js = np.flatnonzero(par == p)
-            cc = np.array(cs)
-            # chaque mutant n'est évalué que dans les régions où vit son parent
-            eff_c = self._efficiency({k: (v[js] if np.ndim(v) else v) for k, v in ph_c.items()},
-                                     self._ctx_cells(ctx, cc))
-            ci = np.arange(len(cs))
-            js_all, js = js, np.arange(len(js))
-            g_mut = np.zeros((len(js), len(cs)))
-            for ch in bc.channels + ["part"]:
-                e = eff_c["e_" + ch][js][:, ci].astype(np.float64)
-                R = hv["R"][ch][cc].astype(np.float64)
-                T = hv["T"][ch][cc].astype(np.float64)
-                g_mut += e * e * R[None, :] / np.maximum(T[None, :], MUTANT_BIOMASS * e + 1e-300)
-            pr = hv.get("pred")
-            if pr is not None:
-                # le mutant subit les prédateurs qui peuvent l'attraper et, s'il est prédateur, mange les
-                # proies qu'il peut attraper (taille, bouche, vitesse, vue, appendices, carapaces)
-                P_m = self.pressure_on(pr, self._defense(eff_c), cc)
-                hunters = np.flatnonzero(eff_c["pred_w"].max(axis=1) > 0)
-                feed = np.zeros_like(P_m)
-                if hunters.size:
-                    feed[hunters] = self.feeding_on(pr, self._attack(eff_c, hunters), cc)
-                g_mut = g_mut * np.exp(-P_m) + np.minimum(
-                    eff_c["eps"][js][:, ci] * eff_c["pred_w"][js][:, ci] * feed, PRED_MAX)
-            sel = g_mut / np.maximum(gbar[cc][None, :], 1e-300) - 1.0
-            Nl = np.maximum(N[p, cc], 1.0)[None, :]
-            u = self.fixation_probability(sel, Nl)
-            Lam = Nl * G[p] * rate[js_all][:, None] * u
-            hit = rng.uniform(size=Lam.shape) < -np.expm1(-Lam)
-            if not hit.any():
+        tried = 0
+        for p, wgt in self._sample_parents(N, G, mu, max_parents, rng):
+            cs = [int(c) for c in np.argsort(-N[p])[:n_cells] if N[p, c] >= 1.0]
+            if not cs:
                 continue
-            neutral = np.abs(sel) * Nl < 1.0
-            bhit = hit & (sel > 0) & ~neutral
-            nhit = hit & neutral
-            s_best = np.where(bhit, sel, -np.inf).max(axis=1)
-            benef = np.flatnonzero(np.isfinite(s_best))
-            benef = benef[np.argsort(-s_best[benef])][:top_beneficial]
-            neu = np.flatnonzero(nhit.any(axis=1))
-            picks = [(int(j), bhit) for j in benef]
-            if neu.size:
-                picks.append((int(rng.choice(neu)), None))
-            # durée de la manche : attente de chaque mutation avantagée (loi exponentielle tronquée au pas)
-            # puis durée de son balayage, ≈ 2 ln(N s) / s générations
-            gen_yr = years / max(float(G[p]), 1e-300)
-            for j in benef:
-                k = int(np.argmax(np.where(bhit[j], sel[j], -np.inf)))
-                lam, s_j = float(Lam[j, k]), float(sel[j, k])
-                wait = years * float(-np.log1p(-rng.uniform() * -np.expm1(-lam)) / max(lam, 1e-300))
-                sweep = gen_yr * 2.0 * np.log(max(float(Nl[0, k]) * s_j, 2.0)) / s_j
-                self._round_years = max(self._round_years, min(wait + sweep, years))
-            # seules les mutations à effet net relancent une manche (les retouches infimes des traits,
-            # toujours disponibles dans une population géante, n'y suffisent pas)
-            self._round_benef += int((s_best[benef] >= ROUND_MIN_S).sum())
+            cc = np.array(cs)
             g0 = self.genomes[p]
-            for j, mask in picks:
-                genome = self._make_genome(g0, c_make[js_all[j]])
+            st0 = GState.of(g0, bc)
+            mu_g = float(mu[p])
+            moves = enumerate_moves(st0, mu_g, rng, self._donors(p, cs[0]))
+            if not moves:
+                continue
+            tried += len(moves)
+            ph_c = self._moves_arrays(moves)
+            sel = self._fitness(ph_c, cc, ctx, hv, gbar)
+            Nl = np.maximum(N[p, cc], 1.0)
+            Ne = np.minimum(Ne_sp[p], Nl)
+            rate = np.array([m.rate for m in moves])
+            Lam = G[p] * wgt * rate[:, None] * substitution_factor(sel, Ne[None, :], Nl[None, :])
+            hit = rng.uniform(size=Lam.shape) < -np.expm1(-Lam)
+            seen = Ne[None, :] * sel > 1.0                      # la sélection voit la mutation
+            bhit = hit & seen & (sel > 0)
+            dhit = hit & ~seen                                  # la dérive décide
+            # ------------------------------------------------ cols : deux mutations, la première seule n'aide pas
+            tunnels = self._tunnels(st0, moves, sel[:, 0], float(Nl[0]), float(Ne[0]), G[p] * wgt, mu_g, cs[0],
+                                    ctx, hv, gbar, rng)
+            tried += self._last_tunnel_tried
+            # ------------------------------------------------ choix : interférence clonale, dérive
+            s_best = np.where(bhit, sel, -np.inf).max(axis=1)
+            events = [(float(s_best[j]), "single", int(j)) for j in np.flatnonzero(np.isfinite(s_best))]
+            events += [(tu["s"], "pair", q) for q, tu in enumerate(tunnels)]
+            events.sort(key=lambda e: -e[0])
+            events = events[:top_beneficial]
+            drift_rows = np.flatnonzero(dhit.any(axis=1))
+            picks = []
+            for s_e, kind_e, j in events:
+                if kind_e == "single":
+                    picks.append((moves[j].make, bhit[j], sel[j], ph_c["mass"][j], ph_c, j, None))
+                else:
+                    tu = tunnels[j]
+                    mask = np.zeros(len(cs), bool)
+                    mask[0] = True
+                    sv = np.full(len(cs), tu["s"])
+                    picks.append((tu["make"], mask, sv, None, None, None, tu))
+            if drift_rows.size:
+                w_d = Lam[drift_rows].sum(axis=1)
+                j = int(drift_rows[rng.choice(drift_rows.size, p=w_d / w_d.sum())])
+                picks.append((moves[j].make, None, sel[j], ph_c["mass"][j], ph_c, j, None))
+            # durée de la manche : attente des mutations avantagées puis durée de leur balayage
+            gen_yr = years / max(float(G[p]), 1e-300)
+            for s_e, kind_e, j in events:
+                lam = float(Lam[j].max()) if kind_e == "single" else tunnels[j]["lam"]
+                wait = years * float(-np.log1p(-rng.uniform() * -np.expm1(-lam)) / max(lam, 1e-300))
+                sweep = gen_yr * 2.0 * np.log(max(float(Nl[0]) * s_e, 2.0)) / max(s_e, 1e-12)
+                self._round_years = max(self._round_years, min(wait + sweep, years))
+            self._round_benef += int(sum(1 for e in events if e[0] >= ROUND_MIN_S))
+            for mk, mask, sv, mass_j, ph_j, jj, tun in picks:
+                genome = gen.apply_mutation(g0, mk)
                 key = genome.key()
                 row = np.zeros(self.C, dtype=np.float64)
+                if mass_j is None:
+                    mass_j = float(gen.decode([genome], bc)["mass"][0])
                 for k, c in enumerate(cs):
                     if mask is None:
-                        if not nhit[j, k]:
+                        if not dhit[jj, k]:
                             continue
-                    elif not mask[j, k]:
+                    elif not mask[k]:
                         continue
                     if mask is None or stable:
-                        # fixation acquise : le mutant remplace son parent dans la cellule
+                        # substitution : le mutant remplace son parent dans la cellule
                         take = float(self.B[p, c])
                         self.B[p, c] -= take
                         row[c] += take
                     else:
                         # nouvelle lignée établie : environ 1/s individus, au plus 1 % de la population
-                        n0 = float(np.clip(1.0 / sel[j, k], 1.0, max(0.01 * N[p, c], 1.0)))
-                        row[c] += n0 * mass_c[js_all[j]] / (BIOMASS_KG_PER_M2 * cell_area[c])
+                        n0 = float(np.clip(1.0 / max(sv[k], 1e-12), 1.0, max(0.01 * N[p, c], 1.0)))
+                        row[c] += n0 * mass_j / (BIOMASS_KG_PER_M2 * cell_area[c])
                 if row.sum() <= 0:
                     continue
                 moved += 1
                 if key in index:
-                    i = index[key]
-                    if i < S:
-                        self.B[i] += row.astype(np.float32)
+                    i_ex = index[key]
+                    if i_ex < S:
+                        self.B[i_ex] += row.astype(np.float32)
                     else:
-                        new_rows[i - S] += row
+                        new_rows[i_ex - S] += row
                     continue
                 index[key] = S + len(new_g)
                 new_g.append(genome)
                 new_rows.append(row)
                 new_sp.append(self.strain_species[p])
-                jj = int(js_all[j])
-                kind, text, major = describe_mutation(
-                    bc, gen, g0, genome, c_make[jj], ph["comp"][p], comp[jj],
-                    {"n_cells": ph["n_cells"][p], "cell_radius": ph["cell_radius"][p]},
-                    {"n_cells": ph_c["n_cells"][jj], "cell_radius": ph_c["cell_radius"][jj]})
-                new_lin.append((self.strain_lineage[p], kind, text, major))
+                par_lid = self.strain_lineage[p]
+                if mk[0] == "pair":
+                    # le génome intermédiaire, jamais majoritaire, est gardé dans le registre des lignées
+                    g_mid = gen.apply_mutation(g0, mk[1])
+                    k1, t1, m1 = describe_mutation(bc, gen, g0, g_mid, mk[1], ph["comp"][p], tun["comp1"])
+                    par_lid = self.lineages.new(par_lid, t, self.strain_species[p], cs[0], k1,
+                                                t1 + " (porteurs rares : la mutation seule n'aide pas)", m1,
+                                                g_mid.n_genes)
+                    self.lineages.end(par_lid, t)
+                    kind, text, major = describe_mutation(bc, gen, g_mid, genome, mk[2], tun["comp1"], tun["comp2"])
+                    text += " — col franchi"
+                    major = True
+                else:
+                    kind, text, major = describe_mutation(
+                        bc, gen, g0, genome, mk, ph["comp"][p], ph_j["comp"][jj],
+                        {"n_cells": ph["n_cells"][p], "cell_radius": ph["cell_radius"][p]},
+                        {"n_cells": ph_j["n_cells"][jj], "cell_radius": ph_j["cell_radius"][jj]})
+                new_lin.append((par_lid, kind, text, major))
+        self.mut_tried += tried
         self.mut_established += moved
         if not new_g:
             return 0
@@ -1523,45 +1528,64 @@ class Biosphere:
         self._eff = self._eff_append(self._eff, self._efficiency(gen.decode(new_g, self.biochem), ctx))
         return o
 
+    def _tunnels(self, st0, moves, s1, N, Ne, G_w, mu_g, cell, ctx, hv, gbar, rng):
+        """Franchissement de cols par deux mutations successives (tunnel stochastique, voir popgen).
+
+        Les premières mutations neutres ou nuisibles (Ne s₁ ≤ 1, s₁ > −S1_MAX) sont tirées en proportion de
+        μ₁ × T(s₁) (le nombre de mutants de second ordre qu'elles laissent espérer). Pour chacune, on évalue les
+        mutations du génome intermédiaire qui touchent le même élément (gène, organe, trait), et un échantillon
+        des autres (compté avec son poids). Renvoie des paires {s, make, comp1, comp2, lam} qui se produisent."""
+        from .mutations import count_moves, enumerate_moves
+        from .popgen import establishment_probability, tunnel_lifetime
+        self._last_tunnel_tried = 0
+        rate1 = np.array([m.rate for m in moves])
+        ok = (Ne * s1 <= 1.0) & (s1 > -S1_MAX)
+        if not ok.any():
+            return []
+        w = np.where(ok, rate1 / np.maximum(np.maximum(np.abs(s1), 1.0 / Ne), 1e-300), 0.0)
+        W = float(w.sum())
+        if W <= 0:
+            return []
+        firsts = rng.choice(len(moves), size=TUNNEL_FIRST, p=w / W)
+        cand, meta = [], []
+        for j in firsts:
+            m1 = moves[int(j)]
+            st1 = st0.child(m1.make)
+            # toutes les mutations du même élément (gène, organe, trait) ; un échantillon des autres
+            keep = min(1.0, TUNNEL_SAMPLE / max(count_moves(st1), 1))
+            seconds = enumerate_moves(st1, mu_g, rng, births=True, focus=m1.obj, keep=keep)
+            # poids de l'échantillonnage préférentiel de la première mutation
+            iw = W / (TUNNEL_FIRST * w[int(j)])
+            for m2 in seconds:
+                cand.append(m2)
+                meta.append((int(j), m2, iw, st1.comp))
+        if not cand:
+            return []
+        self._last_tunnel_tried = len(cand)
+        ph2 = self._moves_arrays(cand)
+        s2 = self._fitness(ph2, np.array([cell]), ctx, hv, gbar)[:, 0]
+        out = []
+        for q, (j, m2, weight, comp1) in enumerate(meta):
+            if Ne * s2[q] <= 1.0 or s2[q] <= 0:
+                continue
+            pi2 = float(establishment_probability(s2[q], N))
+            T = float(tunnel_lifetime(s1[j], m2.rate, pi2, Ne))
+            lam = G_w * weight * N * moves[j].rate * m2.rate * pi2 * T
+            if rng.uniform() < -np.expm1(-lam):
+                out.append({"s": float(s2[q]), "make": ("pair", moves[j].make, m2.make), "comp1": comp1,
+                            "comp2": ph2["comp"][q], "lam": float(lam)})
+        out.sort(key=lambda e: -e["s"])
+        return out
+
     @staticmethod
     def _make_genome(g0, make):
-        kind = make[0]
-        if kind == "traits":
-            return gen.Genome(make[1].copy(), g0.genes.copy(), g0.modules.copy())
-        if kind == "del":
-            return gen.Genome(g0.traits.copy(), np.delete(g0.genes, make[1], axis=0), g0.modules.copy())
-        if kind == "mod":
-            genes = g0.genes.copy()
-            genes[make[1]] = make[2]
-            return gen.Genome(g0.traits.copy(), genes, g0.modules.copy())
-        if kind == "module":
-            mods = g0.modules.copy()
-            mods[make[1]] = make[2]
-            return gen.Genome(g0.traits.copy(), g0.genes.copy(), mods)
-        if kind == "mod_del":
-            return gen.Genome(g0.traits.copy(), g0.genes.copy(), np.delete(g0.modules, make[1], axis=0))
-        if kind in ("mod_dup", "mod_birth"):
-            row = np.asarray(make[2], dtype=np.uint16)[None, :]
-            return gen.Genome(g0.traits.copy(), g0.genes.copy(), np.vstack([g0.modules, row]))
-        genes = np.vstack([g0.genes.reshape(-1, gen.GENE_WORDS), np.asarray(make[1], dtype=np.uint64)[None, :]])
-        return gen.Genome(g0.traits.copy(), genes, g0.modules.copy())
+        return gen.apply_mutation(g0, make)
 
     @staticmethod
     def fixation_probability(s, N):
-        """Probabilité de fixation d'un mutant (Kimura 1962) : (1 − e^(−2s)) / (1 − e^(−2Ns)).
-
-        s est l'avantage sélectif par génération, N la taille de la population locale. Un mutant
-        avantagé se fixe avec une probabilité ≈ 2s ; un mutant neutre avec 1/N ; un mutant
-        désavantagé presque jamais dans une grande population.
-        """
-        s = np.asarray(s, dtype=float)
-        N = np.asarray(N, dtype=float)
-        x = np.clip(-2.0 * s, -700.0, 700.0)
-        y = np.clip(-2.0 * N * s, -700.0, 700.0)
-        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            u = np.expm1(x) / np.expm1(y)
-        neutral = np.abs(N * s) < 1e-8
-        return np.where(neutral, 1.0 / N, np.clip(np.nan_to_num(u, nan=0.0), 0.0, 1.0))
+        """Probabilité d'établissement d'un mutant (Kimura 1962, effectif réel N) : voir ``popgen``."""
+        from .popgen import establishment_probability
+        return establishment_probability(s, N)
 
     # ===================================================================== pas
     def _planet_fluxes(self, rep, fx, env, ctx):
