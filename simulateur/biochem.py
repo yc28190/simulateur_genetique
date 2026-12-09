@@ -244,8 +244,19 @@ class Biochemistry:
         comp = np.asarray(comp, dtype=np.float32).copy()
         org, fer = self.idx["transporteur_org"], self.idx["fermentation"]
         comp[:, org] = np.maximum(comp[:, org], 0.5 * comp[:, fer])
+        # un seul photosystème suffit à la photosynthèse sans oxygène, et les deux types en sont capables
+        # (bactéries pourpres d'un côté, héliobactéries de l'autre) ; casser l'eau exige les deux en série
+        ps_a, ps_b = self.idx["photosystème_a"], self.idx["photosystème_b"]
+        either = comp.copy()
+        either[:, ps_a] = np.maximum(comp[:, ps_a], comp[:, ps_b])
+        single = getattr(self, "single_ps", None)
+        if single is None:
+            single = self.single_ps = self.req[:, ps_a] & ~self.req[:, ps_b]
         big = np.where(self.req[None, :, :], comp[:, None, :], np.inf)
-        return np.min(big, axis=2).astype(np.float32)
+        big_e = np.where(self.req[None, :, :], either[:, None, :], np.inf)
+        out = np.min(big, axis=2)
+        out[:, single] = np.min(big_e, axis=2)[:, single]
+        return out.astype(np.float32)
 
 
     def toward(self, gene, c: int, k: int, rng) -> np.ndarray:

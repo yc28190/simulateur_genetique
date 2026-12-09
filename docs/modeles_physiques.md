@@ -364,8 +364,10 @@ potentiels standard (volts, à pH 7) sont ceux de la chimie :
 * **Lumière.** Un photosystème élève un électron d'environ 1 V. Un seul suffit pour prendre les électrons de
   H2, du sulfure ou du fer ferreux et fixer le CO2 ; **prendre ceux de l'eau exige deux photosystèmes en
   série** (+0,82 V jusqu'à −0,4 V). C'est de la physique : l'ordre anoxygénique puis oxygénique n'est donc pas
-  imposé, mais il est probable. Un photosystème seul peut aussi servir de pompe à protons lumineuse, sans
-  fixer le carbone.
+  imposé, mais il est probable. Chacun des deux types de photosystèmes (a et b) suffit seul à une
+  photosynthèse sans oxygène, comme chez les bactéries pourpres et les héliobactéries ; leur réunion dans une
+  même lignée (par transfert de gènes ou duplication) ouvre la voie à l'oxygène. Un photosystème seul peut aussi
+  servir de pompe à protons lumineuse, sans fixer le carbone.
 * **Carbone.** Les organismes qui ne fixent pas le CO2 ont besoin de matière organique.
 
 ### Protéines propres à chaque planète
