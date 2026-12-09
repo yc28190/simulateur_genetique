@@ -8,6 +8,8 @@ import os
 
 import numpy as np
 
+from . import genetics as gen
+
 from .events import CATEGORIES, format_time
 from .realtime import format_step, format_year
 from .viz import render_all
@@ -53,13 +55,13 @@ def write_data_files(res, outdir):
         p = os.path.join(outdir, "especes.csv")
         with open(p, "w", encoding="utf-8") as f:
             f.write("id,nom,parent,apparition_Ma,extinction_Ma,mode_de_vie,complexite,biomasse_max,T_opt_K,"
-                    "taille,genome_fondateur\n")
+                    "taille,nombre_de_genes,genome_fondateur\n")
             for s in res.species:
                 f.write(f"{s.sid},{s.name},{'' if s.parent is None else s.parent},{s.born:.1f},"
                         f"{'' if s.extinct is None else f'{s.extinct:.1f}'},{s.guild},{s.complexity},"
                         f"{s.peak_biomass:.4g},{s.traits.get('T_opt', float('nan')):.1f},"
                         f"{s.traits.get('size', float('nan')):.3f},"
-                        f"{''.join(f'{int(x):04x}' for x in s.founder)}\n")
+                        f"{s.founder.n_genes},{gen.genome_to_string(s.founder)}\n")
         files["especes"] = p
     return files
 

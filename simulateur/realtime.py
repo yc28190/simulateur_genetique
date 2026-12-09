@@ -26,7 +26,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .biosphere import GUILDS
 from .events import History
 
 SECONDS_PER_YEAR = 3.156e7
@@ -186,7 +185,7 @@ class Episode:
         an : les dérives plus lentes (chimie de l'atmosphère) sont laissées au régime stable.
         """
         total = max(float(brep.total_biomass), 1e-300)
-        guilds = np.array([brep.guild_biomass.get(k, 0.0) for k in GUILDS]) / total
+        guilds = np.array([brep.guild_biomass.get(k, 0.0) for k in self.sim.bio.guild_names]) / total
         if self._past and abs(self._past[-1][1] - self.dt_yr) > 1e-9:
             self._past = []                      # le pas a changé : on ne compare que des pas identiques
         self._past.append((self.year, self.dt_yr, np.log(total), self.cl.T_mean, guilds))
@@ -360,5 +359,5 @@ class Episode:
             rec.update(biomass=brep.total_biomass, individuals=brep.individuals, n_species=brep.n_species,
                        n_strains=brep.n_strains, generations=brep.generations,
                        mutants_established=brep.mutants_established,
-                       **{f"guild_{i}": gb.get(name, 0.0) for i, name in enumerate(GUILDS)})
+                       **{f"guild_{i}": gb.get(name, 0.0) for i, name in enumerate(sim.bio.guild_names)})
         sim.fine.record(**rec)

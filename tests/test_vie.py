@@ -32,19 +32,31 @@ def test_lois_chimiques_deterministes():
     assert any(a.catalytic_sites(s) for s in seqs)
 
 
-def test_genetique_activite_et_mutation():
-    rng = np.random.default_rng(0)
-    bc = gen.Biochemistry(rng)
-    g = np.zeros((1, gen.N_LOCI), dtype=np.uint16)
-    g[0, gen.CHEMO] = bc.motifs[gen.CHEMO]
-    act = bc.activities(g)
-    assert act[0, gen.CHEMO] == 1.0
-    g2 = gen.mutate(g[0], rng, 3, p_dup=0.0)
-    assert 1 <= gen.hamming(g[0], g2) <= 3
-    ph = gen.decode(g, bc)
-    assert 240.0 <= ph["T_opt"][0] <= 400.0
-    # les deux photosystèmes et l'oxydase sont des enzymes homologues
-    assert gen.hamming(np.array([bc.motifs[gen.PS1]]), np.array([bc.motifs[gen.PS2]])) == 6
+def test_biochimie_planetaire():
+    from simulateur.biochem import Biochemistry
+    bc = Biochemistry(np.random.default_rng(0))
+    names = {r.name for r in bc.reactions}
+    # la chimie redox donne les grands métabolismes ; casser l'eau demande deux photosystèmes
+    assert {"méthanogenèse", "respiration aérobie", "photosynthèse oxygénique", "fermentation"} <= names
+    oxy = bc.reactions[bc.oxygenic]
+    assert bc.idx["photosystème_b"] in oxy.components
+    assert bc.idx["photosystème_b"] not in bc.reactions[bc.code[("photo", "S", None)]].components
+    # une séquence au hasard n'est presque jamais une enzyme ; la cible exacte est pleinement active
+    rnd = np.random.default_rng(1).integers(0, 2 ** 63, size=(500, 2), dtype=np.uint64)
+    assert (bc.gene_activity(rnd) == 0).all()
+    assert bc.gene_activity(bc.motifs[3:4])[0, 3] == 1.0
+    assert all(1e-30 < bc.hit_probability(c) < 1e-15 for c in range(bc.n_components))
+    # deux planètes ont des biochimies différentes
+    other = Biochemistry(np.random.default_rng(5))
+    assert not np.array_equal(bc.motifs, other.motifs)
+
+
+def test_genome_variable():
+    g = gen.genome_from_sequences(["ABBA", "BAAB", "AABBA"], np.random.default_rng(0))
+    assert g.n_genes == 4 and len(set(map(tuple, g.genes.tolist()))) == 4
+    h = gen.Genome(g.traits.copy(), np.vstack([g.genes, g.genes[:1]]))
+    assert h.n_genes == 5 and gen.distance(g, h) > 0
+    assert gen.Genome(g.traits.copy(), g.genes[::-1].copy()).key() == g.key()   # l'ordre n'importe pas
 
 
 def _env(g, T=300.0):
@@ -55,43 +67,53 @@ def _env(g, T=300.0):
     return BioEnv(T=np.full(n, T), ocean=ocean, land=~ocean, sea_ice=np.zeros(n), snow=np.zeros(n),
                   insolation=np.full(n, 340.0), precip=np.ones(n), vents=vents, upwelling=np.full(n, 0.3),
                   coast=np.zeros(n), f_o2=0.0, p_h2=1e-3, uv=1.0, weathering_rel=1.0, h2_supply=1e19,
-                  reductant=1.0)
+                  reductant=1.0, p_co2=1e-2, p_ch4=1e-4)
+
+
+def _area(g):
+    return g.weights.ravel() * 4 * np.pi * 6.371e6 ** 2
 
 
 def test_selection_naturelle_favorise_le_mieux_adapte():
     g = SphericalGrid(12, 24)
-    bio = Biosphere(g, np.random.default_rng(3), NameGenerator(np.random.default_rng(4)), mutants_per_myr=0)
+    bio = Biosphere(g, np.random.default_rng(3), NameGenerator(np.random.default_rng(4)))
+    bio.set_cell_area(_area(g))
     env = _env(g, T=300.0)
-    base = np.zeros(gen.N_LOCI, dtype=np.uint16)
-    base[gen.CHEMO] = bio.biochem.motifs[gen.CHEMO]
-    base[gen.T_WIDTH] = gen.gray_encode(0.2)
-    good, bad = base.copy(), base.copy()
+    bc = bio.biochem
+    # deux fermenteurs identiques, sauf leur température optimale
+    genes = bc.motifs[[bc.idx["fermentation"]]].copy()
+    traits = np.zeros(gen.N_TRAITS, dtype=np.uint16)
+    traits[gen.T_WIDTH] = gen.gray_encode(0.2)
+    traits[gen.HETERO] = gen.gray_encode(0.3)
+    good, bad = traits.copy(), traits.copy()
     good[gen.T_OPT] = gen.gray_encode((300.0 - 240.0) / 160.0)   # adapté à 300 K
     bad[gen.T_OPT] = gen.gray_encode((340.0 - 240.0) / 160.0)    # mal adapté
     b = np.full(g.size, 0.01, dtype=np.float32)
-    bio._add_strain(good, b.copy(), 0.0, None)
-    bio._add_strain(bad, b.copy(), 0.0, None)
+    bio._add_strain(gen.Genome(good, genes.copy()), b.copy(), 0.0, None)
+    bio._add_strain(gen.Genome(bad, genes.copy()), b.copy(), 0.0, None)
     bio.alive = True
-    for k in range(10):
-        bio.step(5.0 * (k + 1), 5.0, env)
+    for k in range(40):
+        bio.step_realtime(0.01 * k, 1.0 / 12.0, env, _area(g))
     tot = bio.B.sum(axis=1)
     winner = bio.genomes[int(np.argmax(tot))]
-    assert winner[gen.T_OPT] == good[gen.T_OPT]
+    assert winner.traits[gen.T_OPT] == good[gen.T_OPT]
 
 
 def test_catastrophe_et_sterilisation():
     g = SphericalGrid(12, 24)
     bio = Biosphere(g, np.random.default_rng(5), NameGenerator(np.random.default_rng(6)))
+    bio.set_cell_area(_area(g))
     env = _env(g)
     bio.seed(0.0, 0, "vent", 330.0, ["ABBA", "BAAB"], env)
-    for k in range(8):
-        bio.step(5.0 * (k + 1), 5.0, env)
-    n0 = bio.genomes.shape[0]
-    assert n0 > 1
+    for k in range(60):
+        bio.step_realtime(k / 52.0, 1.0 / 52.0, env, _area(g))
+    for k in range(5):
+        bio.step_stable(2.0 + k, 1e6, env, _area(g))
+    assert bio.alive and len(bio.genomes) >= 1
     bio.catastrophe(50.0, 0.5)
-    assert bio.genomes.shape[0] >= 1
+    assert len(bio.genomes) >= 1
     bio.sterilize(60.0)
-    assert bio.genomes.shape[0] == 0
+    assert len(bio.genomes) == 0
 
 
 def test_premiere_cellule_rejoint_un_habitat():
@@ -107,8 +129,8 @@ def test_premiere_cellule_rejoint_un_habitat():
     bio.seed(0.0, site, "vent", 330.0, ["ABBA", "BAAB"], env)
     cell = int(np.argmax(bio.B[0]))
     assert cell != site and env.ocean[cell]
-    bio.step(2.0, 2.0, env)
-    assert bio.alive and bio.genomes.shape[0] >= 1
+    bio.step_stable(2.0, 1e6, env, _area(g))
+    assert bio.alive and len(bio.genomes) >= 1
 
 
 def test_vesicules_et_encapsulation():
@@ -127,11 +149,11 @@ def test_vesicules_et_encapsulation():
     assert n_ves > 0 and best is not None and len(best[0]) == 3
 
 
-def test_etablissement_des_mutants():
-    p = Biosphere.establishment_probability(np.array([0.5, 0.95, 1.0, 1.2, 2.0]))
-    assert p[0] < 1e-6 and p[1] < p[2]          # désavantagé : presque jamais
-    assert abs(p[3] - 0.313) < 0.01             # processus de branchement (≈ 2s pour s petit)
-    assert p[4] > 0.75
+def test_fixation_des_mutants():
+    u = Biosphere.fixation_probability(np.array([0.1, 0.01, 0.0, -0.01]), np.array([1e20, 1e20, 1e6, 1e20]))
+    assert abs(u[0] - (1 - np.exp(-0.2))) < 1e-6    # ≈ 2s pour un mutant avantagé
+    assert abs(u[2] - 1e-6) < 1e-12                 # 1/N pour un mutant neutre
+    assert u[3] < 1e-100                            # presque jamais pour un mutant désavantagé
 
 
 def test_premier_genome_issu_de_la_chimie():
@@ -140,5 +162,6 @@ def test_premier_genome_issu_de_la_chimie():
     seqs = ["AABBAB", "BABAAB", "ABBBAA"]
     bio.seed(0.0, 0, "vent", 330.0, seqs, _env(g), expression=0.3)
     ref = gen.genome_from_sequences(seqs, np.random.default_rng(0))
-    for k in gen.ENZYMES:          # aucun gène d'enzyme n'est placé près de sa forme fonctionnelle
-        assert bio.genomes[0][k] == ref[k]
+    # les gènes viennent des polymères, sans aucune activité enzymatique
+    assert np.array_equal(bio.genomes[0].genes, ref.genes)
+    assert (bio.biochem.gene_activity(bio.genomes[0].genes) == 0).all()

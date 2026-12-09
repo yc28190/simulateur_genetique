@@ -17,9 +17,12 @@ modèles physiques et chimiques simplifiés mais quantitatifs :
 * impacts d'astéroïdes et de comètes ;
 * **chimie prébiotique aléatoire**. La vie peut apparaître si un réseau autocatalytique émerge spontanément
   et se retrouve enfermé dans une vésicule de molécules amphiphiles ; sinon, elle n'apparaît jamais ;
-* **évolution génétique et sélection naturelle** : génomes, mutants individuels dont l'établissement dépend
-  de leur avantage local, duplications de gènes, transferts horizontaux, spéciation, extinctions et
-  phylogénie. La vie modifie aussi la planète : elle peut oxygéner
+* **une biochimie propre à chaque planète** : les lois de l'énergie (potentiels redox, photosystèmes) sont
+  universelles, mais les protéines capables de les exploiter sont tirées au hasard pour chaque planète, dans
+  un immense espace de séquences. Chaque monde découvre donc ses métabolismes dans son propre ordre ;
+* **évolution génétique et sélection naturelle** : génomes de taille variable (gènes de 128 bits), mutations
+  dont la fixation dépend de leur avantage local, duplications de gènes, délétions, transferts horizontaux,
+  naissance de gènes, spéciation, extinctions et phylogénie. La vie modifie aussi la planète : elle peut oxygéner
   l'atmosphère, piéger le carbone ou verdir les continents.
 
 La simulation n'a **qu'une horloge**, de la formation de la planète à sa destruction, et son pas s'adapte à
@@ -139,7 +142,7 @@ write_report(res, "sorties/essai")
 | `rapport.html` | page autonome : fiche de la planète, grandes étapes de l'évolution, figures, chronique et espèces |
 | `chronique.txt` | tous les événements datés : collisions géantes, océans, supercontinents, apparition de la vie, extinctions… |
 | `historique.csv` | séries temporelles : température, pressions partielles, niveau marin, flux de chaleur, biomasse, diversité… |
-| `especes.csv` | toutes les espèces apparues : parent, dates, mode de vie, organisation, génome fondateur |
+| `especes.csv` | toutes les espèces apparues : parent, dates, métabolisme, organisation, nombre de gènes, génome fondateur |
 | `resume.json` | résumé, configuration complète et liste des événements |
 | `horloge.csv` | durée et régime de chaque pas (géologique, stable, populations, individus) |
 | `historique_episodes.csv` | épisodes rapides, pas par pas : climat, gaz, biomasse, individus, diversité, mutations |
@@ -186,7 +189,8 @@ simulateur/
   atmosphere.py   composition, cycle carbonate-silicate, O2, CH4, H2, échappement
   impacts.py      bombardement tardif et grands impacts
   prebiotic.py    chimie artificielle de polymères, détection d'ensembles autocatalytiques (RAF)
-  genetics.py     génomes binaires, carte génotype-phénotype, mutations
+  biochem.py      chimie redox universelle et protéines propres à chaque planète (motifs, rayons d'activité)
+  genetics.py     génomes de taille variable (traits + gènes de 128 bits), carte génotype-phénotype
   biosphere.py    écologie, sélection, spéciation, phylogénie, rétroactions sur la planète
   names.py        noms générés pour la planète, les continents et les espèces
   events.py       chronique et séries temporelles
@@ -212,7 +216,7 @@ Les tests vérifient notamment :
 * l'intérieur et le climat d'une planète de type terrestre, ainsi que l'emballement sous une étoile trop
   brillante ;
 * la conservation du volume des océans et l'intensification des courants de bord ouest ;
-* la détection des ensembles autocatalytiques et la génétique ;
+* la détection des ensembles autocatalytiques, la biochimie planétaire et le génome variable ;
 * la sélection naturelle, les vésicules, la fixation des mutants et le premier génome chimique ;
 * une simulation complète et reproductible, la génération du rapport, l'horloge adaptative (individus,
   populations, régime stable) et la reprise exacte d'une simulation suspendue.
@@ -227,12 +231,13 @@ grandeur, pas les détails. Par exemple :
 * le climat est une moyenne annuelle en régime stable ; les saisons ne sont résolues que pendant les épisodes,
   et il n'y a pas de météo ;
 * pendant un épisode, ce qui évolue en millions d'années (continents, manteau, étoile) est gelé ;
-* avec des gènes de 16 bits, une enzyme active n'est jamais qu'à quelques mutations de distance. Comme toutes
-  les mutations possibles sont évaluées, les grandes innovations (méthanogenèse, photosynthèses) arrivent en
-  quelques années après l'apparition de la vie : bien trop vite. Des fonctions issues de la chimie propre à
-  chaque planète, dans un espace de séquences beaucoup plus vaste, doivent corriger cela ;
+* la biochimie reste un modèle : 14 composants protéiques, des motifs de 128 bits et des rayons d'activité de
+  8 à 14 bits. Ces valeurs, comme la distance entre familles de protéines et le taux de naissance de gènes,
+  sont des choix ; elles fixent la vitesse des innovations (des dizaines à des centaines de millions
+  d'années) ;
+* les cycles du soufre et du fer se ferment entre organismes, mais ne modifient pas l'atmosphère ;
 * l'océan est une seule couche ;
-* la génétique est abstraite : des gènes de 16 bits, pas de l'ADN ;
+* la génétique est abstraite : des gènes de 128 bits, pas de l'ADN ni de vraies protéines ;
 * la chimie prébiotique utilise un alphabet de deux lettres.
 
 Ces choix sont discutés dans la documentation des modèles.

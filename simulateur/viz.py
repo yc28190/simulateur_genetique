@@ -17,7 +17,6 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm  # noqa: E402
 
-from .biosphere import GUILDS  # noqa: E402
 
 # ------------------------------------------------------------------ palette
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
@@ -219,6 +218,29 @@ def _event_lines(axes, res):
                      ha="left", va="top")
 
 
+def _stack_guilds(ax, x, get, names, edge=False, max_groups=7):
+    """Biomasse empilée par mode de vie : les sept plus importants, le reste regroupé dans « autres »."""
+    if not names:
+        return False
+    series = [np.nan_to_num(np.asarray(get(i), dtype=float)) for i in range(len(names))]
+    tot = np.array([s_.sum() for s_ in series])
+    if tot.sum() <= 0:
+        return False
+    keep = [int(i) for i in np.argsort(-tot) if tot[i] > 0][:max_groups]
+    rest = [i for i in range(len(names)) if i not in keep and tot[i] > 0]
+    ys = [series[i] for i in keep]
+    labels = [names[i] for i in keep]
+    colors = SERIES[:len(keep)]
+    if rest:
+        ys.append(np.sum([series[i] for i in rest], axis=0))
+        labels.append("autres")
+        colors = colors + [INK2]
+    kw = dict(edgecolor=SURFACE, linewidth=0.6) if edge else dict(linewidth=0)
+    ax.stackplot(x, *ys, colors=colors, labels=labels, **kw)
+    ax.legend(loc="upper left", fontsize=7, ncol=2)
+    return True
+
+
 def plot_timeseries(res, path):
     setup_style()
     h = res.history
@@ -297,10 +319,7 @@ def plot_timeseries(res, path):
 
     # composition de la biosphère
     a = ax[7]
-    G = np.array([np.nan_to_num(h[f"guild_{i}"]) for i in range(len(GUILDS))])
-    if G.sum() > 0:
-        a.stackplot(t, G, colors=SERIES[:len(GUILDS)], labels=GUILDS, edgecolor=SURFACE, linewidth=0.6)
-        a.legend(loc="upper left", fontsize=7, ncol=2)
+    if _stack_guilds(a, t, lambda i: h[f"guild_{i}"], res.guild_names, edge=True):
         a.set_title("Biomasse par mode de vie", loc="left")
     else:
         a.text(0.5, 0.5, "aucune vie", transform=a.transAxes, ha="center", color=INK2)
@@ -380,11 +399,16 @@ def plot_phylogeny(res, path, max_species=700):
     y = {k: i for i, k in enumerate(order)}
     t_end = res.end_time
     fig, ax = plt.subplots(figsize=(13, 7.5), constrained_layout=True)
-    gi = {g: i for i, g in enumerate(GUILDS)}
+    # couleurs : les sept modes de vie les plus fréquents parmi les espèces, les autres en gris
+    counts = {}
+    for sp in species:
+        counts[sp.guild] = counts.get(sp.guild, 0) + 1
+    top = [g for g, _ in sorted(counts.items(), key=lambda kv: -kv[1])[:7]]
+    gi = {g: i for i, g in enumerate(top)}
     for k in order:
         s = by[k]
         x1 = (s.extinct if s.extinct is not None else t_end) / 1000.0
-        col = SERIES[gi.get(s.guild, 0)]
+        col = SERIES[gi[s.guild]] if s.guild in gi else INK2
         ax.plot([s.born / 1000.0, x1], [y[k], y[k]], color=col, lw=0.9, solid_capstyle="butt")
         if s.parent is not None and s.parent in y:
             ax.plot([s.born / 1000.0] * 2, [y[s.parent], y[k]], color=AXIS, lw=0.4)
@@ -396,8 +420,9 @@ def plot_phylogeny(res, path, max_species=700):
     ax.set_title(f"Arbre phylogénétique ({len(species)} espèces apparues ; couleur = mode de vie à l'origine "
                  f"de l'espèce)", loc="left")
     # repères : grandes transitions
-    labels = {"oxy": "photosynthèse O2", "resp": "respiration", "euk": "cellules complexes",
-              "multi": "multicellularité", "animals": "animaux", "plants": "plantes"}
+    labels = {"photosynthèse oxygénique": "photosynthèse O2", "respiration aérobie": "respiration",
+              "cellules complexes": "cellules complexes", "multicellularité": "multicellularité",
+              "animaux": "animaux", "plantes terrestres": "plantes"}
     for key, lab in labels.items():
         tt = res.transitions.get(key)
         if tt is not None:
@@ -540,10 +565,7 @@ def plot_episode(res, index, path):
     a.set_title("Durée du pas", loc="left")
 
     a = ax[2]
-    stack = [np.nan_to_num(f[f"guild_{i}"][m]) for i in range(len(GUILDS))]
-    if any(st.any() for st in stack):
-        a.stackplot(y, *stack, colors=SERIES[:len(GUILDS)], labels=GUILDS, linewidth=0)
-        a.legend(loc="upper left", fontsize=8, ncol=2)
+    _stack_guilds(a, y, lambda i: f[f"guild_{i}"][m], res.guild_names)
     a.set_ylabel("biomasse (relative)")
     a.set_title("Biomasse par mode de vie", loc="left")
 

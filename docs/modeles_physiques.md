@@ -322,9 +322,10 @@ s'arrête donc.
 Les sites bougent avec la tectonique. Un réacteur dont le site change de nature disparaît : une source
 dont le plancher a émergé, ou une mare noyée par la mer. Un réacteur qui n'a plus de site du même type à
 proximité ne survit qu'avec une probabilité de 80 % par pas. 
-**Premier génome.** Il est construit uniquement à partir des polymères enfermés (A = 0, B = 1). Aucun gène
-d'enzyme n'est placé près de sa forme fonctionnelle : la première cellule ne sait ni capter la lumière, ni
-utiliser l'hydrogène. Deux grandeurs viennent de son lieu de naissance, parce qu'elles y sont mesurées :
+**Premier génome.** Il est construit uniquement à partir des polymères enfermés (A = 0, B = 1) : ses traits
+et ses quatre premiers gènes de 128 bits sont lus dans ces séquences. Aucun gène n'a d'activité enzymatique :
+la première cellule ne sait ni capter la lumière, ni utiliser l'hydrogène. Deux grandeurs viennent de son lieu
+de naissance, parce qu'elles y sont mesurées :
 
 * son optimum thermique est la température de l'habitat où elle s'installe, le plus proche du site d'origine
   (pour une source, la source la plus active du voisinage) ;
@@ -336,21 +337,69 @@ naître puis s'éteindre aussitôt, faute de métabolisme viable.
 
 Selon les lois chimiques tirées et l'environnement, la vie apparaît donc vite, tard ou jamais.
 
-## 13. Génétique (`genetics.py`)
+## 13. Biochimie planétaire et génétique (`biochem.py`, `genetics.py`)
 
-Un génome compte 16 loci de 16 bits.
+L'idée : les **lois** de l'énergie sont universelles, mais les **protéines** capables de les exploiter sont
+propres à chaque planète. Deux planètes partent donc de la même chimie redox, mais découvrent leurs
+métabolismes dans un ordre et à des dates différents, voire pas du tout.
 
-* **Gènes quantitatifs** : optimum et largeur thermiques, hétérotrophie, tolérance à l'O2, résistance à la
-  dessiccation, protection UV, taille, dispersion, taux de mutation et efficacité nutritive. Leur valeur
-  est décodée en code de Gray, de sorte qu'une mutation a un effet petit ou grand.
-* **Gènes enzymatiques** : chimiolithotrophie, méthanogenèse, photosystèmes I et II, et oxydase de la
-  respiration aérobie. L'activité vaut a = max(0, 1 − d/7)², où d est la distance de Hamming à un motif
-  propre à la « biochimie » de la planète. Un gène aléatoire est inactif : la sélection doit le faire
-  émerger mutation après mutation.
-* **Homologies.** PS-II est proche de PS-I (6 bits d'écart) et l'oxydase est proche de PS-II (4 bits). La
-  **duplication de gènes** (probabilité de 8 % par mutation) copie un gène enzymatique sur un autre locus, ce
-  qui permet le recrutement de nouvelles fonctions. La photosynthèse oxygénique, qui exige deux
-  photosystèmes, apparaît donc après l'anoxygénique. Cet ordre n'est pas imposé.
+### Chimie redox universelle
+
+Un métabolisme tire son énergie d'un transfert d'électrons d'un **donneur** vers un **accepteur**. Les
+potentiels standard (volts, à pH 7) sont ceux de la chimie :
+
+| donneurs | H2 | matière organique | CH4 | sulfure | Fe²⁺ | eau |
+|---|---|---|---|---|---|---|
+| E (V) | −0,41 | −0,43 | −0,24 | −0,22 | 0 | +0,82 |
+
+| accepteurs | CO2 → CH4 | sulfate | Fe³⁺ | O2 |
+|---|---|---|---|---|
+| E (V) | −0,24 | −0,22 | 0 | +0,82 |
+
+* **Chimiotrophie.** Une combinaison donneur → accepteur n'est viable que si elle libère au moins 0,10 V par
+  électron (le minimum pour synthétiser de l'ATP). Son rendement est proportionnel à ΔE. Sur les 20
+  combinaisons, 13 passent ce seuil (méthanogenèse, sulfato-réduction, respiration aérobie, ferro-oxydation…) ;
+  les autres sont interdites par la thermodynamique, sur toute planète.
+* **Fermentation.** La matière organique est découpée en méthane et CO2, avec un faible rendement.
+* **Lumière.** Un photosystème élève un électron d'environ 1 V. Un seul suffit pour prendre les électrons de
+  H2, du sulfure ou du fer ferreux et fixer le CO2 ; **prendre ceux de l'eau exige deux photosystèmes en
+  série** (+0,82 V jusqu'à −0,4 V). C'est de la physique : l'ordre anoxygénique puis oxygénique n'est donc pas
+  imposé, mais il est probable. Un photosystème seul peut aussi servir de pompe à protons lumineuse, sans
+  fixer le carbone.
+* **Carbone.** Les organismes qui ne fixent pas le CO2 ont besoin de matière organique.
+
+### Protéines propres à chaque planète
+
+Chaque réaction exige des **composants** : un transporteur pour le donneur, une réductase pour l'accepteur,
+une enzyme de fermentation, deux photosystèmes (a et b), et une enzyme de fixation du carbone, soit 14 en
+tout. Pour chaque planète, chaque composant reçoit un **motif** aléatoire de 128 bits et un **rayon
+d'activité** de 8 à 14 bits. Un gène dont la distance de Hamming d au motif est inférieure au rayon r a
+l'activité (1 − d/(r+1))². Une réaction fonctionne au niveau de son composant le plus faible.
+
+Les motifs sont regroupés en **familles** (les réductases entre elles, les transporteurs entre eux, les deux
+photosystèmes), avec des distances tirées pour chaque planète. Un gène de réductase peut donc, par
+duplication et quelques mutations, devenir une autre réductase : c'est le recrutement de fonctions observé
+dans le vivant. Mais la distance d'une famille à l'autre change de planète en planète, si bien que les
+chemins évolutifs les plus courts diffèrent. Deux tremplins existent : l'enzyme de fermentation peut, à
+moitié, servir de transporteur pour la matière organique (chaîne respiratoire modulaire), et la pompe à
+protons lumineuse ne demande qu'un photosystème.
+
+Un gène aléatoire de 128 bits tombe dans le rayon d'un motif avec une probabilité de 10⁻²⁷ à 10⁻²¹ :
+l'espace des séquences est immense, comme pour les vraies protéines, et une fonction nouvelle n'est jamais
+« à deux mutations ».
+
+### Génome de taille variable
+
+Un génome est fait de :
+
+* **dix traits quantitatifs** de 16 bits en code de Gray : optimum et largeur thermiques, hétérotrophie,
+  tolérance à l'O2, résistance à la dessiccation, protection UV, taille, dispersion, taux de mutation,
+  efficacité nutritive ;
+* **une liste de gènes de 128 bits**, de longueur variable. Chaque gène coûte de l'énergie à copier (0,3 %
+  par gène). Le génome grandit par duplication, transfert horizontal et naissance de gènes, et rétrécit par
+  délétion.
+
+Le taux de mutation par génome est μ = 10^(−4 + 3 × trait), réparti sur tous les bits.
 
 ## 14. Biosphère, sélection naturelle et évolution (`biosphere.py`)
 
@@ -358,21 +407,26 @@ Un génome compte 16 loci de 16 bits.
 
 **Ressources par cellule.**
 
-| ressource | provenance | exploitée par |
+| ressource (canal) | provenance | exploitée par |
 |---|---|---|
-| H2 | sources hydrothermales, H2 volcanique | chimiolithotrophes, méthanogènes |
-| lumière × nutriments | insolation × remontées d'eau et apports des rivières ; sur terre, insolation × pluie | phototrophes |
-| matière organique | autotrophes, et un peu de synthèse abiotique | hétérotrophes ; la respiration aérobie est bien plus efficace avec de l'O2 |
+| H2 | sources hydrothermales, H2 volcanique | méthanogenèse, sulfato- et ferri-réduction à l'hydrogène, oxydation de H2 |
+| CH4 | sources, méthane atmosphérique, production des méthanogènes | méthanotrophes |
+| Fe²⁺ | sources, fer dissous des océans anoxiques, produit des ferri-réducteurs | ferro-oxydants, photosynthèse au fer |
+| sulfure | sources, soufre volcanique, produit des sulfato-réducteurs | sulfo-oxydants, photosynthèse au soufre |
+| lumière × nutriments | insolation × remontées d'eau et rivières ; sur terre, insolation × pluie | photosynthèses, pompe lumineuse |
+| matière organique | production des autotrophes, et un peu de synthèse abiotique | fermentation, respirations |
+
+Chaque réaction est en plus limitée par la disponibilité de son accepteur (O2, sulfate, Fe³⁺, CO2) et, pour
+qui ne fixe pas le carbone, par la matière organique. La moitié des produits d'une guilde (CH4, Fe²⁺, sulfure,
+sulfate, Fe³⁺, matière organique) est recyclée comme ressource pour les autres au pas suivant : les cycles
+du soufre et du fer se ferment ainsi entre organismes.
 
 **Dynamique.**
 
-* **Générations.** Un pas planétaire (1 à 10 Ma) est découpé en sous-pas biologiques : 1 Ma en `rapide`,
-  0,5 Ma en `standard`, 0,25 Ma en `fin`. À chaque sous-pas : dispersion, compétition pour les ressources,
-  puis apparition de mutants individuels. Même 0,25 Ma représente des millions de générations microbiennes :
-  simuler chaque génération sur des milliards d'années est hors de portée.
-* **Gain.** Chaque ressource R est partagée entre les souches selon gain_i = B_i e_i² R / Σ_j B_j e_j. La
+* **Pas de temps.** Ils sont choisis par l'horloge adaptative (section 15).
+* **Gain.** Chaque canal de ressource R est partagé entre les souches selon gain_i = B_i e_i² R / Σ_j B_j e_j. La
   biomasse d'une cellule est donc limitée par ses ressources.
-* **Efficacité.** L'efficacité e combine l'activité enzymatique et la tolérance locale : température
+* **Efficacité.** L'efficacité e combine l'activité des réactions (pondérée par leur rendement) et la tolérance locale : température
   (gaussienne autour de T_opt), UV, toxicité de l'O2, dessiccation sur les terres et coûts métaboliques de
   chaque fonction. La toxicité de l'O2 est calculée par cellule. Près des sources hydrothermales, les
   fluides réduits gardent des refuges anoxiques ; et partout sous le fond marin, quelques centimètres de
@@ -383,27 +437,12 @@ Un génome compte 16 loci de 16 bits.
   remplacent les autres.
 * **Dispersion et transport.** Les organismes se dispersent entre cellules voisines, selon leur gène de
   dispersion, et sont transportés par les courants marins.
-* **Mutants individuels.** À chaque sous-pas, des mutants sont tirés (20 à 40 par Ma selon le préréglage,
-  davantage si le taux de mutation moyen est élevé) :
-  1. un parent est choisi en proportion de sa biomasse et de son propre taux de mutation, qui est un gène ;
-  2. le mutant naît dans une cellule où vit son parent, tirée en proportion de la biomasse du parent ;
-  3. son génome reçoit 1 + Poisson(0,5 + 3 × taux de mutation) bits inversés ; parfois, un gène d'enzyme
-     est dupliqué (8 %) ou copié depuis une souche de la même cellule (transfert horizontal, 20 %) ;
-  4. on calcule sa croissance par unité de biomasse dans cette cellule, face à la communauté qui y vit, et on
-     la compare à celle de la communauté : c'est sa valeur sélective relative m ;
-  5. un seul individu peut disparaître par malchance même s'il est meilleur. Sa lignée s'établit avec la
-     probabilité d'un processus de branchement, 1 − q, où q = exp(−m (1 − q)) : environ 2s pour un petit
-     avantage s (Haldane), 0 pour un désavantage. Un mutant neutre s'établit par dérive avec une probabilité
-     de 2 %, ce qui permet de traverser les plateaux du paysage adaptatif ;
-  6. s'il s'établit, il devient une souche de faible biomasse dans sa cellule. Sa propagation dans l'espèce
-     et sur la planète découle ensuite de la compétition et de la dispersion.
-
-  Les mutants testés ne sont qu'un échantillon : une vraie population produit à chaque génération toutes les
-  mutations ponctuelles possibles. Environ un mutant tiré sur dix s'établit.
-* **Spéciation.** Une souche fonde une nouvelle espèce quand elle s'écarte de 10 bits ou plus du fondateur de
+* **Mutations.** Voir la section 15 : à chaque pas, toutes les mutations accessibles aux principales lignées
+  sont évaluées dans leur environnement réel.
+* **Spéciation.** Une souche fonde une nouvelle espèce quand elle s'écarte de 12 bits ou plus du fondateur de
   son espèce. La phylogénie complète est conservée et chaque espèce reçoit un nom latin généré.
-* **Grandes transitions.** Elles sont détectées quand un phénotype atteint un seuil de biomasse : chimiotrophie,
-  méthanogenèse, photosynthèses, respiration, cellules complexes, multicellularité, tapis terrestres,
+* **Grandes transitions.** Elles sont détectées quand un phénotype atteint un seuil de biomasse : chaque
+  nouveau métabolisme (sous son nom chimique), la fixation du carbone, les cellules complexes, multicellularité, tapis terrestres,
   plantes, animaux et grands animaux. Les plus complexes exigent de l'oxygène.
 * **Extinctions.** Un impact ou un changement climatique brutal peut tuer une grande partie des espèces.
   Lors d'un hiver d'impact, les petits organismes résistent bien mieux que les grands ; la chronique
@@ -518,9 +557,20 @@ vivante est **un seul individu**.
   nombre est tiré au hasard (loi de Poisson) : les petites populations peuvent disparaître par malchance.
 
 **Mutations** (`_mutate_neighbors`, tous régimes). Pour les lignées principales (au moins 0,5 % de la
-biomasse, dix au plus), **toutes** les mutations possibles sont évaluées dans les cellules où elles vivent :
-les 256 mutations ponctuelles, les 20 duplications de gènes d'enzymes, et le transfert horizontal de chaque
-gène d'enzyme des voisines. Pour la mutation j de la souche p dans la cellule c :
+biomasse, dix au plus), **toutes** les mutations accessibles sont évaluées dans les cellules où elles vivent.
+Avec μ_b le taux par bit :
+
+* chaque bit des traits quantitatifs (taux μ_b) ;
+* **escalade** : pour un gène déjà actif, un bit corrigé vers le motif (taux μ_b × d) ;
+* **tunnel** : un gène à k ≤ 8 bits du rayon d'activité d'un motif y entre par k mutations simultanées
+  (taux μ_b^k × C(d, k), où C(d, k) compte les chemins), sur place ou sur une **copie dupliquée** qui
+  garde l'original ;
+* **délétion** d'un gène ;
+* **transfert horizontal** d'un gène actif d'une voisine ;
+* **naissance d'un gène** à partir d'ADN non codant, qui tombe par hasard dans le rayon d'un motif (taux
+  μ × 1 % × 10⁻²⁷ à 10⁻²¹).
+
+Pour la mutation j de la souche p dans la cellule c :
 
 * son avantage est s = g_mutant / ḡ − 1, calculé avec les ressources et la consommation réelles de la cellule ;
 * sa probabilité de fixation est celle de Kimura, u = (1 − e^(−2s)) / (1 − e^(−2Ns)) ;
@@ -535,15 +585,19 @@ plus une mutation neutre par lignée et par pas remplace son génotype parent (d
 * **Pas courts.** Un mutant fixé démarre avec environ 1/s individus et se répand par la dynamique.
 * **Régime stable** (`step_stable`). Un balayage sélectif ne dure que quelques années : le mutant prend
   directement la place de son parent là où il est meilleur, puis l'écologie revient à l'équilibre (dispersion
-  et compétition répétées).
+  et compétition répétées). Les balayages s'enchaînent en **manches** : chaque manche dure le temps d'attente
+  des mutations retenues (tiré dans une loi exponentielle de taux Λ / durée du pas) plus celui de leur
+  balayage, ≈ 2 ln(N s) / s générations. On enchaîne les manches, jusqu'à 40, tant qu'il reste du temps dans le
+  pas et qu'une mutation d'avantage s ≥ 1 % s'est fixée. Une enzyme peut ainsi être affinée bit après bit
+  pendant un long pas, sans que la durée du pas fixe le nombre de mutations successives.
 
-**Conséquence importante.** Avec des populations de 10²⁵ microbes, toutes les mutations ponctuelles
-apparaissent en permanence, et les innovations accessibles en une ou deux mutations surviennent en quelques
-semaines à quelques années. Sur la planète de test, la méthanogenèse apparaît après trois semaines, et la
-photosynthèse oxygénique après une dizaine d'années. C'est la limite du génome actuel : des gènes de 16 bits,
-où une enzyme active n'est jamais qu'à quelques mutations de distance. Dans le vivant réel, l'espace des
-séquences est immense et une nouvelle fonction est beaucoup plus difficile à trouver. L'étape suivante
-prévue, des fonctions issues de la chimie propre à chaque planète, doit corriger cela.
+**Conséquence.** Avec 10²⁵ microbes, toutes les mutations ponctuelles apparaissent en permanence ; mais
+une fonction nouvelle demande de franchir plusieurs bits d'un coup, ce qui coûte μ_b^k. Les innovations
+s'étalent donc sur des dizaines à des centaines de millions d'années. Leur ordre dépend de la planète : de la
+distance entre familles de motifs, des rayons d'activité et des ressources disponibles. Sur une planète de
+test, la fermentation apparaît en une dizaine d'années (elle n'a besoin que d'une enzyme), la pompe lumineuse
+vers 30 Ma, les photosynthèses anoxygéniques entre 40 et 80 Ma, la fixation du carbone vers 60 Ma et la
+ferri-réduction vers 180 Ma ; la photosynthèse oxygénique, qui exige trois composants, peut ne jamais venir.
 
 ## 16. Fin de la planète
 

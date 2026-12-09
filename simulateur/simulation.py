@@ -30,7 +30,7 @@ import numpy as np
 
 from .accretion import run_accretion
 from .atmosphere import W_LAND_EARTH, Atmosphere
-from .biosphere import GUILDS, BioEnv, Biosphere
+from .biosphere import BioEnv, Biosphere
 from .climate import Climate
 from .config import RandomStreams, SimConfig
 from .constants import (AU, EARTH_OCEAN_MASS, L_SUN, M_EARTH, M_SUN, R_EARTH, R_SUN, RHO_SEAWATER,
@@ -52,6 +52,7 @@ EARTH_CONT_VOL = 7.0e15     # aire × épaisseur de la croûte continentale terr
 EARTH_Q_CORE = 0.066        # flux de chaleur à la limite noyau-manteau terrestre [W/m²]
 IMPACT_EPISODE_GAP_MYR = 10.0   # écart minimal entre deux épisodes déclenchés par un impact
 REGIME_NAMES = {"G": "géologique, sans vie", "A": "stable", "B": "populations", "C": "individus"}
+EARTH_SO2_MOL_MYR = 2.5e17     # dégazage volcanique de SO2 de la Terre (~ 15 Mt/an)
 BIO_FLUX_TAU_MYR = 30.0     # temps de réponse des flux biogéochimiques (nutriments, sédiments) [Ma]
 
 
@@ -95,6 +96,7 @@ class SimulationResult:
     fine: object = None
     clock: list = field(default_factory=list)
     paused: bool = False
+    guild_names: list = field(default_factory=list)
 
 
 class Simulation:
@@ -700,7 +702,8 @@ class Simulation:
                                 summary=summary, grid=self.grid, runtime_s=runtime,
                                 transitions=dict(self.bio.transitions) if self.bio else {},
                                 episodes=list(self.episodes) + ([self.episode.summary] if self.episode else []),
-                                fine=self.fine, clock=list(self.clock), paused=self._paused)
+                                fine=self.fine, clock=list(self.clock), paused=self._paused,
+                                guild_names=list(self.bio.guild_names) if self.bio else [])
 
     @staticmethod
     def _relax_fluxes(old, new, dt, tau=BIO_FLUX_TAU_MYR):
@@ -728,7 +731,8 @@ class Simulation:
                       coast=coast_oc.ravel().astype(float), f_o2=arep.f_o2, p_h2=arep.p_h2, uv=arep.uv_surface,
                       weathering_rel=arep.weathering_land / W_LAND_EARTH,
                       h2_supply=vrep.h2_mol_myr + vrep.co_mol_myr, reductant=reductant,
-                      u=(ocs.u.ravel() if ocs is not None else None), v=(ocs.v.ravel() if ocs is not None else None))
+                      u=(ocs.u.ravel() if ocs is not None else None), v=(ocs.v.ravel() if ocs is not None else None),
+                      p_co2=arep.p_co2, p_ch4=arep.p_ch4, so2_rel=vrep.so2_mol_myr / EARTH_SO2_MOL_MYR)
 
     def _abiogenesis(self, t, ev, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant):
         if self.bio is None:
@@ -948,8 +952,8 @@ class Simulation:
                        productivity=brep.productivity_rel, oxygenic=brep.oxygenic_rel, land_cover=brep.land_cover,
                        extinctions=brep.extinctions, originations=brep.originations,
                        mutants_tried=brep.mutants_tried, mutants_established=brep.mutants_established,
-                       **{f"guild_{i}": gb.get(name, 0.0) for i, name in enumerate(GUILDS)})
-            for k in ("T_opt", "size", "hetero", "resp", "oxygenic", "mutrate"):
+                       **{f"guild_{i}": gb.get(name, 0.0) for i, name in enumerate(self.bio.guild_names)})
+            for k in ("T_opt", "size", "hetero", "n_genes", "oxygenic", "mutrate"):
                 rec[f"trait_{k}"] = brep.mean_traits.get(k, np.nan)
         self.hist.record(**rec)
 
