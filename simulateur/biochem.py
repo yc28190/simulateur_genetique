@@ -17,8 +17,9 @@ Deux niveaux, à ne pas confondre :
   copie de gène pour une fonction voisine. Selon les tirages, une fonction est facile ou presque
   impossible à découvrir : chaque planète a son propre chemin évolutif.
 
-Un métabolisme demande tous ses composants : son activité est celle du composant le plus faible (le
-goulot du flux d'électrons). Deux étapes intermédiaires existent, comme dans le vivant :
+Un métabolisme demande tous ses composants, en série sur le flux d'électrons : son activité est n / Σ 1/a_i
+(Kacser et Burns 1973), proche de celle du composant le plus faible, mais chaque composant y contribue. Deux
+étapes intermédiaires existent, comme dans le vivant :
 
 * un photosystème seul peut pomper des protons avec la lumière (comme les rhodopsines microbiennes) : de
   l'énergie sans électrons à donner, donc sans fixation du carbone ;
@@ -252,7 +253,7 @@ class Biochemistry:
         return a.astype(np.float32)
 
     def reaction_activity(self, comp: np.ndarray) -> np.ndarray:
-        """Activité des réactions (S, R) : celle du composant requis le plus faible. Pour oxyder la matière
+        """Activité des réactions (S, R) : flux d'une chaîne d'enzymes en série, n / Σ 1/a_i. Pour oxyder la matière
         organique, l'enzyme de fermentation peut remplacer à moitié le transporteur (chaîne modulaire)."""
         comp = np.asarray(comp, dtype=np.float32).copy()
         org, fer = self.idx["transporteur_org"], self.idx["fermentation"]
@@ -265,10 +266,16 @@ class Biochemistry:
         single = getattr(self, "single_ps", None)
         if single is None:
             single = self.single_ps = self.req[:, ps_a] & ~self.req[:, ps_b]
-        big = np.where(self.req[None, :, :], comp[:, None, :], np.inf)
-        big_e = np.where(self.req[None, :, :], either[:, None, :], np.inf)
-        out = np.min(big, axis=2)
-        out[:, single] = np.min(big_e, axis=2)[:, single]
+        # Enzymes en série (Kacser et Burns 1973) : chacune oppose une « résistance » 1/a au flux, et le flux
+        # vaut n / Σ 1/a_i (1 si toutes sont parfaites, 0 s'il en manque une). Il est toujours compris entre
+        # l'activité de la plus faible et n fois celle-ci, mais améliorer n'importe laquelle l'augmente : il n'y
+        # a pas de plateau quand deux enzymes sont exactement aussi faibles l'une que l'autre.
+        n_req = self.req.sum(axis=1).astype(np.float64)
+        inv = np.where(self.req[None, :, :], 1.0 / np.maximum(comp[:, None, :].astype(np.float64), 1e-30), 0.0)
+        inv_e = np.where(self.req[None, :, :], 1.0 / np.maximum(either[:, None, :].astype(np.float64), 1e-30), 0.0)
+        out = n_req[None, :] / inv.sum(axis=2)
+        out[:, single] = (n_req[None, :] / inv_e.sum(axis=2))[:, single]
+        out[out < 1e-25] = 0.0
         return out.astype(np.float32)
 
 

@@ -90,3 +90,31 @@ def test_le_tunnel_franchit_un_col_d_organe():
     # premier pas neutre : la durée de vie de sa descendance est bornée (√(μ₂ π₂), puis Ne)
     T = float(tunnel_lifetime(0.0, 1e-6, 0.02, 1e8))
     assert 1e3 < T < 1e5
+
+
+def test_enzymes_en_serie_sans_plateau():
+    """Le flux d'une chaîne d'enzymes vaut n / Σ 1/a_i : améliorer n'importe laquelle l'augmente, même quand
+    deux enzymes sont exactement aussi faibles l'une que l'autre (plus de plateau à franchir par paire)."""
+    from simulateur.biochem import Biochemistry
+    bc = Biochemistry(np.random.default_rng(0))
+    ox = bc.oxygenic
+    w, ps_a, ps_b = bc.idx["transporteur_H2O"], bc.idx["photosystème_a"], bc.idx["photosystème_b"]
+    comp = np.zeros((4, bc.n_components), np.float32)
+    comp[:, ps_a] = 1.0
+    comp[:, [w, ps_b]] = [[0.25, 0.25], [0.33, 0.25], [0.25, 0.33], [0.0, 1.0]]
+    r = bc.reaction_activity(comp)[:, ox]
+    assert abs(r[0] - 3 / (1 + 4 + 4)) < 1e-6
+    assert r[1] > r[0] and r[2] > r[0]                   # chacune compte
+    assert r[3] == 0.0                                  # il en manque une : rien
+    full = np.ones((1, bc.n_components), np.float32)
+    assert abs(bc.reaction_activity(full)[0, ox] - 1.0) < 1e-6
+    # jamais moins que la plus faible, jamais plus que n fois celle-ci
+    rng = np.random.default_rng(1)
+    c = rng.uniform(0.01, 1.0, size=(50, bc.n_components)).astype(np.float32)
+    R = bc.reaction_activity(c)
+    plain = [k for k in range(bc.n_reactions) if not bc.single_ps[k] and bc.reactions[k].donor != "org"]
+    assert ox in plain
+    for k in plain:
+        a = c[:, bc.req[k]]
+        assert np.all(R[:, k] >= a.min(axis=1) * 0.999)
+        assert np.all(R[:, k] <= a.min(axis=1) * bc.req[k].sum() * 1.001)

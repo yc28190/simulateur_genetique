@@ -71,6 +71,7 @@ B_REFUGE = 0.05             # biomasse en dessous de laquelle une proie devient 
 DETRITUS_YIELD = 0.25       # rendement de la phagocytose de matière organique en particules
 TUNNEL_FIRST = 6            # premières mutations (neutres ou nuisibles) explorées par lignée et par manche
 TUNNEL_SAMPLE = 24          # secondes mutations tirées au hasard (en plus de celles du même élément)
+TUNNEL_DEFENSIVE = 0.5      # part des premières mutations tirées uniformément (échantillonnage défensif)
 S1_MAX = 0.1                # coût maximal d'une première mutation pour un franchissement de col
 GENE_COST_SILENT = 1e-6     # coût d'un gène silencieux chez une bactérie (copie de l'ADN seulement)
 MAX_BESTIARY = 24          # organismes dessinés au plus dans le bestiaire
@@ -1548,8 +1549,9 @@ class Biosphere:
     def _tunnels(self, st0, moves, s1, N, Ne, G_w, mu_g, cell, ctx, hv, gbar, rng, p=None):
         """Franchissement de cols par deux mutations successives (tunnel stochastique, voir popgen).
 
-        Les premières mutations neutres ou nuisibles (Ne s₁ ≤ 1, s₁ > −S1_MAX) sont tirées en proportion de
-        μ₁ × T(s₁) (le nombre de mutants de second ordre qu'elles laissent espérer). Pour chacune, on évalue les
+        Les premières mutations neutres ou nuisibles (Ne s₁ ≤ 1, s₁ > −S1_MAX) sont tirées pour moitié en
+        proportion de μ₁ × T(s₁) (le nombre de mutants de second ordre qu'elles laissent espérer), pour moitié
+        uniformément. Pour chacune, on évalue les
         mutations du génome intermédiaire qui touchent le même élément (gène, organe, trait), et un échantillon
         des autres (compté avec son poids). Renvoie des paires {s, make, comp1, comp2, lam} qui se produisent."""
         from .mutations import count_moves, enumerate_moves
@@ -1563,7 +1565,12 @@ class Biosphere:
         W = float(w.sum())
         if W <= 0:
             return []
-        firsts = rng.choice(len(moves), size=TUNNEL_FIRST, p=w / W)
+        # échantillonnage préférentiel « défensif » (Hesterberg 1995) : la moitié des tirages suit μ₁ T, l'autre
+        # moitié est uniforme. Le taux d'une paire dépend aussi de μ₂ π₂, inconnu avant l'évaluation : une
+        # première mutation peu probable mais suivie d'une seconde très avantageuse doit garder sa chance
+        # d'être examinée, sans quoi la saturation 1 − e^(−λ) sous-estimerait son franchissement.
+        q = (1.0 - TUNNEL_DEFENSIVE) * w / W + TUNNEL_DEFENSIVE * ok / float(ok.sum())
+        firsts = rng.choice(len(moves), size=TUNNEL_FIRST, p=q / q.sum())
         cand, meta = [], []
         for j in firsts:
             m1 = moves[int(j)]
@@ -1572,7 +1579,7 @@ class Biosphere:
             keep = min(1.0, TUNNEL_SAMPLE / max(count_moves(st1), 1))
             seconds = enumerate_moves(st1, mu_g, rng, births=True, focus=m1.obj, keep=keep)
             # poids de l'échantillonnage préférentiel de la première mutation
-            iw = W / (TUNNEL_FIRST * w[int(j)])
+            iw = 1.0 / (TUNNEL_FIRST * q[int(j)])
             for m2 in seconds:
                 cand.append(m2)
                 meta.append((int(j), m2, iw, st1.comp, st1.genome))
