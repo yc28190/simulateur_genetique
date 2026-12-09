@@ -625,7 +625,7 @@ def plot_bestiary(res, path, max_n=12):
     from .events import format_time
     best = [b for b in res.bestiary if b.get("organs")] or list(res.bestiary)
     if not best:
-        return False
+        return False                     # monde microbien : rien à dessiner
     best = sorted(best, key=lambda b: b["t"])[-max_n:]
     n = len(best)
     cols = min(n, 3)

@@ -1799,6 +1799,8 @@ class Biosphere:
         sp = self.species[self.strain_species[i]]
         if any(b["species"] == sp.name for b in book) or len(book) >= MAX_BESTIARY:
             return
+        if float(ph["n_cells"][i]) < 16 and int(ph["n_modules"][i]) == 0:
+            return                       # une cellule seule n'a pas de forme à dessiner
         mo = self.morph(ph)
         words = self._body_words(ph, i)
         book.append({"t": float(t), "why": why, "species": sp.name, "organization": self.organization(ph, i),
