@@ -120,7 +120,8 @@ class Biochemistry:
         self.rng = rng
         # ------------------------------------------------------------- composants enzymatiques
         names = ([f"transporteur_{d}" for d in DONOR_E] + [f"réductase_{a}" for a in ACCEPTOR_E]
-                 + ["fermentation", "fixation_C", "photosystème_a", "photosystème_b", "adhésine", "phagocytose"])
+                 + ["fermentation", "fixation_C", "photosystème_a", "photosystème_b", "adhésine", "phagocytose",
+                    "photorécepteur", "contractile", "biominéralisation"])
         self.component_names = names
         self.idx = {n: i for i, n in enumerate(names)}
         K = len(names)
@@ -151,6 +152,12 @@ class Biochemistry:
         # déformable). Leurs séquences sont sans parenté avec les enzymes.
         m["adhésine"] = rnd()
         m["phagocytose"] = rnd()
+        # protéines des organes : un photorécepteur parent des photosystèmes (une protéine qui capte la
+        # lumière peut servir à voir), une protéine contractile parente de la machinerie qui déforme la
+        # cellule pour englober (le muscle naît du squelette de la cellule), et la biominéralisation
+        m["photorécepteur"] = near(m["photosystème_a"], 10, 22)
+        m["contractile"] = near(m["phagocytose"], 10, 22)
+        m["biominéralisation"] = rnd()
         for n, x in m.items():
             motifs[self.idx[n]] = int_to_gene(x)
         self.motifs = motifs
@@ -159,6 +166,9 @@ class Biochemistry:
         self.fix = self.idx["fixation_C"]
         self.adhesion = self.idx["adhésine"]
         self.phago = self.idx["phagocytose"]
+        self.photoreceptor = self.idx["photorécepteur"]
+        self.contractile = self.idx["contractile"]
+        self.biomin = self.idx["biominéralisation"]
 
         # ------------------------------------------------------------------- réactions
         reactions = []

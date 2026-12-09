@@ -544,6 +544,106 @@ def plot_organization(res, path):
     return True
 
 
+def _draw_organism(ax, b):
+    """Silhouette schématique, de profil : l'avant à droite, le dos en haut. Les organes sont placés et
+    dimensionnés d'après leurs gènes (place le long et autour du corps, taille relative à la longueur)."""
+    from matplotlib.patches import Ellipse, Circle, Polygon, Wedge
+    L = 1.0
+    H = max(b["height"] / max(b["L"], 1e-30), 0.05)
+    body = Ellipse((0.0, 0.0), L, H, facecolor="#dcdcdc", edgecolor=INK2, lw=1.2, zorder=2)
+    ax.add_patch(body)
+    ext = [0.6, 0.6 * max(H, 0.4)]
+
+    def anchor(o):
+        x = 0.5 - o["pos"]                                         # avant (pos 0) à droite
+        dors = np.cos(2 * np.pi * o["angle"])
+        rx = np.sqrt(max(1.0 - (2 * x) ** 2, 0.0))
+        return x, dors * H / 2 * rx, dors
+
+    for o in b["organs"]:
+        x, y, dors = anchor(o)
+        rel = o["size"]
+        k = min(o["count"], 6)
+        if o["type"] == 0:                                         # œil
+            r = max(min(rel, 0.3) / 2, 0.012)
+            col = INK2 if o["dev"] < 0.75 else "#191919"
+            ax.add_patch(Circle((x, y * 0.8), r, facecolor="white" if o["dev"] < 0.25 else col,
+                                edgecolor="#191919", lw=0.8, zorder=4))
+            if o["dev"] >= 0.75:
+                ax.add_patch(Circle((x + r * 0.3, y * 0.8), r * 0.45, facecolor=SERIES[0], zorder=5))
+        elif o["type"] == 2:                                       # bouche
+            g = max(min(rel, 1.0) * 0.5, 0.02)
+            ax.add_patch(Wedge((x + 0.02, y * 0.3), g, -25, 25, facecolor="#191919" if o["dev"] > 0.3 else INK2,
+                               zorder=4))
+            if "dents" in o["name"]:
+                for t in np.linspace(-0.6, 0.6, 5):
+                    ax.plot([x + 0.02 + g * 0.6, x + 0.02 + g * 0.85], [y * 0.3 + t * g * 0.4] * 2, color="white",
+                            lw=1, zorder=5)
+        elif o["type"] == 1:                                       # appendice
+            l = min(rel, 2.0)
+            reps = [x + (j - (o["repeat"] - 1) / 2) * 0.08 for j in range(min(o["repeat"], 6))]
+            for xx in reps:
+                xs, ys, _ = xx, dors * H / 2 * np.sqrt(max(1.0 - (2 * xx) ** 2, 0.0)), dors
+                if "bras" in o["name"] or "tentacule" in o["name"]:
+                    dx, dy = 0.55 * l, -0.45 * l * (1 if dors <= 0 else -1)   # tourné vers la bouche
+                elif o["pos"] > 0.75 and abs(np.sin(2 * np.pi * o["angle"])) < 0.5 and dors > -0.5:
+                    dx, dy = -l, 0.0                                # queue : vers l'arrière
+                elif dors < -0.5:
+                    dx, dy = -0.15 * l, -l                          # patte : vers le bas
+                elif dors > 0.5:
+                    dx, dy = -0.3 * l, 0.8 * l                      # appendice dorsal
+                else:
+                    dx, dy = -0.6 * l, -0.5 * l                     # appendice latéral (vu de profil)
+                lw = 1.0 + 3.0 * o["power"]
+                ax.plot([xs, xs + dx], [ys, ys + dy], color=SERIES[1], lw=lw, solid_capstyle="round", zorder=3)
+                if o["paired"]:
+                    ax.plot([xs + 0.02, xs + 0.02 + dx], [ys, ys + dy], color=SERIES[1], lw=lw * 0.6, alpha=0.45,
+                            zorder=1)
+                ext[0] = max(ext[0], abs(xs + dx) + 0.05)
+                ext[1] = max(ext[1], abs(ys + dy) + 0.05)
+        elif o["type"] == 3:                                       # carapace
+            c = o["dev"] if o["dev"] > 0 else 0.3
+            th = np.linspace(np.pi * (0.5 - 0.5 * max(c, 0.2)), np.pi * (0.5 + 0.5 * max(c, 0.2)), 40)
+            ax.plot(0.5 * np.cos(th) * 1.02, H / 2 * np.sin(th) * 1.08, color="#7a5a2a", lw=3.5, zorder=3)
+        elif o["type"] == 4:                                       # branchies
+            for j in range(4):
+                ax.plot([x - j * 0.015] * 2, [y * 0.5 - 0.03, y * 0.5 + 0.03], color=SERIES[7], lw=1, zorder=4)
+        elif o["type"] == 5:                                       # lame photosynthétique
+            l = min(rel, 2.0)
+            d = 1 if dors >= 0 else -1
+            ax.add_patch(Polygon([[x, y], [x - 0.25 * l, y + d * 0.5 * l], [x, y + d * l], [x + 0.25 * l, y + d * 0.5 * l]],
+                                 closed=True, facecolor=SERIES[2], alpha=0.7, edgecolor=SERIES[5], zorder=1))
+            ext[1] = max(ext[1], abs(y + d * l) + 0.05)
+    ax.set_xlim(-ext[0], max(ext[0], 0.7))
+    ax.set_ylim(-ext[1], ext[1])
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+
+def plot_bestiary(res, path, max_n=12):
+    """Bestiaire : silhouettes des organismes marquants, dessinées d'après leurs gènes d'organes."""
+    from .events import format_time
+    best = [b for b in res.bestiary if b.get("organs")] or list(res.bestiary)
+    if not best:
+        return False
+    best = sorted(best, key=lambda b: b["t"])[-max_n:]
+    n = len(best)
+    cols = min(n, 3)
+    rows = int(np.ceil(n / cols))
+    fig, axes = plt.subplots(rows, cols, figsize=(4.6 * cols, 3.6 * rows), constrained_layout=True, squeeze=False)
+    for ax in axes.ravel():
+        ax.axis("off")
+    for ax, b in zip(axes.ravel(), best):
+        _draw_organism(ax, b)
+        ax.set_title(f"{b['species']}\n{b['organization']}, {b['words']['taille']}, {b['words']['masse']} "
+                     f"({format_time(b['t'])})", fontsize=9, loc="left")
+    fig.suptitle(f"{res.planet_name} — bestiaire (profil, avant à droite, dos en haut ; organes à l'échelle du "
+                 f"corps)", x=0.01, ha="left", fontsize=12, fontweight="bold")
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return True
+
+
 def plot_clock(res, path):
     """L'horloge adaptative : longueur de chaque pas au fil du temps, selon le régime."""
     if not res.clock:
@@ -678,6 +778,10 @@ def render_all(res, outdir, animation=True):
     p = os.path.join(outdir, "organisation.png")
     if plot_organization(res, p):
         files["organisation"] = p
+    if getattr(res, "bestiary", None):
+        p = os.path.join(outdir, "bestiaire.png")
+        if plot_bestiary(res, p):
+            files["bestiaire"] = p
     p = os.path.join(outdir, "accretion.png")
     if plot_accretion(res, p):
         files["accretion"] = p

@@ -27,6 +27,11 @@ modèles physiques et chimiques simplifiés mais quantitatifs :
   système de transport interne sont des traits comme les autres. La diffusion limite la taille (d'autant plus
   que l'oxygène ou les nutriments manquent) ; la prédation selon la taille pousse à grandir. Aucun seuil
   d'oxygène n'est imposé pour la multicellularité ou les animaux ;
+* **des organismes qui ont une forme** : un tronc (allongement, aplatissement) et des organes positionnés,
+  dimensionnés et plus ou moins développés (yeux, appendices, bouches, carapaces, branchies, frondes). Leur
+  utilité se calcule par la physique : traînée et puissance musculaire pour la nage, résistance des pattes
+  pour la marche, optique pour la vue, distance à la bouche pour saisir. Un bras de 1 cm derrière le genou
+  ne sert à rien ; le rapport dessine les organismes marquants ;
 * **des individus et des lignées** : la première population est simulée cellule par cellule, avec des
   mutations tirées au hasard à chaque division ; des individus sont suivis de leur naissance à leur mort
   (croissance, courants, prédateurs) ; chaque mutation établie est enregistrée, et l'ascendance de tout
@@ -208,6 +213,7 @@ simulateur/
   prebiotic.py    chimie artificielle de polymères, détection d'ensembles autocatalytiques (RAF)
   biochem.py      chimie redox universelle et protéines propres à chaque planète (motifs, rayons d'activité)
   genetics.py     génomes de taille variable (traits + gènes de 128 bits), carte génotype-phénotype, plan du corps
+  morphology.py   forme du corps et organes : nage, marche, vue, saisie, morsure, carapace, branchies, lumière
   lineage.py      registre des lignées : chaque mutation établie, ascendances
   individuals.py  première population cellule par cellule, vies d'individus
   biosphere.py    écologie, sélection, spéciation, phylogénie, rétroactions sur la planète
@@ -257,8 +263,8 @@ grandeur, pas les détails. Par exemple :
   sont des choix ; elles fixent la vitesse des innovations (des dizaines à des centaines de millions
   d'années) ;
 * les cycles du soufre et du fer se ferment entre organismes, mais ne modifient pas l'atmosphère ;
-* les corps sont des sphères sans tissus ni développement embryonnaire : la simulation invente des tailles,
-  des organisations et des modes de vie, pas des formes animales ;
+* les corps sont des ellipsoïdes portant des organes, sans développement embryonnaire ni anatomie interne :
+  la forme et les organes sont calculés par des lois physiques simples, et les dessins restent schématiques ;
 * l'océan est une seule couche ;
 * la génétique est abstraite : des gènes de 128 bits, pas de l'ADN ni de vraies protéines ;
 * la chimie prébiotique utilise un alphabet de deux lettres.

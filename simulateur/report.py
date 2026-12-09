@@ -173,6 +173,7 @@ def write_html(res, outdir, images: dict, data_files: dict):
     order = [("series", "Histoire de la planète"), ("relief", "La surface au fil du temps"),
              ("cartes_apogee", "Instantané au maximum de vie"), ("cartes_finales", "État final"),
              ("phylogenie", "Arbre du vivant"), ("organisation", "Taille des organismes"),
+             ("bestiaire", "Bestiaire"),
              ("geophysique", "Géophysique et orbite"),
              ("accretion", "Formation par accrétion"), ("animation", "Animation")]
     for key, title in order:
@@ -204,6 +205,14 @@ def write_html(res, outdir, images: dict, data_files: dict):
             parts.append(f"<h2>Premier épisode, en détail</h2><img src='{e(rel(images['episode_1']))}' "
                          f"alt='premier épisode'>")
 
+    if getattr(res, "bestiary", None):
+        parts.append("<h2>Formes des organismes marquants</h2><table><tr><th>espèce</th><th>date</th>"
+                     "<th>organisation</th><th>taille, masse</th><th>corps et organes</th></tr>")
+        for b in sorted(res.bestiary, key=lambda b: b["t"]):
+            parts.append(f"<tr><td><em>{e(b['species'])}</em></td><td class='n'>{e(format_time(b['t']))}</td>"
+                         f"<td>{e(b['organization'])}</td><td>{e(b['words']['taille'])}, {e(b['words']['masse'])}</td>"
+                         f"<td>{e(b['words'].get('corps', ''))}</td></tr>")
+        parts.append("</table>")
     secs = life_sections(res)
     if secs:
         parts.append("<h2>Individus et lignées</h2><p>La première population est simulée cellule par cellule, "

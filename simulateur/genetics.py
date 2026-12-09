@@ -22,7 +22,7 @@ coûte un peu d'énergie à copier.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -32,12 +32,12 @@ GENE_WORDS = 2                  # un gène = deux mots de 64 bits
 
 # loci des traits quantitatifs
 (T_OPT, T_WIDTH, HETERO, O2_TOL, DESICC, UV_PROT, CELL_SIZE, DISPERSAL, MUTRATE, NUTRIENT,
- COLONY, VASCULAR) = range(12)
+ COLONY, VASCULAR, ELONG, FLAT, NERVE) = range(15)
 SIZE = CELL_SIZE                # ancien nom
-N_TRAITS = 12
+N_TRAITS = 15
 TRAIT_NAMES = ["T_opt", "largeur_T", "assimilation", "tolérance_O2", "résistance_dessiccation",
                "protection_UV", "taille_cellule", "dispersion", "taux_mutation", "efficacité_nutriments",
-               "programme_colonie", "transport_interne"]
+               "programme_colonie", "transport_interne", "allongement", "aplatissement", "système_nerveux"]
 
 # organisation du corps
 CELL_RADIUS_MIN = 0.5e-6        # rayon d'une petite cellule [m] (bactérie)
@@ -85,23 +85,35 @@ def gene_distance(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return popcount64(a[:, None, 0] ^ b[None, :, 0]) + popcount64(a[:, None, 1] ^ b[None, :, 1])
 
 
+def _no_modules():
+    from .morphology import MOD_FIELDS
+    return np.zeros((0, MOD_FIELDS), dtype=np.uint16)
+
+
 @dataclass
 class Genome:
     traits: np.ndarray          # (N_TRAITS,) uint16
     genes: np.ndarray           # (n, 2) uint64 : n gènes de 128 bits, n variable
+    modules: np.ndarray = field(default_factory=_no_modules)   # (k, 7) uint16 : gènes d'organes
 
     def copy(self) -> "Genome":
-        return Genome(self.traits.copy(), self.genes.copy())
+        return Genome(self.traits.copy(), self.genes.copy(), self.modules.copy())
 
     def key(self) -> bytes:
-        """Identité du génotype (l'ordre des gènes n'importe pas)."""
+        """Identité du génotype (l'ordre des gènes et des organes n'importe pas)."""
         g = self.genes.reshape(-1, GENE_WORDS)
         order = np.lexsort((g[:, 1], g[:, 0])) if len(g) else np.arange(0)
-        return self.traits.tobytes() + g[order].tobytes()
+        m = self.modules
+        mo = np.lexsort(m.T[::-1]) if len(m) else np.arange(0)
+        return self.traits.tobytes() + g[order].tobytes() + b"|" + m[mo].tobytes()
 
     @property
     def n_genes(self) -> int:
         return int(self.genes.shape[0])
+
+    @property
+    def n_modules(self) -> int:
+        return int(self.modules.shape[0])
 
 
 def decode_traits(traits: np.ndarray) -> dict:
@@ -120,6 +132,9 @@ def decode_traits(traits: np.ndarray) -> dict:
         "nutrient": q[:, NUTRIENT],
         "colony": q[:, COLONY],
         "vascular": q[:, VASCULAR],
+        "elong": q[:, ELONG],
+        "flat": q[:, FLAT],
+        "nerve": q[:, NERVE],
     }
 
 
@@ -163,7 +178,22 @@ def decode(genomes: list, biochem) -> dict:
         if g.n_genes:
             comp[i] = biochem.gene_activity(g.genes).max(axis=0)
     ph["n_genes"] = n_genes
+    ph["modules"], ph["n_modules"] = pack_modules([g.modules for g in genomes])
     return complete(ph, comp, biochem)
+
+
+def pack_modules(mod_list):
+    """Organes de plusieurs génomes dans un tableau (S, MAX_MODULES, 7) complété par des zéros."""
+    from .morphology import MAX_MODULES, MOD_FIELDS
+    S = len(mod_list)
+    out = np.zeros((S, MAX_MODULES, MOD_FIELDS), dtype=np.uint16)
+    n = np.zeros(S, dtype=np.int64)
+    for i, m in enumerate(mod_list):
+        k = min(len(m), MAX_MODULES)
+        if k:
+            out[i, :k] = m[:k]
+        n[i] = k
+    return out, n
 
 
 def complete(ph: dict, comp: np.ndarray, biochem) -> dict:
@@ -172,6 +202,10 @@ def complete(ph: dict, comp: np.ndarray, biochem) -> dict:
     ph["react"] = biochem.reaction_activity(comp)
     ph.update(body_plan(ph, comp[:, biochem.adhesion]))
     ph["phago"] = comp[:, biochem.phago]
+    if "modules" not in ph:
+        from .morphology import MAX_MODULES, MOD_FIELDS
+        ph["modules"] = np.zeros((len(comp), MAX_MODULES, MOD_FIELDS), dtype=np.uint16)
+        ph["n_modules"] = np.zeros(len(comp), dtype=np.int64)
     return ph
 
 
@@ -179,7 +213,7 @@ def distance(a: Genome, b: Genome) -> int:
     """Distance génétique : bits différents des traits, plus, pour chaque gène, la distance au gène le plus
     proche de l'autre génome (moyenne des deux sens), plafonnée à 16 bits par gène, plus 2 par gène
     d'écart de taille (une duplication différencie deux lignées)."""
-    d = int(POPCOUNT16[a.traits ^ b.traits].sum())
+    d = int(POPCOUNT16[a.traits ^ b.traits].sum()) + _module_distance(a.modules, b.modules)
     if a.n_genes == 0 and b.n_genes == 0:
         return d
     if a.n_genes == 0 or b.n_genes == 0:
@@ -187,6 +221,27 @@ def distance(a: Genome, b: Genome) -> int:
     m = gene_distance(a.genes, b.genes)
     gd = 0.5 * (np.minimum(m.min(axis=1), 16).sum() + np.minimum(m.min(axis=0), 16).sum())
     return d + int(round(gd)) + 2 * abs(a.n_genes - b.n_genes)
+
+
+def _module_distance(ma, mb) -> int:
+    """Distance entre listes d'organes : bits différents des organes appariés (même type, places voisines,
+    plafonnés à 16 chacun), plus 16 par organe en plus ou en moins."""
+    if len(ma) == 0 and len(mb) == 0:
+        return 0
+    d = 0
+    used = set()
+    for row in ma:
+        best, bj = 16, None
+        for j, other in enumerate(mb):
+            if j in used or other[0] != row[0]:
+                continue
+            x = int(POPCOUNT16[row[1:] ^ other[1:]].sum())
+            if x < best:
+                best, bj = x, j
+        if bj is not None:
+            used.add(bj)
+        d += best if bj is not None else 16
+    return d + 16 * (len(mb) - len(used))
 
 
 def genome_from_sequences(seqs, rng, n_genes: int = 4) -> Genome:
@@ -210,4 +265,7 @@ def genome_from_sequences(seqs, rng, n_genes: int = 4) -> Genome:
 
 
 def genome_to_string(g: Genome) -> str:
-    return "".join(f"{int(x):04x}" for x in g.traits) + ":" + ".".join(f"{gene_to_int(x):032x}" for x in g.genes)
+    s = "".join(f"{int(x):04x}" for x in g.traits) + ":" + ".".join(f"{gene_to_int(x):032x}" for x in g.genes)
+    if g.n_modules:
+        s += ":" + ".".join("".join(f"{int(x):04x}" for x in row) for row in g.modules)
+    return s

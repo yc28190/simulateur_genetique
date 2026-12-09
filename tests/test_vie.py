@@ -257,3 +257,89 @@ def test_premiere_population_individu_par_individu_et_lignees():
     from simulateur.individuals import biography
     b = biography(bio, int(np.argmax(bio.B.sum(axis=1))), env, np.random.default_rng(0), 4.0)
     assert b is not None and b["lines"][0][1].startswith("Naissance") and "Fin" in b["lines"][-1][1]
+
+
+# ================================================================ organes : forme et physique
+def _organism(rows, mass=1.0, elong=0.55, bm=1.0, ct=1.0, pr=1.0):
+    from simulateur.morphology import MOD_FIELDS, body_functions
+    mods, n = gen.pack_modules([np.array(rows, np.uint16).reshape(-1, MOD_FIELDS)])
+    ph = {"mass": np.array([mass]), "n_cells": np.array([mass / 1e-12]), "elong": np.array([elong]),
+          "flat": np.array([0.1]), "nerve": np.array([0.6]), "modules": mods, "n_modules": n,
+          "cell_radius": np.array([6e-6])}
+    return body_functions(ph, {"photo": np.array([pr]), "contract": np.array([ct]), "biomin": np.array([bm])})
+
+
+def _organ(t, pos, ang, size_rel, dev, power=0.5, paired=0, repeat=1):
+    from simulateur import morphology as mo
+    r = np.zeros(mo.MOD_FIELDS, np.uint16)
+    r[mo.MOD_TYPE] = t
+    r[mo.MOD_POS] = gen.gray_encode(pos)
+    r[mo.MOD_ANGLE] = gen.gray_encode(ang)
+    r[mo.MOD_SIZE] = gen.gray_encode((np.log10(size_rel) + 3) / 3.3)
+    r[mo.MOD_DEV] = gen.gray_encode(dev)
+    r[mo.MOD_POWER] = gen.gray_encode(power)
+    r[mo.MOD_FLAGS] = paired | ((repeat - 1) << 1)
+    return r
+
+
+def test_la_place_et_la_taille_des_organes_comptent():
+    from simulateur.morphology import EYE, LIMB, MOUTH
+    base = [_organ(MOUTH, 0.02, 0.0, 0.12, 0.8), _organ(EYE, 0.1, 0.25, 0.05, 0.9, paired=1),
+            _organ(LIMB, 0.95, 0.0, 0.3, 0.3, power=0.8)]
+    fish = _organism(base)
+    # un bras près de la bouche saisit ; le même bras d'un centimètre à l'arrière du corps ne sert à rien
+    near = _organism(base + [_organ(LIMB, 0.1, 0.5, 0.3, 0.6, paired=1)])
+    far = _organism(base + [_organ(LIMB, 0.8, 0.5, 0.02, 0.6, paired=1)])
+    assert near["grasp"][0] > 0.3 and far["grasp"][0] < 0.01
+    # des yeux à l'arrière voient moins loin devant ; une simple tache voit à peine plus loin que l'odorat
+    rear_eyes = _organism([base[0], _organ(EYE, 0.9, 0.25, 0.05, 0.9, paired=1), base[2]])
+    patch = _organism([base[0], _organ(EYE, 0.1, 0.25, 0.05, 0.1, paired=1), base[2]])
+    assert rear_eyes["R_fwd_w"][0] < 0.5 * fish["R_fwd_w"][0]
+    assert patch["R_fwd_w"][0] < 0.2 * fish["R_fwd_w"][0]
+    # sans nageoire à l'arrière ou avec un corps rond, on nage moins vite
+    no_tail = _organism(base[:2])
+    sphere = _organism(base, elong=0.0)
+    assert no_tail["v_water"][0] < 0.9 * fish["v_water"][0] and sphere["v_water"][0] < 0.3 * fish["v_water"][0]
+    # marcher : des pattes sous le ventre ; un corps mou s'affaisse hors de l'eau
+    legs = base + [_organ(LIMB, 0.5, 0.5, 0.4, 0.7, 0.8, paired=1, repeat=2)]
+    walker = _organism(legs)
+    soft = _organism(legs, bm=0.0)
+    assert walker["v_land"][0] > 20 * fish["v_land"][0]
+    assert soft["land_support"][0] < 0.2 < walker["land_support"][0]
+    # la bouche borne la taille des proies ; une mâchoire minéralisée mord bien mieux
+    assert fish["prey_mass_max"][0] < fish["mass_tot"][0]
+    assert soft["bite"][0] < 0.2 * walker["bite"][0]
+
+
+def test_capture_selon_les_organes():
+    att = {"v": np.array([1.0, 1.0]), "Rf": np.array([10.0, 10.0]), "grasp": np.array([0.0, 0.0]),
+           "bite": np.array([0.1, 0.9]), "lpmax": np.array([0.0, 0.0]), "lm": np.array([1.0, 1.0])}
+    prey = {"v": np.array([0.5, 0.5, 3.0, 0.5]), "Rv": np.array([5.0, 5.0, 5.0, 5.0]),
+            "armor": np.array([0.0, 0.8, 0.0, 0.0]), "lm": np.array([-2.0, -2.0, -2.0, 1.5])}
+    c = Biosphere.capture(att, prey)
+    assert c[0, 0] > c[0, 2]                  # une proie rapide s'échappe
+    assert c[0, 1] < 0.5 * c[0, 0]            # une carapace protège d'une mâchoire faible…
+    assert c[1, 1] > 2.0 * c[0, 1]            # …moins d'une mâchoire à dents
+    assert c[0, 3] == 0.0                     # trop gros pour la bouche
+
+
+def test_mutations_d_organes():
+    g = SphericalGrid(12, 24)
+    bio = Biosphere(g, np.random.default_rng(3), NameGenerator(np.random.default_rng(4)))
+    bio.set_cell_area(_area(g))
+    env = _env(g)
+    bio.seed(0.0, 0, "vent", 330.0, ["ABBABA", "BAABAB", "AABBBA"], env, expression=0.4)
+    if not bio.alive:
+        return
+    from simulateur.morphology import EYE
+    g0 = bio.genomes[0]
+    g1 = bio._make_genome(g0, ("mod_birth", None, _organ(EYE, 0.1, 0.25, 0.05, 0.2)))
+    assert g1.n_modules == g0.n_modules + 1 and g1.key() != g0.key()
+    row = g1.modules[-1].copy()
+    row[4] ^= np.uint16(1 << 15)
+    g2 = bio._make_genome(g1, ("module", g1.n_modules - 1, row))
+    from simulateur.lineage import describe_mutation
+    kind, text, major = describe_mutation(bio.biochem, gen, g1, g2, ("module", g1.n_modules - 1, row),
+                                          np.zeros(1), np.zeros(1))
+    assert kind == "organe" and "œil" in text and "développement" in text
+    assert gen.distance(g0, g1) >= 16

@@ -25,6 +25,10 @@ KINDS = {
     "naissance": "naissance d'un gène",
     "perte": "perte d'un gène",
     "recolonisation": "recolonisation depuis la croûte",
+    "organe": "organe modifié",
+    "organe_nouveau": "naissance d'un organe",
+    "organe_dupliqué": "duplication d'un organe",
+    "organe_perdu": "perte d'un organe",
 }
 
 
@@ -120,6 +124,9 @@ def describe_mutation(biochem, gen, g0, g1, make, comp0, comp1, ph0=None, ph1=No
     """
     names = [n.replace("_", " ") for n in biochem.component_names]
     kind = make[0]
+    if kind in ("module", "mod_del", "mod_dup", "mod_birth"):
+        from .morphology import describe_module_change
+        return describe_module_change(g0, make)
     dcomp = np.asarray(comp1, dtype=float) - np.asarray(comp0, dtype=float)
     k_best = int(np.argmax(np.abs(dcomp))) if dcomp.size else 0
     func = bool(dcomp.size and abs(dcomp[k_best]) > 0.1)

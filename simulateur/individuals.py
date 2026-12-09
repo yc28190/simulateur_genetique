@@ -54,20 +54,20 @@ def _mutate_random(genome: gen.Genome, n_mut: int, rng, P_DUP: float, P_DEL: flo
         if u < P_DUP and g.n_genes:
             i = int(rng.integers(g.n_genes))
             new = g.genes[i].copy()
-            g = gen.Genome(g.traits.copy(), np.vstack([g.genes, new[None, :]]))
+            g = gen.Genome(g.traits.copy(), np.vstack([g.genes, new[None, :]]), g.modules.copy())
             makes.append(("add", new, "dup", None))
             continue
         if u < P_DUP + P_DEL and g.n_genes > 1:
             i = int(rng.integers(g.n_genes))
             makes.append(("del", i, g.genes[i].copy()))
-            g = gen.Genome(g.traits.copy(), np.delete(g.genes, i, axis=0))
+            g = gen.Genome(g.traits.copy(), np.delete(g.genes, i, axis=0), g.modules.copy())
             continue
         nb_tr = gen.N_TRAITS * gen.LOCUS_BITS
         b = int(rng.integers(nb_tr + g.n_genes * gen.GENE_BITS))
         if b < nb_tr:
             tr = g.traits.copy()
             tr[b // gen.LOCUS_BITS] ^= np.uint16(1 << (b % gen.LOCUS_BITS))
-            g = gen.Genome(tr, g.genes.copy())
+            g = gen.Genome(tr, g.genes.copy(), g.modules.copy())
             makes.append(("traits", tr))
         else:
             b -= nb_tr
@@ -75,7 +75,7 @@ def _mutate_random(genome: gen.Genome, n_mut: int, rng, P_DUP: float, P_DEL: flo
             genes = g.genes.copy()
             word, bit = divmod(k, 64)
             genes[i, word] ^= np.uint64(1) << np.uint64(bit)
-            g = gen.Genome(g.traits.copy(), genes)
+            g = gen.Genome(g.traits.copy(), genes, g.modules.copy())
             makes.append(("point", i))
     return g, makes
 
@@ -266,6 +266,12 @@ def biography(bio, i: int, env, rng, t: float, title: str = "") -> dict | None:
     lines.append((0.0, f"Mode de vie : {sp.guild}"
                        + (" ; il chasse aussi des proies plus petites que lui" if float(ph["phago"][i]) > 0.3 else "")
                        + "."))
+    if int(ph["n_modules"][i]) > 0:
+        mo = bio.morph(ph)
+        v = float(mo["v_water"][i] if bool(env.ocean[cell]) else mo["v_land"][i])
+        R = float(eff["m_Rf"][i])
+        lines.append((0.0, f"Corps : {bio.describe_body(ph, i)}. Il se déplace à {v * 100:.3g} cm/s et repère "
+                           f"ses proies ou ses prédateurs jusqu'à {R:.2g} m."))
     if neighbors:
         lines.append((0.0, f"Voisins les plus nombreux : {neighbors}."))
     # croissance ontogénétique (West 2001) : l'adulte (≈ 90 % de M) est atteint en environ un temps de génération
@@ -295,10 +301,10 @@ def biography(bio, i: int, env, rng, t: float, title: str = "") -> dict | None:
             path_cells.append(cell)
         # risques : prédateurs de sa taille, milieu défavorable, mort « naturelle »
         P = 0.0
-        if pr is not None and pr["W"].shape[0]:
-            lm_now = np.log10(max(m, 1e-18))
-            phi = bio.prey_window(pr["W_logm"] - lm_now)
-            P = float(phi @ pr["W"][:, cell])
+        if pr is not None and pr.get("cls") is not None:
+            me = bio._defense(eff, [i])
+            me["lm"] = np.array([np.log10(max(m, 1e-18))])           # un jeune est plus petit que l'adulte
+            P = float(bio.pressure_on(pr, me, np.array([cell]))[0, 0])
         h_pred = (1.0 - np.exp(-P)) * np.log(2.0) / tg * 3.0
         h_env = (1.0 - min(viab[cell] * 3.0, 1.0)) * 5.0 / tg
         h_nat = (0.02 if unicell else 0.3) / tg * (1.0 + (age / (4.0 * tg)) ** 3)
@@ -306,7 +312,7 @@ def biography(bio, i: int, env, rng, t: float, title: str = "") -> dict | None:
         if rng.uniform() < -np.expm1(-hz * dt):
             u = rng.uniform() * hz
             if u < h_pred:
-                cause = f"mangé par un prédateur ({_predator_name(bio, pr, cell, m, i)})"
+                cause = f"mangé par un prédateur ({_predator_name(bio, pr, eff, cell, m, i)})"
             elif u < h_pred + h_env:
                 cause = "tué par un milieu défavorable (" + _stress(bio, env, cell, ph, i) + ")"
             else:
@@ -353,11 +359,13 @@ def _neighbors(bio, cell, me):
     return ", ".join(names)
 
 
-def _predator_name(bio, pr, cell, m, me):
+def _predator_name(bio, pr, eff, cell, m, me):
     idx = pr["pred_idx"]
-    phi = bio.prey_window(pr["logm"][idx] - np.log10(max(m, 1e-18)))
-    phi[idx == me] = 0.0
-    k = int(idx[int(np.argmax(phi * pr["W_ind"][:, cell]))])
+    dfn = bio._defense(eff, [me])
+    dfn["lm"] = np.array([np.log10(max(m, 1e-18))])
+    cap = bio.capture(bio._attack(eff, idx), dfn)[:, 0]
+    cap[idx == me] = 0.0
+    k = int(idx[int(np.argmax(cap * pr["W_ind"][:, cell]))])
     return bio.species[bio.strain_species[k]].name
 
 

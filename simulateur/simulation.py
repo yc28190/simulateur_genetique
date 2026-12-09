@@ -101,6 +101,7 @@ class SimulationResult:
     biographies: list = field(default_factory=list)    # vies d'individus suivies
     genealogies: list = field(default_factory=list)    # ascendances jusqu'à la première cellule
     lineages: object = None                            # registre complet des lignées
+    bestiary: list = field(default_factory=list)       # formes des organismes marquants
 
 
 class Simulation:
@@ -718,6 +719,7 @@ class Simulation:
                                 founding=list(getattr(self, "founding_stories", [])),
                                 biographies=list(self.bio.biographies) if self.bio else [],
                                 genealogies=genealogies,
+                                bestiary=list(getattr(self.bio, "bestiary", [])) if self.bio else [],
                                 lineages=self.bio.lineages if self.bio else None)
 
     def _genealogies(self, n=3):
@@ -777,7 +779,8 @@ class Simulation:
                       weathering_rel=arep.weathering_land / W_LAND_EARTH,
                       h2_supply=vrep.h2_mol_myr + vrep.co_mol_myr, reductant=reductant,
                       u=(ocs.u.ravel() if ocs is not None else None), v=(ocs.v.ravel() if ocs is not None else None),
-                      p_co2=arep.p_co2, p_ch4=arep.p_ch4, so2_rel=vrep.so2_mol_myr / EARTH_SO2_MOL_MYR)
+                      p_co2=arep.p_co2, p_ch4=arep.p_ch4, so2_rel=vrep.so2_mol_myr / EARTH_SO2_MOL_MYR,
+                      gravity=float(self.bulk.gravity))
 
     def _abiogenesis(self, t, ev, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant):
         if self.bio is None:

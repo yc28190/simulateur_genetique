@@ -48,6 +48,8 @@ from math import comb
 from . import genetics as gen
 from .biochem import Biochemistry
 from .lineage import LineageBook, describe_mutation
+from .morphology import (MAX_MODULES, MOD_FIELDS, MOD_FLAGS, MOD_POS, MOD_ANGLE, MOD_POWER, MOD_SIZE,
+                         MOD_TYPE, N_ORGAN_TYPES, QUANT_FIELDS, body_functions, plural)
 from .names import NameGenerator
 
 SPECIATION_BITS = 12        # écart génétique (traits + gènes actifs) qui fonde une nouvelle espèce
@@ -67,8 +69,12 @@ EPS_BASE = 0.1              # rendement de transfert sans métabolisme organique
 PRED_MAX = 0.5              # gain maximal d'un prédateur par génération (satiété), relatif à sa biomasse
 B_REFUGE = 0.05             # biomasse en dessous de laquelle une proie devient difficile à trouver
 DETRITUS_YIELD = 0.25       # rendement de la phagocytose de matière organique en particules
+MAX_BESTIARY = 24          # organismes dessinés au plus dans le bestiaire
 MAX_BIOGRAPHIES = 12        # vies d'individus racontées au plus pendant une simulation
 PART_FRACTION = 0.3         # part de la matière organique libérée sous forme de particules (cellules mortes)
+TRAIT_LOW_BITS = 4          # bits de poids faible des traits non évalués (effet négligeable)
+MODULE_LOW_BITS = 8         # idem pour les champs des organes
+P_ORGAN_BIRTH = 0.002       # part des mutations qui font naître un organe (un repli, un bourgeon de tissu)
 GENE_COST = 0.001           # coût énergétique relatif d'un gène (copie, expression de base)
 COMPONENT_COST = 0.01       # coût d'une protéine pleinement exprimée (~1 % des ressources de la cellule)
 ASSIM_YIELD = 0.15          # rendement de l'assimilation directe de matière organique (sans enzyme)
@@ -105,6 +111,7 @@ class BioEnv:
     p_co2: float = 1e-3       # bar
     p_ch4: float = 0.0        # bar
     so2_rel: float = 1.0      # dégazage de soufre volcanique, relatif à la Terre
+    gravity: float = 9.81     # gravité de surface [m/s²] (porter son poids sur la terre ferme)
 
 
 def _onehot(idx, n):
@@ -223,6 +230,9 @@ class Biosphere:
         g.traits[gen.CELL_SIZE] = gen.gray_encode(0.0)
         g.traits[gen.COLONY] = gen.gray_encode(0.0)
         g.traits[gen.VASCULAR] = gen.gray_encode(0.0)
+        g.traits[gen.ELONG] = gen.gray_encode(0.0)
+        g.traits[gen.FLAT] = gen.gray_encode(0.0)
+        g.traits[gen.NERVE] = gen.gray_encode(0.0)
         self.alive = True
         self.extinct_time = None
         if self._cell_area is None:
@@ -312,7 +322,7 @@ class Biosphere:
         if genome.n_genes == 0:
             return genome
         act = self.biochem.gene_activity(genome.genes).max(axis=1)
-        return gen.Genome(genome.traits, genome.genes[act > 0])
+        return gen.Genome(genome.traits, genome.genes[act > 0], genome.modules)
 
     def _new_species(self, genome, ph, j, t, parent):
         sid = self.next_sid
@@ -478,10 +488,18 @@ class Biosphere:
             "f_o2": f_o2, "o2_av": o2_av, "ocean": ocean, "land": land, "nut_glob": nut_glob, "uv": env.uv,
             "R": R, "fA": fA, "fD": fD, "R_abio": R_abio, "fC": fC, "DC": DC,
             "T_eff": T_eff, "T_bad": (T_eff < 235.0) | (T_eff > 400.0),
+            "g": self._set_env_scalars(env, light, ocean | land),
+            # lumière moyenne des habitats (pour la vue)
+            "light_mean": float(np.mean(light[ocean | land])) if (ocean | land).any() else 1.0,
             # toxicité de l'O2 par cellule : les sources hydrothermales (fluides réduits) restent des refuges
             "o2_cell": f_o2 * np.where(ocean, 1.0 - 0.97 * np.clip(env.vents, 0.0, 1.0), 1.0),
             "R_h2_tot": R["H2"],
         }
+
+    def _set_env_scalars(self, env, light, hab):
+        self._g = float(getattr(env, "gravity", 9.81))
+        self._light = float(np.mean(light[hab])) if hab.any() else 1.0
+        return self._g
 
     @staticmethod
     def _ctx_cells(ctx: dict, cells) -> dict:
@@ -522,12 +540,17 @@ class Biosphere:
                 # un corps de plusieurs cellules : matrice d'adhésion, différenciation ; un système de
                 # transport interne (circulation, vaisseaux) n'existe que dans un corps multicellulaire
                 + 0.03 * multi + 0.15 * ph["vascular"] * multi)
+        # forme du corps et organes (voir morphology) : coûts, branchies, lumière captée, support du poids
+        prot = {"photo": comp[:, bc.photoreceptor], "contract": comp[:, bc.contractile],
+                "biomin": comp[:, bc.biomin]}
+        morph = body_functions(ph, prot, g=ctx.get("g", 9.81), light=ctx.get("light_mean", 1.0))
+        cost = cost + morph["cost"]
         f_cost = np.clip(1.0 - cost, 0.05, 1.0)
         # Limite de diffusion : un corps de rayon R consomme ∝ R³ mais ne reçoit ∝ R ; au-delà de la
         # longueur R_d = √(6 D C / q), son centre manque de substrat. q, la consommation par volume, baisse
         # avec la masse (loi de Kleiber, q ∝ M^-¼). Un système de transport interne raccourcit les distances.
         q = Q_BACTERIA * (ph["mass"] / 1e-15) ** -0.25
-        transport = 1.0 + VASCULAR_GAIN * ph["vascular"] ** 2 * multi
+        transport = (1.0 + VASCULAR_GAIN * ph["vascular"] ** 2 * multi) * morph["gills"]
         R_eff = np.maximum(ph["cell_radius"], ph["body_radius"] / transport)
         k_diff = (R_eff ** 2 * q / 6.0)[:, None]                      # f = 1 / (1 + k / (D C))
         DC = ctx["DC"]
@@ -577,7 +600,7 @@ class Biosphere:
         dry = 1.0 - (1.0 - ph["desicc"]) * (1.0 - big)
         uv_exp = (1.0 - uvp) * (1.0 - 0.8 * big)
         hab_oc = np.exp(-0.4 * ctx["uv"] * uv_exp)
-        hab_land = dry ** 3 * np.exp(-4.0 * ctx["uv"] * uv_exp)
+        hab_land = dry ** 3 * np.exp(-4.0 * ctx["uv"] * uv_exp) * morph["land_support"]
         Tc = ctx["T_eff"][None, :]
         theta = np.exp(-((Tc - ph["T_opt"][:, None]) / ph["T_width"][:, None]) ** 2)
         theta *= (1.0 - 0.4 * (ph["T_width"][:, None] - 4.0) / 36.0)
@@ -601,6 +624,9 @@ class Biosphere:
                 else:
                     fac = np.ones_like(ctx["fC"])
                 term = A[:, ri:ri + 1] * (r.yield_ * fac)[None, :].astype(np.float32) * fd(r)
+                if r.kind in ("photo", "pump"):
+                    # un gros corps s'ombrage lui-même : seule sa surface éclairée travaille
+                    term = term * morph["light_capture"].astype(np.float32)[:, None]
                 if r.donor not in ("org", "light"):
                     term = term * carb
                 e += term
@@ -613,9 +639,31 @@ class Biosphere:
         # toutes faites (acides aminés, lipides : rendement de base), et de l'énergie selon le métabolisme
         # qui la digère (la respiration aérobie est bien plus rentable que la fermentation)
         e_org = out["e_org"]
-        out["pred_w"] = (A_PRED * ph["phago"].astype(np.float32)[:, None] * F).astype(np.float32)
         out["eps"] = (EPS_BASE + (EPS_MAX - EPS_BASE) * e_org / (e_org + 0.5)).astype(np.float32)
         out["logm"] = np.log10(ph["mass"]).astype(np.float32)
+        # performances de chasse et de défense, dans le milieu où vit surtout la souche (eau ou terre)
+        oc = np.asarray(ctx["ocean"], dtype=np.float64)
+        if self.B.shape == (S, oc.size) and S:
+            bs = self.B.astype(np.float64)
+            wo = np.where(bs.sum(axis=1) > 0, bs @ oc / np.maximum(bs.sum(axis=1), 1e-300), oc.mean())
+        else:
+            wo = np.full(S, oc.mean() if oc.size else 1.0)
+        mix = (lambda w_, l_: wo * morph[w_] + (1.0 - wo) * morph[l_])
+        out["m_v"] = mix("v_water", "v_land").astype(np.float32)
+        out["m_Rf"] = mix("R_fwd_w", "R_fwd_l").astype(np.float32)
+        out["m_Rv"] = mix("R_vig_w", "R_vig_l").astype(np.float32)
+        out["m_grasp"] = morph["grasp"].astype(np.float32)
+        out["m_bite"] = morph["bite"].astype(np.float32)
+        out["m_armor"] = morph["armor"].astype(np.float32)
+        out["m_lpmax"] = np.log10(np.maximum(morph["prey_mass_max"], 1e-30)).astype(np.float32)
+        out["m_L"] = morph["L"].astype(np.float32)
+        # recherche des proies : vitesse et portée de détection, relatives à un organisme de même taille qui
+        # n'aurait que des cils et l'odorat
+        v_ref = morph["v_cilia"] * wo + np.minimum(0.2 * morph["L"], 0.02) * (1 - wo)
+        sigma = np.sqrt(np.maximum(out["m_v"] / np.maximum(v_ref, 1e-12), 0.0)
+                        * np.maximum(out["m_Rf"] / np.maximum(morph["R_chem"], 1e-12), 0.0))
+        out["m_sigma"] = np.clip(sigma, 0.5, 30.0).astype(np.float32)
+        out["pred_w"] = (A_PRED * (ph["phago"] * out["m_sigma"]).astype(np.float32)[:, None] * F).astype(np.float32)
         # parts de chaque métabolisme dans son canal (pour attribuer les produits), assimilation en dernier
         a = np.concatenate([A * bc.yields[None, :], (ASSIM_YIELD * ph["hetero"])[:, None]], axis=1)
         chan = np.concatenate([bc.react_channel, [bc.channels.index("org")]])
@@ -737,13 +785,52 @@ class Biosphere:
         same = (_onehot(inv, ub.size) @ Bn)[inv]            # biomasse des organismes de même taille
         return (Bn * same / (same + B_REFUGE)).astype(np.float32)
 
-    def _predation(self, Bn, eff):
-        """Prédation selon la taille : chaque prédateur (phagocytose) mange les organismes de sa fenêtre de
-        taille. Fraction de la proie j mangée : κ_j = 1 − exp(−P_j), où la pression P_j = Σ_i φ_ij w_i B_i
-        additionne les prédateurs i qui la ciblent. Le prédateur gagne ε × ce qu'il a mangé.
+    @staticmethod
+    def _attack(eff, idx=None):
+        """Performances de chasse d'un ensemble de souches (vitesse, portée, saisie, morsure, proie max)."""
+        sel = (lambda k: eff[k]) if idx is None else (lambda k: eff[k][idx])
+        return {"v": sel("m_v"), "Rf": sel("m_Rf"), "grasp": sel("m_grasp"), "bite": sel("m_bite"),
+                "lpmax": sel("m_lpmax"), "lm": sel("logm")}
 
-        La préférence φ ne dépend que des masses : prédateurs et proies sont regroupés par classe de taille
-        (dixième de décade), ce qui rend le calcul rapide même avec des centaines de souches.
+    @staticmethod
+    def _defense(eff, idx=None):
+        sel = (lambda k: eff[k]) if idx is None else (lambda k: eff[k][idx])
+        return {"v": sel("m_v"), "Rv": sel("m_Rv"), "armor": sel("m_armor"), "lm": sel("logm")}
+
+    @classmethod
+    def capture(cls, att, dfn):
+        """Probabilité qu'une rencontre se termine par une capture, (chasseurs, proies).
+
+        * poursuite : v_c² / (v_c² + (v_p × alerte)²), où l'alerte mesure si la proie détecte le chasseur
+          avant d'être détectée (portée de surveillance de la proie / portée de chasse du chasseur) ;
+        * tenue : une proie de plus d'un centième de la masse du chasseur doit être saisie (appendices
+          qui atteignent la bouche) ;
+        * morsure : une carapace résiste d'autant mieux que la mâchoire est faible ;
+        * bouche : la proie doit y entrer (taille maximale des proies) ;
+        * et la préférence de taille φ (rapport des masses).
+        """
+        va = np.asarray(att["v"], dtype=np.float64)[:, None]
+        vd = np.asarray(dfn["v"], dtype=np.float64)[None, :]
+        alert = np.clip(np.asarray(dfn["Rv"], dtype=np.float64)[None, :]
+                        / np.maximum(np.asarray(att["Rf"], dtype=np.float64)[:, None], 1e-12), 0.0, 1.5) / 1.5
+        p_catch = va ** 2 / (va ** 2 + (vd * alert) ** 2 + 1e-30)
+        L = np.asarray(att["lm"], dtype=np.float64)[:, None] - np.asarray(dfn["lm"], dtype=np.float64)[None, :]
+        p_hold = np.where(L < 2.0, 0.3 + 0.7 * np.asarray(att["grasp"], dtype=np.float64)[:, None], 1.0)
+        p_pierce = 1.0 / (1.0 + np.asarray(dfn["armor"], dtype=np.float64)[None, :]
+                          / (0.05 + np.asarray(att["bite"], dtype=np.float64)[:, None]))
+        gape = np.clip(1.0 + np.asarray(att["lpmax"], dtype=np.float64)[:, None]
+                       - np.asarray(dfn["lm"], dtype=np.float64)[None, :], 0.0, 1.0)
+        return (cls.prey_window(L) * p_catch * p_hold * p_pierce * gape).astype(np.float32)
+
+    def _predation(self, Bn, eff):
+        """Prédation : chaque prédateur (phagocytose) mange les organismes que sa taille, sa bouche, sa vitesse,
+        sa vue et ses appendices lui permettent d'attraper. Fraction de la proie j mangée par génération :
+        κ_j = 1 − exp(−P_j), où la pression P_j = Σ_i c_ij w_i B_i additionne les prédateurs i qui la ciblent
+        (c_ij : préférence de taille × probabilité de capture, voir ``capture``). Le prédateur gagne ε × ce qu'il
+        a mangé.
+
+        Les prédateurs semblables (même classe de masse, de bouche et de mobilité) sont regroupés, ce qui
+        garde le calcul rapide même avec des centaines de souches.
         """
         w = eff.get("pred_w")
         if w is None or w.shape[0] == 0:
@@ -751,27 +838,38 @@ class Biosphere:
         lm = eff["logm"]
         avail = self._prey_available(Bn, lm)
         preds = np.flatnonzero(w.max(axis=1) >= 1e-3)
+        dfn = self._defense(eff)
         if preds.size == 0:
             # aucun prédateur : un mutant prédateur trouverait toutes les proies intactes
             return {"eaten": None, "gain": None, "W": np.zeros((0, Bn.shape[1]), np.float32),
-                    "W_logm": np.zeros(0, np.float32), "ratio": avail, "logm": lm}
-        cls = np.round(np.asarray(lm, dtype=np.float64) * 10.0).astype(np.int64)
-        uq, q_of = np.unique(cls, return_inverse=True)              # classes de taille des proies
-        up, p_of = np.unique(cls[preds], return_inverse=True)       # classes des prédateurs
-        phi = self.prey_window((up[:, None] - uq[None, :]) / 10.0)  # (classe préd., classe proie)
+                    "cls": None, "ratio": avail, "logm": lm, "prey": dfn}
+        att_i = self._attack(eff, preds)
+        if preds.size <= 48:
+            p_of = np.arange(preds.size)
+            n_c = preds.size
+        else:
+            key = (np.round(att_i["lm"] * 10.0).astype(np.int64) * 100000
+                   + np.round(att_i["lpmax"] * 2.0).astype(np.int64) * 100
+                   + np.round(np.log10(np.maximum(att_i["v"], 1e-12)) * 2.0).astype(np.int64))
+            _, p_of = np.unique(key, return_inverse=True)
+            n_c = int(p_of.max()) + 1
         Bp = Bn[preds]
         Wi = (w[preds] * Bp).astype(np.float32)
+        oh_p = _onehot(p_of, n_c)
+        wt = oh_p * np.maximum(Wi.sum(axis=1), 1e-30)[None, :]
+        wt /= np.maximum(wt.sum(axis=1, keepdims=True), 1e-30)
+        att_c = {k: wt @ np.asarray(v, dtype=np.float64) for k, v in att_i.items()}   # moyennes des classes
+        cap = self.capture(att_c, dfn)                                # (classe de prédateurs, proie)
+        own = np.zeros_like(cap)
+        own[p_of, preds] = 1.0
+        cap = cap * (1.0 - (own > 0) * (oh_p.sum(axis=1, keepdims=True) == 1))   # pas d'autophagie
         eps = eff["eps"][preds]
-        oh_p = _onehot(p_of, up.size)
-        oh_q = _onehot(q_of, uq.size)
         for _ in range(2):
             Wb = oh_p @ Wi
-            Pq = phi.T @ Wb                                          # pression sur chaque classe de proies
-            P = Pq[q_of]
+            P = cap.T @ Wb                                            # pression sur chaque proie
             eaten = (avail * -np.expm1(-P)).astype(np.float32)
             ratio = np.where(P > 0, eaten / np.maximum(P, 1e-30), 0.0).astype(np.float32)
-            Rq = oh_q @ ratio
-            gp = (eps * Wi * (phi @ Rq)[p_of]).astype(np.float32)
+            gp = (eps * Wi * (cap @ ratio)[p_of]).astype(np.float32)
             # prédateur rassasié : au plus PRED_MAX de sa biomasse gagnée par génération ; il chasse moins
             sated = np.clip(PRED_MAX * Bp / np.maximum(gp, 1e-30), 0.0, 1.0)
             if float(sated.min()) >= 0.999:
@@ -781,8 +879,22 @@ class Biosphere:
         gainp[preds] = np.minimum(gp, PRED_MAX * Bp)
         # pour les mutants : proies restantes accessibles (là où aucun prédateur ne les presse, toutes)
         ratio = np.where(P > 0, ratio, avail).astype(np.float32)
-        return {"eaten": eaten, "gain": gainp, "W": Wb, "W_logm": (up / 10.0).astype(np.float32),
-                "ratio": ratio, "logm": lm, "pred_idx": preds, "W_ind": Wi}
+        return {"eaten": eaten, "gain": gainp, "W": Wb, "cls": att_c, "ratio": ratio, "logm": lm,
+                "prey": dfn, "pred_idx": preds, "W_ind": Wi, "cap": cap, "p_of": p_of}
+
+    def pressure_on(self, pr, dfn_m, cells):
+        """Pression de prédation subie par des organismes (défenses ``dfn_m``) dans des cellules : (n, cells)."""
+        if pr is None or pr.get("cls") is None or pr["W"].shape[0] == 0:
+            return np.zeros((len(dfn_m["lm"]), len(cells)))
+        cap = self.capture(pr["cls"], dfn_m)                         # (classe de prédateurs, organismes)
+        return cap.T.astype(np.float64) @ pr["W"][:, cells].astype(np.float64)
+
+    def feeding_on(self, pr, att_m, cells):
+        """Proies accessibles à des chasseurs (performances ``att_m``) dans des cellules : (n, cells)."""
+        if pr is None:
+            return np.zeros((len(att_m["lm"]), len(cells)))
+        cap = self.capture(att_m, pr["prey"])                        # (chasseurs, proies)
+        return cap.astype(np.float64) @ pr["ratio"][:, cells].astype(np.float64)
 
     def _harvest_fluxes(self, hv, eff, ctx):
         """Production de chaque métabolisme, produits recyclés (pas suivant), flux vers l'atmosphère."""
@@ -878,6 +990,9 @@ class Biosphere:
             return B
         dx_km = float(np.sqrt(cell_area.mean())) / 1e3
         speed = 10.0 ** (1.0 + 2.0 * ph["dispersal"])                    # km/an
+        if self._eff is not None and self._eff.get("m_v") is not None and len(self._eff["m_v"]) == S:
+            # un animal qui nage ou marche se déplace aussi de lui-même (2 % du temps en trajet)
+            speed = np.maximum(speed, self._eff["m_v"].astype(np.float64) * 3.156e7 / 1e3 * 0.02)
         frac = np.clip(speed * years / dx_km, 0.0, 1.0)                   # fraction de cellule parcourue
         n = int(np.ceil(frac.max() / 0.25)) if frac.max() > 0 else 0
         if n == 0:
@@ -1116,6 +1231,10 @@ class Biosphere:
         for i in picks:
             sid = self.strain_species[i]
             self._pending_bio.append((i, f"fin du suivi — {self.species[sid].name}"))
+        # bestiaire de fin : les corps les plus élaborés parmi les organismes qui comptent
+        score = ph["n_modules"] + np.log10(np.maximum(ph["mass"], 1e-18)) / 3.0
+        for i in [int(k) for k in np.argsort(-np.where(sig, score, -1e9))[:6] if sig[k]]:
+            self.add_to_bestiary(ph, i, t, "fin du suivi")
         self._write_biographies(t, limit=len(self.biographies) + n)
 
     def genealogy(self, i) -> dict:
@@ -1168,9 +1287,9 @@ class Biosphere:
             return 0
         order = [int(i) for i in np.argsort(-tot_s) if tot_s[i] >= 0.005 * total][:max_parents]
         K = bc.n_components
-        c_tr, c_comp, c_ng, c_rate, c_par, c_make = [], [], [], [], [], []
+        c_tr, c_comp, c_ng, c_rate, c_par, c_make, c_mod = [], [], [], [], [], [], []
 
-        def add(p, traits, comp, ng, rate, make):
+        def add(p, traits, comp, ng, rate, make, mods=None):
             if rate <= 0.0:
                 return
             c_tr.append(traits)
@@ -1179,6 +1298,7 @@ class Biosphere:
             c_rate.append(rate)
             c_par.append(p)
             c_make.append(make)
+            c_mod.append(self.genomes[p].modules if mods is None else mods)
 
         cells_of = {}
         for p in order:
@@ -1189,13 +1309,54 @@ class Biosphere:
             g = self.genomes[p]
             n = g.n_genes
             mu_g = float(mu[p])
-            mu_b = mu_g / (gen.N_TRAITS * gen.LOCUS_BITS + n * gen.GENE_BITS)
+            mu_b = mu_g / (gen.N_TRAITS * gen.LOCUS_BITS + n * gen.GENE_BITS
+                           + g.n_modules * MOD_FIELDS * gen.LOCUS_BITS)
             comp_p = ph["comp"][p]
+            # les bits de poids faible d'un trait ne changent presque rien : seuls les plus forts sont évalués
             for locus in range(gen.N_TRAITS):
-                for bit in range(gen.LOCUS_BITS):
+                for bit in range(TRAIT_LOW_BITS, gen.LOCUS_BITS):
                     tr = g.traits.copy()
                     tr[locus] ^= np.uint16(1 << bit)
                     add(p, tr, comp_p, n, mu_b, ("traits", tr))
+            # organes : chaque champ (place, angle, taille, développement, puissance), la symétrie et la
+            # répétition ; perte, duplication ; naissance d'un nouvel organe
+            mods = g.modules
+            km = len(mods)
+
+            def with_row(k, row):
+                m2 = mods.copy()
+                m2[k] = row
+                return m2
+
+            for k in range(km):
+                for f in QUANT_FIELDS:
+                    for bit in range(MODULE_LOW_BITS, gen.LOCUS_BITS):
+                        row = mods[k].copy()
+                        row[f] ^= np.uint16(1 << bit)
+                        add(p, g.traits, comp_p, n, mu_b, ("module", k, row), with_row(k, row))
+                row = mods[k].copy()
+                row[MOD_FLAGS] ^= np.uint16(1)
+                add(p, g.traits, comp_p, n, mu_b, ("module", k, row), with_row(k, row))
+                rep = (int(mods[k][MOD_FLAGS]) >> 1) & 7
+                for r2 in (rep - 1, rep + 1):
+                    if 0 <= r2 <= 7:
+                        row = mods[k].copy()
+                        row[MOD_FLAGS] = np.uint16((int(row[MOD_FLAGS]) & 1) | (r2 << 1))
+                        add(p, g.traits, comp_p, n, mu_b * 3, ("module", k, row), with_row(k, row))
+                add(p, g.traits, comp_p, n, mu_g * P_DEL / km, ("mod_del", k), np.delete(mods, k, axis=0))
+                if km < MAX_MODULES:
+                    add(p, g.traits, comp_p, n, mu_g * P_DUP / km, ("mod_dup", k, mods[k].copy()),
+                        np.vstack([mods, mods[k][None, :]]))
+            if km < MAX_MODULES:
+                for t_org in range(N_ORGAN_TYPES):
+                    row = np.zeros(MOD_FIELDS, dtype=np.uint16)
+                    row[MOD_TYPE] = t_org
+                    row[MOD_POS] = gen.gray_encode(rng.uniform())
+                    row[MOD_ANGLE] = gen.gray_encode(rng.uniform())
+                    row[MOD_SIZE] = gen.gray_encode(0.25)
+                    row[MOD_POWER] = gen.gray_encode(0.3)
+                    add(p, g.traits, comp_p, n, mu_g * P_ORGAN_BIRTH, ("mod_birth", None, row),
+                        np.vstack([mods, row[None, :]]))
             if n:
                 act = bc.gene_activity(g.genes)
                 D = bc.gene_distances(g.genes)
@@ -1244,6 +1405,7 @@ class Biosphere:
         comp = np.array(c_comp, dtype=np.float32)
         ph_c = gen.decode_traits(traits)
         ph_c["n_genes"] = np.array(c_ng, dtype=np.float32)
+        ph_c["modules"], ph_c["n_modules"] = gen.pack_modules(c_mod)
         ph_c = gen.complete(ph_c, comp, bc)
         rate = np.array(c_rate)
         par = np.array(c_par)
@@ -1270,13 +1432,13 @@ class Biosphere:
                 g_mut += e * e * R[None, :] / np.maximum(T[None, :], MUTANT_BIOMASS * e + 1e-300)
             pr = hv.get("pred")
             if pr is not None:
-                # le mutant subit les prédateurs de sa taille et, s'il est prédateur, mange les proies de
-                # sa fenêtre de taille
-                lm_m = eff_c["logm"][js]
-                phi_in = self.prey_window(pr["W_logm"][None, :] - lm_m[:, None])     # (mutant, classe préd.)
-                P_m = phi_in @ pr["W"][:, cc].astype(np.float64)
-                phi_out = self.prey_window(lm_m[:, None] - pr["logm"][None, :])    # (mutant, proie)
-                feed = phi_out @ pr["ratio"][:, cc].astype(np.float64)
+                # le mutant subit les prédateurs qui peuvent l'attraper et, s'il est prédateur, mange les
+                # proies qu'il peut attraper (taille, bouche, vitesse, vue, appendices, carapaces)
+                P_m = self.pressure_on(pr, self._defense(eff_c), cc)
+                hunters = np.flatnonzero(eff_c["pred_w"].max(axis=1) > 0)
+                feed = np.zeros_like(P_m)
+                if hunters.size:
+                    feed[hunters] = self.feeding_on(pr, self._attack(eff_c, hunters), cc)
                 g_mut = g_mut * np.exp(-P_m) + np.minimum(
                     eff_c["eps"][js][:, ci] * eff_c["pred_w"][js][:, ci] * feed, PRED_MAX)
             sel = g_mut / np.maximum(gbar[cc][None, :], 1e-300) - 1.0
@@ -1359,15 +1521,24 @@ class Biosphere:
     def _make_genome(g0, make):
         kind = make[0]
         if kind == "traits":
-            return gen.Genome(make[1].copy(), g0.genes.copy())
+            return gen.Genome(make[1].copy(), g0.genes.copy(), g0.modules.copy())
         if kind == "del":
-            return gen.Genome(g0.traits.copy(), np.delete(g0.genes, make[1], axis=0))
+            return gen.Genome(g0.traits.copy(), np.delete(g0.genes, make[1], axis=0), g0.modules.copy())
         if kind == "mod":
             genes = g0.genes.copy()
             genes[make[1]] = make[2]
-            return gen.Genome(g0.traits.copy(), genes)
+            return gen.Genome(g0.traits.copy(), genes, g0.modules.copy())
+        if kind == "module":
+            mods = g0.modules.copy()
+            mods[make[1]] = make[2]
+            return gen.Genome(g0.traits.copy(), g0.genes.copy(), mods)
+        if kind == "mod_del":
+            return gen.Genome(g0.traits.copy(), g0.genes.copy(), np.delete(g0.modules, make[1], axis=0))
+        if kind in ("mod_dup", "mod_birth"):
+            row = np.asarray(make[2], dtype=np.uint16)[None, :]
+            return gen.Genome(g0.traits.copy(), g0.genes.copy(), np.vstack([g0.modules, row]))
         genes = np.vstack([g0.genes.reshape(-1, gen.GENE_WORDS), np.asarray(make[1], dtype=np.uint64)[None, :]])
-        return gen.Genome(g0.traits.copy(), genes)
+        return gen.Genome(g0.traits.copy(), genes, g0.modules.copy())
 
     @staticmethod
     def fixation_probability(s, N):
@@ -1551,6 +1722,7 @@ class Biosphere:
                     sp.complexity = label
                 self._first(key, t, text.format(nom=sp.name, **self._body_words(ph, i)), rep)
                 self._pending_bio.append((i, f"{key} — {sp.name}"))
+                self.add_to_bestiary(ph, i, t, key)
 
         first("prédation", phago, "Prédation : {nom} englobe d'autres cellules pour s'en nourrir "
               "(phagocytose) ; il mesure {taille}.", "cellule prédatrice")
@@ -1584,6 +1756,50 @@ class Biosphere:
               "multicellulaire de {taille}, chasse des proies {proies}.", "animal")
         first("grands animaux", phago & (m >= 1.0) & (a_photo < 0.2), "Grands animaux : {nom} pèse {masse} "
               "et domine les réseaux trophiques.", "grand animal")
+        # organes (voir morphology) : premières fois qu'un organe atteint un stade fonctionnel
+        if ph["n_modules"].max() > 0:
+            mo = self.morph(ph)
+            typ = ph["modules"][:, :, 0].astype(int)
+            has = (np.arange(ph["modules"].shape[1])[None, :] < ph["n_modules"][:, None])
+            d = mo["d_eff"]
+
+            def organ(t, dmin):
+                return ((typ == t) & has & (d >= dmin)).any(axis=1)
+
+            pr_ok = ph["comp"][:, bc.photoreceptor] > 0.3
+            bm_ok = ph["comp"][:, bc.biomin] > 0.3
+            first("premiers yeux", organ(0, 0.25) & pr_ok, "Premiers yeux : {nom} perçoit la direction de la "
+                  "lumière. Son corps : {corps}.")
+            first("yeux à lentille", organ(0, 0.75) & pr_ok, "Yeux à lentille : {nom} forme des images nettes et "
+                  "voit à {vue}. Son corps : {corps}.")
+            first("mâchoires", organ(2, 0.3), "Mâchoires : {nom} saisit ses proies avec une bouche articulée. "
+                  "Son corps : {corps}.")
+            first("dents", organ(2, 0.6) & bm_ok, "Dents minéralisées : {nom} perce les carapaces. Son corps : "
+                  "{corps}.")
+            first("nage musculaire", (mo["v_water"] >= 5.0 * mo["v_cilia"]) & (n >= 1000),
+                  "Nage musculaire : {nom} se propulse à {vitesse}. Son corps : {corps}.")
+            first("carapaces", (mo["armor"] >= 0.3) & bm_ok, "Carapaces minéralisées : {nom} se protège des "
+                  "prédateurs. Son corps : {corps}.")
+            if land.any():
+                walk = (mo["walk_support"] >= 0.5) & (mo["v_land"] >= 0.05) & (land_b > 0) & sig
+                first("marche sur la terre ferme", walk, "Marche sur la terre ferme : {nom} porte son poids sur "
+                      "ses pattes. Son corps : {corps}.")
+
+    def add_to_bestiary(self, ph, i, t, why=""):
+        """Garde la forme d'un organisme marquant (pour le bestiaire dessiné du rapport)."""
+        book = getattr(self, "bestiary", None)
+        if book is None:
+            book = self.bestiary = []
+        sp = self.species[self.strain_species[i]]
+        if any(b["species"] == sp.name for b in book) or len(book) >= MAX_BESTIARY:
+            return
+        mo = self.morph(ph)
+        words = self._body_words(ph, i)
+        book.append({"t": float(t), "why": why, "species": sp.name, "organization": self.organization(ph, i),
+                     "guild": sp.guild, "L": float(mo["L"][i]), "width": float(mo["width"][i]),
+                     "height": float(mo["height"][i]), "mass": float(ph["mass"][i]), "words": words,
+                     "organs": self.organs(ph, i), "v_water": float(mo["v_water"][i]),
+                     "v_land": float(mo["v_land"][i]), "eye_range": float(mo["eye_range"][i])})
 
     def _body_words(self, ph, i) -> dict:
         """Mots pour décrire le corps d'une souche (taille, masse, nombre de cellules)."""
@@ -1601,10 +1817,71 @@ class Biosphere:
             return f"{x * 1e15:.3g} pg"
 
         m = float(ph["mass"][i])
-        return {"taille": length(2.0 * float(ph["body_radius"][i])), "cellule": length(float(ph["cell_radius"][i])),
+        mo = self.morph(ph)
+        L = float(mo["L"][i])
+        return {"taille": length(L if L > 0 else 2.0 * float(ph["body_radius"][i])),
+                "cellule": length(float(ph["cell_radius"][i])),
                 "masse": mass(m), "cellules": f"{float(ph['n_cells'][i]):.3g}",
                 "proies": f"de {mass(m / 1e6)} à {mass(m / 3.0)}",
-                "volume": f"{(float(ph['cell_radius'][i]) / gen.CELL_RADIUS_MIN) ** 3:.0f}"}
+                "volume": f"{(float(ph['cell_radius'][i]) / gen.CELL_RADIUS_MIN) ** 3:.0f}",
+                "corps": self.describe_body(ph, i), "vitesse": f"{float(mo['v_water'][i]) * 100:.3g} cm/s",
+                "vue": length(float(mo["eye_range"][i]))}
+
+    def morph(self, ph) -> dict:
+        """Forme et performances des souches (voir ``morphology.body_functions``), mises en cache."""
+        cache = getattr(self, "_morph_cache", None)
+        if cache is not None and cache[0] is ph:
+            return cache[1]
+        bc = self.biochem
+        comp = ph["comp"]
+        prot = {"photo": comp[:, bc.photoreceptor], "contract": comp[:, bc.contractile],
+                "biomin": comp[:, bc.biomin]}
+        mo = body_functions(ph, prot, g=getattr(self, "_g", 9.81), light=getattr(self, "_light", 1.0))
+        self._morph_cache = (ph, mo)
+        return mo
+
+    def organs(self, ph, i) -> list:
+        """Organes d'une souche : (nom, nombre, place, développement, taille relative, champs bruts)."""
+        from .morphology import decode_modules, organ_label, place_words
+        bc = self.biochem
+        k = int(ph["n_modules"][i])
+        if k == 0:
+            return []
+        md = decode_modules(ph["modules"][i:i + 1], ph["n_modules"][i:i + 1])
+        mo = self.morph(ph)
+        L = float(mo["L"][i])
+        typ = md["type"][0]
+        mouth = [j for j in range(k) if typ[j] == 2]
+        a_mouth = float(md["pos"][0][mouth[0]]) if mouth else None
+        bm = float(ph["comp"][i, bc.biomin])
+        ct = float(ph["comp"][i, bc.contractile])
+        out = []
+        for j in range(k):
+            d = float(mo["d_eff"][i, j])
+            name = organ_label(int(typ[j]), d, float(md["pos"][0][j]), float(md["angle"][0][j]),
+                               float(md["size"][0][j]), bool(md["paired"][0][j]), a_mouth, bm, ct, L)
+            out.append({"name": name, "count": int(mo["count"][i, j]), "type": int(typ[j]),
+                        "place": place_words(float(md["pos"][0][j]), float(md["angle"][0][j])),
+                        "pos": float(md["pos"][0][j]), "angle": float(md["angle"][0][j]), "dev": d,
+                        "size": float(md["size"][0][j]), "paired": bool(md["paired"][0][j]),
+                        "repeat": int(md["repeat"][0][j]), "power": float(md["power"][0][j])})
+        return out
+
+    def describe_body(self, ph, i) -> str:
+        """Phrase qui décrit la forme d'un organisme et ses organes."""
+        mo = self.morph(ph)
+        e = float(mo["elong"][i])
+        hw = float(mo["height"][i] / max(mo["width"][i], 1e-30))
+        shape = ("corps rond" if e < 1.6 else f"corps allongé ({e:.0f} fois plus long que large)")
+        if hw < 0.4:
+            shape += ", aplati"
+        parts = []
+        for o in self.organs(ph, i):
+            if o["name"] in ("cil ou poil",) and o["size"] < 0.005:
+                continue
+            n = o["count"]
+            parts.append(f"{n} {plural(o['name'], n)} {o['place']}" if n > 1 else f"{o['name']} {o['place']}")
+        return shape + (" ; " + " ; ".join(parts) if parts else "")
 
     def organization(self, ph, i) -> str:
         """Organisation d'une souche, décrite d'après son corps (rien n'est présupposé)."""

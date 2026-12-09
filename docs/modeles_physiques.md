@@ -675,6 +675,62 @@ cellule prédatrice, colonie (≥ 16 cellules), multicellulaire (≥ 1000 cellul
 (photosynthétique), animal (prédateur ≥ 10 mg), grand animal (prédateur ≥ 1 kg). Les transitions de la
 section 14 sont la première fois qu'une de ces organisations dépasse 0,5 % de la biomasse.
 
+### Forme du corps et organes (`morphology.py`)
+
+Un organisme multicellulaire a une **forme** : un tronc ellipsoïdal (allongement de 1 à 20, aplatissement)
+et une liste d'**organes** codés par des gènes. Chaque organe a :
+
+* un **type** : œil, appendice, bouche, carapace, branchies ou lame photosynthétique ;
+* une **place le long du corps** (0 = avant, là où l'animal se dirige ; 1 = arrière) et **autour du corps**
+  (dos, flanc, ventre) ;
+* une **taille relative** à la longueur du corps (de 0,1 % à 200 %) ;
+* un **développement** (d'une tache sensible à un œil à lentille, d'un moignon à un membre articulé, d'une
+  ouverture à une mâchoire à dents) ;
+* une **puissance** (part de muscle, épaisseur), une **symétrie** (seul ou en paire) et une **répétition**
+  le long du corps (organes en série, comme des segments).
+
+Un organe ne peut pas être plus élaboré que le nombre de ses cellules ne le permet (10⁴ cellules pour le
+stade le plus élaboré). Trois protéines propres à la planète le rendent fonctionnel : un **photorécepteur**
+(parent des photosystèmes) pour voir, une **protéine contractile** (parente de la machinerie de la
+phagocytose) pour les muscles, la **biominéralisation** pour les dents, les carapaces et les os. Un système
+nerveux (trait) coordonne les organes élaborés ; il coûte jusqu'à 15 % de l'énergie.
+
+**Rien n'est décrété utile : chaque fonction se calcule par la physique, à partir de la forme.**
+
+| fonction | calcul |
+|---|---|
+| nage | puissance musculaire (50 W/kg) des appendices et de l'ondulation du tronc, contre la traînée (forme profilée ou non, régime visqueux des petits organismes : les cils l'emportent alors). Une nageoire compte selon sa taille, sa place (queue à l'arrière ; rames sur les flancs, en paire : seul sur un flanc, un appendice fait tourner l'animal) et ses muscles. L'ondulation du tronc pousse par une nageoire à l'arrière. Au plus 10 longueurs de corps par seconde |
+| marche | seules des pattes sous le ventre portent le poids (gravité de la planète) ; résistance du tissu mou 10⁶ Pa, minéralisé 10⁸ Pa ; vitesse limitée par la longueur des pattes (nombre de Froude). Hors de l'eau, un corps mou de plus de quelques dizaines de grammes s'affaisse sans squelette |
+| vue | diamètre de l'œil × 10^(1 + 3 × développement) × √lumière (de 10 à 10⁴ diamètres d'œil, du scénario de Nilsson et Pelger) ; vers l'avant pour chasser, sur les flancs et en paire pour surveiller ; au plus 30 m dans l'eau, 2 km dans l'air. Sans yeux : l'odorat porte à 10 longueurs de corps |
+| saisie | un appendice saisit s'il atteint la bouche : sa longueur doit dépasser la distance qui l'en sépare. Un bras de 1 cm à l'arrière d'un corps de 2 m ne sert à rien pour manger |
+| morsure | la bouche fixe la taille maximale des proies (ouverture) ; développée et minéralisée, elle perce les carapaces. Sans bouche, on ne mange que ce que ses cellules englobent |
+| protection | une carapace couvre une part du corps ; minéralisée, elle résiste aux morsures, mais elle pèse |
+| respiration | des branchies multiplient la surface d'échange : la limite de diffusion recule |
+| lumière | un gros corps photosynthétique s'ombrage lui-même (0,2 mm de tissu éclairé) ; des lames tournées vers la lumière (frondes, feuilles) augmentent la surface utile |
+
+**La prédation devient une rencontre.** Pour un chasseur i et une proie j, la probabilité qu'une rencontre
+finisse en capture est le produit de :
+
+* la préférence de taille φ ;
+* la poursuite : v_i² / (v_i² + (v_j × alerte_j)²), où l'alerte compare la portée de surveillance de la proie
+  à la portée de chasse du chasseur ;
+* la tenue : une proie de plus d'un centième de la masse du chasseur doit être saisie ;
+* la morsure face à la carapace ;
+* la bouche : la proie doit y entrer.
+
+La fréquence des rencontres croît avec la vitesse et la portée de détection du chasseur, comparées à celles
+d'un organisme de même taille qui n'aurait que des cils et l'odorat.
+
+**Mutations d'organes.** Chaque bit fort de chaque champ peut muter (place, angle, taille, développement,
+puissance), ainsi que la symétrie et la répétition. Un organe peut se perdre ou se dupliquer, et un nouvel
+organe peut naître (0,2 % des mutations : un repli, un bourgeon de tissu), à une place tirée au hasard, petit
+et peu développé. Les noms des organes (« œil à lentille », « bras préhensile », « nageoire paire »,
+« patte articulée », « queue ») sont donnés **après coup**, d'après leur forme et leur place.
+
+Le rapport dessine les organismes marquants (bestiaire, de profil) et décrit leur corps. Ces dessins sont
+schématiques : ils montrent la forme calculée (proportions, organes à leur place et à leur taille), pas une
+anatomie détaillée.
+
 ### Individus
 
 * **La première population, cellule par cellule.** La première cellule et ses descendantes sont simulées
@@ -731,6 +787,8 @@ fonction qui change de plus de 0,1, ou un plan du corps qui change.
   rayons d'activité, coûts des protéines, pression de prédation, refuge des proies, rendement des
   particules. Elles fixent la vitesse des innovations. Les tendances (diffusion, fenêtres de taille,
   allométrie) sont physiques, mais leurs coefficients restent indicatifs.
-* **Corps.** Un corps est une sphère (pas de forme plate ni de tube), sans tissus différenciés ni
-  développement embryonnaire : on ne peut pas inventer des formes animales, seulement leur taille, leur
-  organisation cellulaire et leur mode de vie.
+* **Corps.** Un corps est un ellipsoïde portant des organes positionnés, mais sans développement
+  embryonnaire ni anatomie interne détaillée (os, organes internes, tissus). Les fonctions des organes sont
+  calculées par des lois physiques simples (traînée, résistance des matériaux, optique), avec des
+  coefficients indicatifs. Les bits de poids faible des traits et des organes ne sont pas évalués comme
+  mutations, car leur effet est négligeable.
