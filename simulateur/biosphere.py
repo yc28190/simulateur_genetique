@@ -48,7 +48,7 @@ from math import comb
 from . import genetics as gen
 from .biochem import Biochemistry
 from .lineage import LineageBook, describe_mutation
-from .morphology import (MAX_MODULES, MOD_FIELDS, MOD_FLAGS, MOD_POS, MOD_ANGLE, MOD_POWER, MOD_SIZE,
+from .morphology import (MAX_MODULES, MOD_DEV, MOD_FIELDS, MOD_FLAGS, MOD_POS, MOD_ANGLE, MOD_POWER, MOD_SIZE,
                          MOD_TYPE, N_ORGAN_TYPES, QUANT_FIELDS, body_functions, plural)
 from .names import NameGenerator
 
@@ -74,6 +74,7 @@ MAX_BIOGRAPHIES = 12        # vies d'individus racontées au plus pendant une si
 PART_FRACTION = 0.3         # part de la matière organique libérée sous forme de particules (cellules mortes)
 TRAIT_LOW_BITS = 4          # bits de poids faible des traits non évalués (effet négligeable)
 MODULE_LOW_BITS = 8         # idem pour les champs des organes
+ORGAN_DRAFTS = 3            # ébauches d'organe évaluées par type et par lignée
 P_ORGAN_BIRTH = 0.002       # part des mutations qui font naître un organe (un repli, un bourgeon de tissu)
 GENE_COST = 0.001           # coût énergétique relatif d'un gène (copie, expression de base)
 COMPONENT_COST = 0.01       # coût d'une protéine pleinement exprimée (~1 % des ressources de la cellule)
@@ -1348,15 +1349,20 @@ class Biosphere:
                     add(p, g.traits, comp_p, n, mu_g * P_DUP / km, ("mod_dup", k, mods[k].copy()),
                         np.vstack([mods, mods[k][None, :]]))
             if km < MAX_MODULES:
+                # un organe naît d'une région de tissu qui se spécialise : sa place, sa taille et sa forme
+                # sont quelconques, son développement faible ; plusieurs ébauches sont évaluées par type
                 for t_org in range(N_ORGAN_TYPES):
-                    row = np.zeros(MOD_FIELDS, dtype=np.uint16)
-                    row[MOD_TYPE] = t_org
-                    row[MOD_POS] = gen.gray_encode(rng.uniform())
-                    row[MOD_ANGLE] = gen.gray_encode(rng.uniform())
-                    row[MOD_SIZE] = gen.gray_encode(0.25)
-                    row[MOD_POWER] = gen.gray_encode(0.3)
-                    add(p, g.traits, comp_p, n, mu_g * P_ORGAN_BIRTH, ("mod_birth", None, row),
-                        np.vstack([mods, row[None, :]]))
+                    for _ in range(ORGAN_DRAFTS):
+                        row = np.zeros(MOD_FIELDS, dtype=np.uint16)
+                        row[MOD_TYPE] = t_org
+                        row[MOD_POS] = gen.gray_encode(rng.uniform())
+                        row[MOD_ANGLE] = gen.gray_encode(rng.uniform())
+                        row[MOD_SIZE] = gen.gray_encode(rng.uniform(0.1, 0.85))
+                        row[MOD_DEV] = gen.gray_encode(rng.uniform(0.0, 0.3))
+                        row[MOD_POWER] = gen.gray_encode(rng.uniform(0.0, 0.6))
+                        row[MOD_FLAGS] = np.uint16(rng.integers(0, 2))
+                        add(p, g.traits, comp_p, n, mu_g * P_ORGAN_BIRTH / ORGAN_DRAFTS, ("mod_birth", None, row),
+                            np.vstack([mods, row[None, :]]))
             if n:
                 act = bc.gene_activity(g.genes)
                 D = bc.gene_distances(g.genes)

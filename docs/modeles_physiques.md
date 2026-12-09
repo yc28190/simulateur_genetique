@@ -701,7 +701,7 @@ nerveux (trait) coordonne les organes élaborés ; il coûte jusqu'à 15 % de l'
 |---|---|
 | nage | puissance musculaire (50 W/kg) des appendices et de l'ondulation du tronc, contre la traînée (forme profilée ou non, régime visqueux des petits organismes : les cils l'emportent alors). Une nageoire compte selon sa taille, sa place (queue à l'arrière ; rames sur les flancs, en paire : seul sur un flanc, un appendice fait tourner l'animal) et ses muscles. L'ondulation du tronc pousse par une nageoire à l'arrière. Au plus 10 longueurs de corps par seconde |
 | marche | seules des pattes sous le ventre portent le poids (gravité de la planète) ; résistance du tissu mou 10⁶ Pa, minéralisé 10⁸ Pa ; vitesse limitée par la longueur des pattes (nombre de Froude). Hors de l'eau, un corps mou de plus de quelques dizaines de grammes s'affaisse sans squelette |
-| vue | diamètre de l'œil × 10^(1 + 3 × développement) × √lumière (de 10 à 10⁴ diamètres d'œil, du scénario de Nilsson et Pelger) ; vers l'avant pour chasser, sur les flancs et en paire pour surveiller ; au plus 30 m dans l'eau, 2 km dans l'air. Sans yeux : l'odorat porte à 10 longueurs de corps |
+| vue | diamètre de l'œil × 10^(1 + 3 × développement) × √lumière (de 10 à 10⁴ diamètres d'œil, du scénario de Nilsson et Pelger) ; vers l'avant pour chasser, sur les flancs et en paire pour surveiller ; au plus 30 m dans l'eau, 2 km dans l'air. Sans yeux : l'odorat et la perception des remous portent à 3 longueurs de corps |
 | saisie | un appendice saisit s'il atteint la bouche : sa longueur doit dépasser la distance qui l'en sépare. Un bras de 1 cm à l'arrière d'un corps de 2 m ne sert à rien pour manger |
 | morsure | la bouche fixe la taille maximale des proies (ouverture) ; développée et minéralisée, elle perce les carapaces. Sans bouche, on ne mange que ce que ses cellules englobent |
 | protection | une carapace couvre une part du corps ; minéralisée, elle résiste aux morsures, mais elle pèse |
@@ -723,8 +723,8 @@ d'un organisme de même taille qui n'aurait que des cils et l'odorat.
 
 **Mutations d'organes.** Chaque bit fort de chaque champ peut muter (place, angle, taille, développement,
 puissance), ainsi que la symétrie et la répétition. Un organe peut se perdre ou se dupliquer, et un nouvel
-organe peut naître (0,2 % des mutations : un repli, un bourgeon de tissu), à une place tirée au hasard, petit
-et peu développé. Les noms des organes (« œil à lentille », « bras préhensile », « nageoire paire »,
+organe peut naître (0,2 % des mutations : une région de tissu qui se spécialise), avec une place, une taille
+et une puissance tirées au hasard et un développement faible ; trois ébauches par type sont évaluées. Les noms des organes (« œil à lentille », « bras préhensile », « nageoire paire »,
 « patte articulée », « queue ») sont donnés **après coup**, d'après leur forme et leur place.
 
 Le rapport dessine les organismes marquants (bestiaire, de profil) et décrit leur corps. Ces dessins sont

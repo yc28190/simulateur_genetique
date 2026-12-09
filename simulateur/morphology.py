@@ -25,7 +25,8 @@ Rien n'est décrété utile : chaque fonction se calcule par la physique, à par
 * **Vue.** Diamètre de l'œil, stade de développement (tache, coupe, sténopé, lentille : la résolution
   croît de 10 à 10⁴ diamètres d'œil, comme dans le scénario de Nilsson et Pelger), lumière disponible,
   photorécepteurs. Un œil vers l'avant sert à poursuivre ; des yeux sur les flancs, en paire, à surveiller.
-  La portée est bornée par la transparence de l'eau (≈ 30 m) ou de l'air.
+  La portée est bornée par la transparence de l'eau (≈ 30 m) ou de l'air. Sans yeux, l'odorat et la
+  perception des remous portent à environ 3 longueurs de corps.
 * **Saisir.** Un appendice saisit une proie s'il peut atteindre la bouche : sa longueur doit dépasser la
   distance qui le sépare de la bouche. Un bras d'un centimètre à l'arrière d'un corps de deux mètres ne
   sert à rien pour manger.
@@ -240,7 +241,7 @@ def body_functions(ph: dict, prot: dict, g: float = 9.81, light: float = 1.0) ->
         a_ph[:, None] * nu[:, None] * eye
     fwd = (1.0 - pos) * (0.6 + 0.4 * np.clip(dors + 1.0, 0.0, 1.0))           # tourné vers l'avant
     pan = (0.5 + 0.5 * lat) * (0.6 + 0.4 * paired)                            # surveillance
-    R_chem = 10.0 * L
+    R_chem = 3.0 * L                                                          # odorat, perception des remous
     R_fwd_w = np.maximum(R_chem, np.minimum((R_eye * fwd).max(axis=1), VIS_WATER))
     R_vig_w = np.maximum(R_chem, np.minimum((R_eye * pan).max(axis=1), VIS_WATER))
     R_fwd_l = np.maximum(2.0 * R_chem, np.minimum((R_eye * fwd).max(axis=1) * 3, VIS_AIR))
