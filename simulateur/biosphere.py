@@ -1556,22 +1556,17 @@ class Biosphere:
         mutations du génome intermédiaire qui touchent le même élément (gène, organe, trait), et un échantillon
         des autres (compté avec son poids). Renvoie des paires {s, make, comp1, comp2, lam} qui se produisent."""
         from .mutations import count_moves, enumerate_moves
-        from .popgen import establishment_probability, tunnel_lifetime
+        from .popgen import establishment_probability, tunnel_first_proposal, tunnel_lifetime
         self._last_tunnel_tried = 0
         rate1 = np.array([m.rate for m in moves])
-        ok = (Ne * s1 <= 1.0) & (s1 > -S1_MAX)
-        if not ok.any():
-            return []
-        w = np.where(ok, rate1 / np.maximum(np.maximum(np.abs(s1), 1.0 / Ne), 1e-300), 0.0)
-        W = float(w.sum())
-        if W <= 0:
-            return []
         # échantillonnage préférentiel « défensif » (Hesterberg 1995) : la moitié des tirages suit μ₁ T, l'autre
         # moitié est uniforme. Le taux d'une paire dépend aussi de μ₂ π₂, inconnu avant l'évaluation : une
         # première mutation peu probable mais suivie d'une seconde très avantageuse doit garder sa chance
         # d'être examinée, sans quoi la saturation 1 − e^(−λ) sous-estimerait son franchissement.
-        q = (1.0 - TUNNEL_DEFENSIVE) * w / W + TUNNEL_DEFENSIVE * ok / float(ok.sum())
-        firsts = rng.choice(len(moves), size=TUNNEL_FIRST, p=q / q.sum())
+        q, ok = tunnel_first_proposal(rate1, s1, Ne, S1_MAX, TUNNEL_DEFENSIVE)
+        if not ok.any():
+            return []
+        firsts = rng.choice(len(moves), size=TUNNEL_FIRST, p=q)
         cand, meta = [], []
         for j in firsts:
             m1 = moves[int(j)]

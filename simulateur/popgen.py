@@ -103,3 +103,30 @@ def tunnel_rate(N, mu1, s1, mu2, s2, Ne):
     pi2 = establishment_probability(s2, N)
     T = tunnel_lifetime(s1, mu2, pi2, Ne)
     return np.asarray(N, dtype=np.float64) * mu1 * mu2 * pi2 * T
+
+
+def tunnel_first_proposal(rate1, s1, Ne, s1_max, defensive=0.5):
+    """Loi de tirage des premières mutations à explorer pour un col, et masque des mutations éligibles.
+
+    Éligibles : neutres ou nuisibles aux yeux de la sélection (Ne s₁ ≤ 1), de coût inférieur à ``s1_max``.
+    Le nombre de mutants de second ordre qu'une première mutation laisse espérer est proportionnel à μ₁ T,
+    avec T ≈ 1 / max(|s₁|, 1/Ne) ; la loi mélange cette pondération (part 1 − ``defensive``) et un tirage
+    uniforme parmi les éligibles (part ``defensive``) : échantillonnage préférentiel « défensif » (Hesterberg
+    1995). Aucune mutation éligible n'a donc une probabilité inférieure à defensive / (nombre d'éligibles),
+    même si son μ₁ est très petit : une première mutation rare, suivie d'une seconde très avantageuse, garde
+    sa chance d'être examinée. Chaque tirage j compte ensuite avec le poids 1 / (K q_j) pour K tirages, ce
+    qui rend sans biais l'estimation de la somme sur toutes les premières mutations. Renvoie (q, ok) ; q est
+    nul partout si aucune mutation n'est éligible.
+    """
+    rate1 = np.asarray(rate1, dtype=np.float64)
+    s1 = np.asarray(s1, dtype=np.float64)
+    ok = (Ne * s1 <= 1.0) & (s1 > -s1_max) & (rate1 > 0)
+    q = np.zeros(rate1.shape)
+    if not ok.any():
+        return q, ok
+    w = np.where(ok, rate1 / np.maximum(np.maximum(np.abs(s1), 1.0 / max(float(Ne), 1.0)), 1e-300), 0.0)
+    W = float(w.sum())
+    if W <= 0:
+        return q, ok & False
+    q = (1.0 - defensive) * w / W + defensive * ok / float(ok.sum())
+    return q / q.sum(), ok

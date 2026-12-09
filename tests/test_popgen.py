@@ -118,3 +118,62 @@ def test_enzymes_en_serie_sans_plateau():
         a = c[:, bc.req[k]]
         assert np.all(R[:, k] >= a.min(axis=1) * 0.999)
         assert np.all(R[:, k] <= a.min(axis=1) * bc.req[k].sum() * 1.001)
+
+
+def test_tirage_defensif_des_premieres_mutations_sans_biais():
+    """Premières mutations d'un col : aucune éligible n'est oubliée (part uniforme), et la somme pondérée par
+    1 / (K q) estime sans biais la somme sur toutes les éligibles, même quand leurs taux diffèrent de 10 ordres
+    de grandeur."""
+    from simulateur.popgen import tunnel_first_proposal
+    rng = np.random.default_rng(7)
+    n, K, Ne = 60, 6, 1e8
+    rate1 = 10.0 ** rng.uniform(-20, -10, n)
+    s1 = rng.choice([0.0, -1e-9, -1e-4, -0.05, -0.3, 1e-3], n)
+    q, ok = tunnel_first_proposal(rate1, s1, Ne, 0.1, 0.5)
+    assert ok.sum() > 10 and not ok[s1 <= -0.1].any() and not ok[s1 > 1.0 / Ne].any()
+    assert abs(q.sum() - 1.0) < 1e-12 and np.all(q[~ok] == 0.0)
+    assert np.all(q[ok] >= 0.5 / ok.sum() * (1 - 1e-12))
+    # une seconde mutation très avantageuse derrière une première de taux minuscule : f grand là où q est petit
+    f = np.where(ok, rng.uniform(0.0, 1.0, n), 0.0)
+    f[np.flatnonzero(ok)[np.argmin(rate1[ok])]] = 50.0
+    est = [float((f[j] / (K * q[j])).sum()) for j in (rng.choice(n, size=K, p=q) for _ in range(20000))]
+    assert abs(np.mean(est) / f.sum() - 1.0) < 0.03
+
+
+def test_avantage_mesure_par_rapport_au_parent():
+    """Un mutant identique à son parent a un avantage nul ; un mutant moins bien adapté, un avantage négatif.
+    Le phénotype d'un mutant reconstruit à partir de la table d'activité du parent est celui du génome décodé."""
+    from simulateur.biosphere import Biosphere
+    from simulateur.grid import SphericalGrid
+    from simulateur.mutations import GState, Move
+    from simulateur.names import NameGenerator
+    from tests.test_vie import _area, _env
+    g = SphericalGrid(12, 24)
+    bio = Biosphere(g, np.random.default_rng(3), NameGenerator(np.random.default_rng(4)))
+    bio.set_cell_area(_area(g))
+    env = _env(g)
+    bio.seed(0.0, 0, "vent", 330.0, ["ABBA", "BAAB"], env)
+    for k in range(30):
+        bio.step_realtime(k / 52.0, 1.0 / 52.0, env, _area(g))
+    ctx = bio._context(env)
+    bio._eff = bio._efficiency(bio.phenotypes(), ctx)
+    hv = bio._equilibrate(ctx, env, n=2)
+    gbar = hv["B_next"].astype(np.float64).sum(axis=0) / np.maximum(hv["B_prev"].astype(np.float64).sum(axis=0),
+                                                                     1e-300)
+    N = bio.individuals(_area(g))
+    p = int(np.argmax(N.sum(axis=1)))
+    cc = np.argsort(-N[p])[:3]
+    g0 = bio.genomes[p]
+    st0 = GState.of(g0, bio.biochem)
+    # même génome, mais une température optimale très éloignée de celle de la planète (300 K)
+    worse = g0.traits.copy()
+    t_opt = float(gen.decode_traits(g0.traits[None, :])["T_opt"][0])
+    target = 395.0 if t_opt < 320.0 else 240.0
+    worse[gen.T_OPT] = gen.gray_encode((target - 240.0) / 160.0)
+    same = Move(("traits", g0.traits), 1.0, ("trait", 0), g0.traits, st0.comp, g0.n_expressed, g0.n_silent,
+                g0.modules)
+    bad = Move(("traits", worse), 1.0, ("trait", gen.T_OPT), worse, st0.comp, g0.n_expressed, g0.n_silent,
+               g0.modules)
+    s = bio._fitness(bio._moves_arrays([same, bad]), cc, ctx, hv, gbar, p)
+    assert np.all(np.abs(s[0]) < 1e-5)
+    assert np.all(s[1] < 0.0)
