@@ -782,7 +782,9 @@ class Simulation:
     def _abiogenesis(self, t, ev, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant):
         if self.bio is None:
             self.bio = Biosphere(self.grid, self.rs["biosphere"], self.names, max_strains=self.cfg.max_strains,
-                                 substep_myr=self.cfg.bio_substep_myr, mutants_per_myr=self.cfg.mutants_per_myr)
+                                 substep_myr=self.cfg.bio_substep_myr, mutants_per_myr=self.cfg.mutants_per_myr,
+                                 mut_parents=self.cfg.mut_parents, mut_cells=self.cfg.mut_cells,
+                                 stable_rounds=self.cfg.stable_rounds)
             self.bio.set_cell_area(self.area2d.ravel())
         env = self._bio_env(cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant)
         sp = self.bio.seed(t, ev.cell, ev.kind, ev.T, ev.sequences, env, expression=ev.expression)

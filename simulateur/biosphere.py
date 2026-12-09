@@ -154,7 +154,7 @@ class BioReport:
 
 class Biosphere:
     def __init__(self, grid, rng: np.random.Generator, names: NameGenerator, *, max_strains=220,
-                 substep_myr=0.5, mutants_per_myr=30):
+                 substep_myr=0.5, mutants_per_myr=30, mut_parents=10, mut_cells=6, stable_rounds=MAX_STABLE_ROUNDS):
         self.grid = grid
         self.rng = rng
         self.names = names
@@ -164,6 +164,9 @@ class Biosphere:
         self._prod = None                     # produits biologiques du pas précédent (recyclage)
         self.react_production = np.zeros(self.biochem.n_reactions)
         self.max_strains = int(max_strains)
+        self.mut_parents = int(mut_parents)
+        self.mut_cells = int(mut_cells)
+        self.stable_rounds = int(stable_rounds)
         self.substep = float(substep_myr)          # durée d'un sous-pas biologique [Ma]
         self.tries_per_myr = int(mutants_per_myr)  # mutants individuels tirés par Ma
         self.mut_tried = 0
@@ -952,7 +955,8 @@ class Biosphere:
         hv, G = self._population_step(years, env, ctx, cell_area, ph)
         fx = self._harvest_fluxes(hv, self._eff, ctx)
         gen_mean = float((G * tot_before).sum() / max(tot_before.sum(), 1e-300)) / years
-        est = self._mutate_neighbors(t, years, ctx, hv, cell_area, G, stable=False)
+        est = self._mutate_neighbors(t, years, ctx, hv, cell_area, G, stable=False,
+                                     max_parents=self._mp(), n_cells=self._mc())
         n_ext = self._prune_simple(t)
         return self._close_step(t, rep, fx, env, ctx, f_o2, n_ext, alive_before, est, gen_mean, stress_hint)
 
@@ -988,9 +992,10 @@ class Biosphere:
         # bit après bit pendant un long pas, comme dans la nature.
         est = 0
         left = years
-        for _ in range(MAX_STABLE_ROUNDS):
+        for _ in range(getattr(self, "stable_rounds", MAX_STABLE_ROUNDS)):
             G = left / self.generation_time_yr(mass)
-            n_new = self._mutate_neighbors(t, left, ctx, hv, cell_area, G, stable=True)
+            n_new = self._mutate_neighbors(t, left, ctx, hv, cell_area, G, stable=True,
+                                           max_parents=self._mp(), n_cells=self._mc())
             est += n_new
             left -= max(self._round_years, 1e-3 * years)
             if self._round_benef == 0 or left <= 0:
@@ -1083,14 +1088,23 @@ class Biosphere:
             return
         ph = self.phenotypes()
         tot = (self.B * self.weights[None, :]).sum(axis=1)
-        order = list(np.argsort(-(ph["mass"] * (tot > 0.005 * tot.sum()))))[:n - 1] + [int(np.argmax(tot))]
-        seen = set()
-        for i in order:
-            sid = self.strain_species[int(i)]
-            if sid in seen:
+        sig = tot > 0.005 * tot.sum()
+        # des organismes aussi différents que possible : le plus grand, puis le plus abondant de chaque
+        # autre organisation (unicellulaire, prédateur, colonie…) et de chaque autre mode de vie
+        picks, kinds = [], set()
+        for i in [int(np.argmax(np.where(sig, ph["mass"], -1.0)))] + [int(k) for k in np.argsort(-tot)]:
+            if not sig[i]:
                 continue
-            seen.add(sid)
-            self._pending_bio.append((int(i), f"fin du suivi — {self.species[sid].name}"))
+            kind = (self.organization(ph, i), self._classify(ph, i))
+            if kind in kinds:
+                continue
+            kinds.add(kind)
+            picks.append(i)
+            if len(picks) >= n:
+                break
+        for i in picks:
+            sid = self.strain_species[i]
+            self._pending_bio.append((i, f"fin du suivi — {self.species[sid].name}"))
         self._write_biographies(t, limit=len(self.biographies) + n)
 
     def genealogy(self, i) -> dict:
@@ -1102,6 +1116,12 @@ class Biosphere:
         return out
 
     # --------------------------------------------------------------- mutations
+    def _mp(self):
+        return getattr(self, "mut_parents", 10)
+
+    def _mc(self):
+        return getattr(self, "mut_cells", 6)
+
     def _mutate_neighbors(self, t, years, ctx, hv, cell_area, G, stable=False, max_parents=10, n_cells=6,
                           top_beneficial=3):
         """Évalue les mutations des principales lignées, dans les cellules où elles vivent.

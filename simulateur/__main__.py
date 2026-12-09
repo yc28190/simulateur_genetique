@@ -32,7 +32,7 @@ def build_parser():
                     "évolution de la vie, jusqu'à la destruction de la planète.")
     p.add_argument("--seed", type=int, default=42, help="graine aléatoire (chaque graine = une planète)")
     p.add_argument("--preset", choices=sorted(PRESETS), default="standard",
-                   help="résolution/vitesse : rapide, standard ou fin")
+                   help="résolution/vitesse : rapide, standard, fin ou complet (24 à 48 h pour une planète entière)")
     p.add_argument("--star-mass", type=float, default=None, help="masse de l'étoile (masses solaires)")
     p.add_argument("--orbit", type=float, default=None, help="distance orbitale visée (UA)")
     p.add_argument("--max-time", type=float, default=None, help="durée maximale (millions d'années)")

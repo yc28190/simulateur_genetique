@@ -55,6 +55,9 @@ class SimConfig:
     max_strains: int = 220
     bio_substep_myr: float = 0.5       # durée d'un sous-pas biologique (générations successives)
     mutants_per_myr: int = 30          # mutants individuels tirés par Ma (mode vie géologique)
+    mut_parents: int = 10              # lignées principales dont toutes les mutations sont évaluées
+    mut_cells: int = 6                 # régions où les mutations de chaque lignée sont évaluées
+    stable_rounds: int = 20            # manches de balayages sélectifs au plus par pas stable
 
     # Arrêt (la simulation peut ensuite être reprise là où elle s'est arrêtée)
     max_minutes: Optional[float] = None    # temps de calcul maximal [minutes]
@@ -77,6 +80,11 @@ PRESETS = {
                    prebiotic_reactors=3, prebiotic_steps=10, snapshot_every_myr=500.0),
     # standard : bon compromis
     "standard": dict(),
+    # complet : pour une simulation entière de 24 à 48 h de calcul (grille plus fine, pas géologiques
+    # de 2,5 Ma, plus de lignées suivies et de mutations évaluées)
+    "complet": dict(nlat=48, nlon=96, dt_myr=2.5, dt_early_myr=1.0, n_embryos=40, accretion_sim_years=1500.0,
+                    climate_iterations=160, max_strains=300, mut_parents=20, mut_cells=10, stable_rounds=30,
+                    prebiotic_reactors=6, prebiotic_steps=20, snapshot_every_myr=100.0),
     # fin : plus de résolution, plus lent
     "fin": dict(nlat=64, nlon=128, dt_myr=2.5, n_embryos=40, accretion_sim_years=1500.0,
                 climate_iterations=160, max_strains=300, prebiotic_reactors=6,

@@ -71,7 +71,7 @@ python -m simulateur --seed 42 --preset rapide
 | option | rôle |
 |---|---|
 | `--seed N` | graine aléatoire ; chaque graine donne une planète différente et reproductible |
-| `--preset rapide/standard/fin` | compromis entre résolution et temps de calcul (voir ci-dessous) |
+| `--preset rapide/standard/fin/complet` | compromis entre résolution et temps de calcul (voir ci-dessous) |
 | `--star-mass M` | masse de l'étoile, en masses solaires (0,6 à 1,4 pour des durées raisonnables ; au-delà de 8, supernova) |
 | `--orbit A` | distance visée du disque d'embryons, en UA |
 | `--max-time T` | durée maximale simulée, en millions d'années (14 000 par défaut) |
@@ -89,16 +89,18 @@ python -m simulateur --seed 42 --preset rapide
 Ordres de grandeur du temps de calcul pour toute la vie d'une étoile solaire (environ 12 Ga), sur un cœur de
 processeur, figures et rapport compris :
 
-| préréglage | grille | durée typique |
-|---|---|---|
-| `rapide` | 32 × 64 | 1 à 3 minutes |
-| `standard` (par défaut) | 48 × 96 | 5 à 10 minutes |
-| `fin` | 64 × 128 | 30 minutes à 1 heure (estimation) |
+| préréglage | grille | pas géologique | durée typique sans vie | avec la vie |
+|---|---|---|---|---|
+| `rapide` | 32 × 64 | 10 Ma | 1 à 3 minutes | 1 à 2 heures |
+| `standard` (par défaut) | 48 × 96 | 5 Ma | 5 à 10 minutes | plusieurs heures |
+| `fin` | 64 × 128 | 2,5 Ma | 30 minutes à 1 heure | non mesuré |
+| `complet` | 48 × 96 | 2,5 Ma | environ 1 heure (estimation) | visé : 24 à 48 heures |
 
-Ces durées valent pour une planète sans vie. Quand la vie apparaît, chaque épisode rapide coûte de quelques
-secondes à quelques minutes. Sur la graine 1 en `rapide`, 15 minutes de calcul ont mené la planète de sa
-formation à 915 Ma, avec 14 épisodes. Une vie complète de planète vivante demande donc plutôt une à deux heures
-en `rapide`.
+Quand la vie apparaît, l'essentiel du calcul va à la biosphère. Sur la graine 1 en `rapide`, 25 minutes de
+calcul ont mené la planète de sa formation à 2,6 Ga. Le préréglage `complet` dépense davantage pour plus de
+finesse : pas de 2,5 Ma (et de 1 Ma pendant les 300 premiers Ma), 300 lignées suivies au lieu de 160, les
+mutations de 20 lignées évaluées dans 10 régions chacune (au lieu de 10 et 6), et jusqu'à 30 balayages
+sélectifs enchaînés par pas. Il se lance par tranches, avec `--duree-max` puis `--continuer`.
 
 ### Suspendre et reprendre
 
