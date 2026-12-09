@@ -97,6 +97,10 @@ class SimulationResult:
     clock: list = field(default_factory=list)
     paused: bool = False
     guild_names: list = field(default_factory=list)
+    founding: list = field(default_factory=list)       # premières populations, cellule par cellule
+    biographies: list = field(default_factory=list)    # vies d'individus suivies
+    genealogies: list = field(default_factory=list)    # ascendances jusqu'à la première cellule
+    lineages: object = None                            # registre complet des lignées
 
 
 class Simulation:
@@ -577,7 +581,8 @@ class Simulation:
                     self._add(t_new, "chimie", n, 2)
                 if ev is not None:
                     self._abiogenesis(t_new, ev, cl, ocean_mask, vrep, ocs, coast_oc, arep, reductant)
-                    start_cause = "apparition de la vie"
+                    if self.bio.alive:
+                        start_cause = "apparition de la vie"
 
             # ---------------------------------------------------------------- biosphère
             brep = None
@@ -694,6 +699,12 @@ class Simulation:
         self._runtime += time.time() - wall0
         runtime = self._runtime
         species = self.bio.phylogeny() if self.bio is not None else []
+        genealogies = []
+        if self.bio is not None:
+            if self.bio.alive and self.bio.genomes and not getattr(self, "_final_bio_done", False):
+                self.bio.final_biographies(t)
+                self._final_bio_done = not self._paused
+            genealogies = self._genealogies()
         summary = self._summary(t, runtime)
         self._say(f"=== Fin : {format_time(t)} simulés en {runtime:.0f} s ===")
         return SimulationResult(config=cfg, planet_name=self.planet_name, star_description=star.describe(),
@@ -703,7 +714,41 @@ class Simulation:
                                 transitions=dict(self.bio.transitions) if self.bio else {},
                                 episodes=list(self.episodes) + ([self.episode.summary] if self.episode else []),
                                 fine=self.fine, clock=list(self.clock), paused=self._paused,
-                                guild_names=list(self.bio.guild_names) if self.bio else [])
+                                guild_names=list(self.bio.guild_names) if self.bio else [],
+                                founding=list(getattr(self, "founding_stories", [])),
+                                biographies=list(self.bio.biographies) if self.bio else [],
+                                genealogies=genealogies,
+                                lineages=self.bio.lineages if self.bio else None)
+
+    def _genealogies(self, n=3):
+        """Ascendance des organismes les plus complexes et du plus abondant (ou des dernières lignées)."""
+        bio = self.bio
+        book = bio.lineages
+        if len(book) == 0:
+            return []
+        if bio.genomes:
+            ph = bio.phenotypes()
+            tot = (bio.B * bio.weights[None, :]).sum(axis=1)
+            cand = list(np.argsort(-(ph["mass"] * (tot > 0.005 * tot.sum()))))[:n - 1] + [int(np.argmax(tot))]
+            lids = []
+            for i in cand:
+                lid = bio.strain_lineage[int(i)]
+                if lid not in lids:
+                    lids.append(lid)
+            labels = {bio.strain_lineage[int(i)]: bio.organization(ph, int(i)) for i in cand}
+        else:
+            ended = [(e if e is not None else -1.0, k) for k, e in enumerate(book.ended)]
+            lids = [k for _, k in sorted(ended, reverse=True)[:1]]
+            labels = {lids[0]: "dernière lignée"} if lids else {}
+        out = []
+        for lid in lids:
+            sm = book.summary(lid)
+            sp = bio.species.get(book.species[lid])
+            sm["species"] = sp.name if sp else "?"
+            sm["organization"] = labels.get(lid, "")
+            sm["lid"] = lid
+            out.append(sm)
+        return out
 
     @staticmethod
     def _relax_fluxes(old, new, dt, tau=BIO_FLUX_TAU_MYR):
@@ -750,6 +795,14 @@ class Simulation:
                             f"{ev.T-273.15:.0f} °C) : un réseau autocatalytique de {ev.raf_size} réactions "
                             f"(polymères {seqs}…) s'enferme dans une vésicule et se divise. Premier être vivant : "
                             f"{sp.name}.", 1)
+        fs = self.bio.founding_story
+        if fs:
+            self.founding_stories = getattr(self, "founding_stories", []) + [fs]
+            self._add(t, "vie", "Premières heures, cellule par cellule : " + fs["lines"][-1][1], 2)
+        if not self.bio.alive:
+            self.flags["life_dead"] = True
+            self._add(t, "extinction", "La première population s'est éteinte avant de s'établir : la vie devra "
+                                       "réapparaître par la chimie.", 2)
         self._snapshot_pending = True
 
     # ============================================================ événements d'état
@@ -859,7 +912,7 @@ class Simulation:
             recent["goe"] = t
             alive = self.bio is not None and self.bio.alive
             # photosynthèse oxygénique active au pas précédent (la vie a pu succomber à ce pas)
-            oxygenic = self.bio is not None and "oxy" in self.bio.transitions and arep.o2_source > arep.o2_abiotic
+            oxygenic = self.bio is not None and "photosynthèse oxygénique" in self.bio.transitions and arep.o2_source > arep.o2_abiotic
             # l'oxygène est biologique si la photosynthèse fournit l'essentiel de la source
             biotic = oxygenic and arep.o2_abiotic < 0.5 * arep.o2_source
             if not F.get("goe_ever"):
@@ -953,7 +1006,8 @@ class Simulation:
                        extinctions=brep.extinctions, originations=brep.originations,
                        mutants_tried=brep.mutants_tried, mutants_established=brep.mutants_established,
                        **{f"guild_{i}": gb.get(name, 0.0) for i, name in enumerate(self.bio.guild_names)})
-            for k in ("T_opt", "size", "hetero", "n_genes", "oxygenic", "mutrate"):
+            for k in ("T_opt", "size", "hetero", "n_genes", "oxygenic", "mutrate", "phago", "n_cells", "max_mass",
+                      "max_cells", "predators"):
                 rec[f"trait_{k}"] = brep.mean_traits.get(k, np.nan)
         self.hist.record(**rec)
 

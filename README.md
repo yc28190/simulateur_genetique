@@ -22,7 +22,15 @@ modèles physiques et chimiques simplifiés mais quantitatifs :
   un immense espace de séquences. Chaque monde découvre donc ses métabolismes dans son propre ordre ;
 * **évolution génétique et sélection naturelle** : génomes de taille variable (gènes de 128 bits), mutations
   dont la fixation dépend de leur avantage local, duplications de gènes, délétions, transferts horizontaux,
-  naissance de gènes, spéciation, extinctions et phylogénie. La vie modifie aussi la planète : elle peut oxygéner
+  naissance de gènes, spéciation, extinctions et phylogénie ;
+* **une complexité qui émerge de la physique** : taille des cellules, colonies, corps multicellulaires et
+  système de transport interne sont des traits comme les autres. La diffusion limite la taille (d'autant plus
+  que l'oxygène ou les nutriments manquent) ; la prédation selon la taille pousse à grandir. Aucun seuil
+  d'oxygène n'est imposé pour la multicellularité ou les animaux ;
+* **des individus et des lignées** : la première population est simulée cellule par cellule, avec des
+  mutations tirées au hasard à chaque division ; des individus sont suivis de leur naissance à leur mort
+  (croissance, courants, prédateurs) ; chaque mutation établie est enregistrée, et l'ascendance de tout
+  organisme remonte jusqu'à la première cellule. La vie modifie aussi la planète : elle peut oxygéner
   l'atmosphère, piéger le carbone ou verdir les continents.
 
 La simulation n'a **qu'une horloge**, de la formation de la planète à sa destruction, et son pas s'adapte à
@@ -143,6 +151,8 @@ write_report(res, "sorties/essai")
 | `chronique.txt` | tous les événements datés : collisions géantes, océans, supercontinents, apparition de la vie, extinctions… |
 | `historique.csv` | séries temporelles : température, pressions partielles, niveau marin, flux de chaleur, biomasse, diversité… |
 | `especes.csv` | toutes les espèces apparues : parent, dates, métabolisme, organisation, nombre de gènes, génome fondateur |
+| `lignees.csv` | toutes les lignées : parent, dates, région, mutation qui les a créées, effectif maximal |
+| `vies.txt` | la première population cellule par cellule, des vies d'individus, des généalogies |
 | `resume.json` | résumé, configuration complète et liste des événements |
 | `horloge.csv` | durée et régime de chaque pas (géologique, stable, populations, individus) |
 | `historique_episodes.csv` | épisodes rapides, pas par pas : climat, gaz, biomasse, individus, diversité, mutations |
@@ -190,7 +200,9 @@ simulateur/
   impacts.py      bombardement tardif et grands impacts
   prebiotic.py    chimie artificielle de polymères, détection d'ensembles autocatalytiques (RAF)
   biochem.py      chimie redox universelle et protéines propres à chaque planète (motifs, rayons d'activité)
-  genetics.py     génomes de taille variable (traits + gènes de 128 bits), carte génotype-phénotype
+  genetics.py     génomes de taille variable (traits + gènes de 128 bits), carte génotype-phénotype, plan du corps
+  lineage.py      registre des lignées : chaque mutation établie, ascendances
+  individuals.py  première population cellule par cellule, vies d'individus
   biosphere.py    écologie, sélection, spéciation, phylogénie, rétroactions sur la planète
   names.py        noms générés pour la planète, les continents et les espèces
   events.py       chronique et séries temporelles
@@ -218,6 +230,8 @@ Les tests vérifient notamment :
 * la conservation du volume des océans et l'intensification des courants de bord ouest ;
 * la détection des ensembles autocatalytiques, la biochimie planétaire et le génome variable ;
 * la sélection naturelle, les vésicules, la fixation des mutants et le premier génome chimique ;
+* le plan du corps, la limite de diffusion, la prédation selon la taille, la première population cellule par
+  cellule, le registre des lignées et les vies d'individus ;
 * une simulation complète et reproductible, la génération du rapport, l'horloge adaptative (individus,
   populations, régime stable) et la reprise exacte d'une simulation suspendue.
 
@@ -236,6 +250,8 @@ grandeur, pas les détails. Par exemple :
   sont des choix ; elles fixent la vitesse des innovations (des dizaines à des centaines de millions
   d'années) ;
 * les cycles du soufre et du fer se ferment entre organismes, mais ne modifient pas l'atmosphère ;
+* les corps sont des sphères sans tissus ni développement embryonnaire : la simulation invente des tailles,
+  des organisations et des modes de vie, pas des formes animales ;
 * l'océan est une seule couche ;
 * la génétique est abstraite : des gènes de 128 bits, pas de l'ADN ni de vraies protéines ;
 * la chimie prébiotique utilise un alphabet de deux lettres.

@@ -120,7 +120,7 @@ class Biochemistry:
         self.rng = rng
         # ------------------------------------------------------------- composants enzymatiques
         names = ([f"transporteur_{d}" for d in DONOR_E] + [f"réductase_{a}" for a in ACCEPTOR_E]
-                 + ["fermentation", "fixation_C", "photosystème_a", "photosystème_b"])
+                 + ["fermentation", "fixation_C", "photosystème_a", "photosystème_b", "adhésine", "phagocytose"])
         self.component_names = names
         self.idx = {n: i for i, n in enumerate(names)}
         K = len(names)
@@ -146,12 +146,19 @@ class Biochemistry:
         m["fixation_C"] = rnd()
         m["photosystème_a"] = near(root_ps, 4, 12)
         m["photosystème_b"] = near(m["photosystème_a"], 12, 26)
+        # deux capacités qui ne sont pas des métabolismes : coller les cellules filles entre elles
+        # (adhésine) et englober d'autres cellules (phagocytose, grâce à un squelette de la cellule
+        # déformable). Leurs séquences sont sans parenté avec les enzymes.
+        m["adhésine"] = rnd()
+        m["phagocytose"] = rnd()
         for n, x in m.items():
             motifs[self.idx[n]] = int_to_gene(x)
         self.motifs = motifs
         self.radius = rng.integers(8, 15, size=K).astype(np.int64)
         self.n_components = K
         self.fix = self.idx["fixation_C"]
+        self.adhesion = self.idx["adhésine"]
+        self.phago = self.idx["phagocytose"]
 
         # ------------------------------------------------------------------- réactions
         reactions = []

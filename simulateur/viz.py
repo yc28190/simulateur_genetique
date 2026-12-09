@@ -421,8 +421,8 @@ def plot_phylogeny(res, path, max_species=700):
                  f"de l'espèce)", loc="left")
     # repères : grandes transitions
     labels = {"photosynthèse oxygénique": "photosynthèse O2", "respiration aérobie": "respiration",
-              "cellules complexes": "cellules complexes", "multicellularité": "multicellularité",
-              "animaux": "animaux", "plantes terrestres": "plantes"}
+              "prédation": "prédation", "multicellularité": "multicellularité",
+              "organismes macroscopiques": "macroscopiques", "animaux": "animaux", "plantes terrestres": "plantes"}
     for key, lab in labels.items():
         tt = res.transitions.get(key)
         if tt is not None:
@@ -506,6 +506,42 @@ def make_animation(res, path, max_frames=60):
 # ================================================================ tout
 REGIME_STYLE = {"G": ("géologique, sans vie", "#9c9c9c"), "A": ("stable (mutations fixées)", SERIES[0]),
                 "B": ("populations", SERIES[1]), "C": ("individus", SERIES[6])}
+
+
+def plot_organization(res, path):
+    """Masse du plus grand organisme (≥ 0,5 % de la biomasse) au fil du temps, avec des repères de taille."""
+    h = res.history
+    if "trait_max_mass" not in h.data:
+        return False
+    t = h["t"] / 1000.0
+    m = h["trait_max_mass"]
+    ok = np.isfinite(m) & (m > 0)
+    if not ok.any():
+        return False
+    fig, ax = plt.subplots(1, 1, figsize=(13, 4.6), constrained_layout=True)
+    ax.plot(t[ok], m[ok], color=SERIES[0], lw=2, drawstyle="steps-post")
+    ax.set_yscale("log")
+    lo, hi = 1e-16, max(float(np.nanmax(m)) * 30.0, 1e-9)
+    ax.set_ylim(lo, hi)
+    refs = [(5e-16, "bactérie"), (1e-12, "protiste"), (1e-6, "1 mm"), (2e-2, "souris"), (70.0, "humain")]
+    for y, lab in refs:
+        if lo < y < hi:
+            ax.axhline(y, color=AXIS, lw=0.8, ls=(0, (3, 3)))
+            ax.text(t[ok][0], y, lab, color=INK2, fontsize=8, va="bottom")
+    for key, lab in (("prédation", "prédation"), ("multicellularité", "multicellularité"),
+                     ("organismes macroscopiques", "macroscopiques"), ("animaux", "animaux")):
+        tt = res.transitions.get(key)
+        if tt is not None:
+            ax.axvline(tt / 1000.0, color=AXIS, lw=0.8)
+            ax.text(tt / 1000.0, 1.0, lab, transform=ax.get_xaxis_transform(), rotation=90, fontsize=7,
+                    color=INK2, ha="right", va="top")
+    ax.set_ylabel("masse d'un individu (kg)")
+    ax.set_xlabel("temps depuis la naissance de l'étoile (Ga)")
+    ax.set_title("Le plus grand organisme (au moins 0,5 % de la biomasse) : la complexité naît de la "
+                 "diffusion et de la prédation", loc="left")
+    fig.savefig(path, dpi=105)
+    plt.close(fig)
+    return True
 
 
 def plot_clock(res, path):
@@ -639,6 +675,9 @@ def render_all(res, outdir, animation=True):
     p = os.path.join(outdir, "phylogenie.png")
     if plot_phylogeny(res, p):
         files["phylogenie"] = p
+    p = os.path.join(outdir, "organisation.png")
+    if plot_organization(res, p):
+        files["organisation"] = p
     p = os.path.join(outdir, "accretion.png")
     if plot_accretion(res, p):
         files["accretion"] = p

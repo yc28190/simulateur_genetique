@@ -11,6 +11,8 @@ import numpy as np
 from . import genetics as gen
 
 from .events import CATEGORIES, format_time
+from .individuals import format_duration
+from .lineage import KINDS
 from .realtime import format_step, format_year
 from .viz import render_all
 
@@ -63,7 +65,42 @@ def write_data_files(res, outdir):
                         f"{s.traits.get('size', float('nan')):.3f},"
                         f"{s.founder.n_genes},{gen.genome_to_string(s.founder)}\n")
         files["especes"] = p
+    if res.lineages is not None and len(res.lineages):
+        p = os.path.join(outdir, "lignees.csv")
+        res.lineages.to_csv(p, {sp.sid: sp.name for sp in res.species})
+        files["lignees"] = p
+    if res.founding or res.biographies or res.genealogies:
+        p = os.path.join(outdir, "vies.txt")
+        with open(p, "w", encoding="utf-8") as f:
+            for title, lines in life_sections(res):
+                f.write(title + "\n" + "-" * len(title) + "\n")
+                for ln in lines:
+                    f.write(ln + "\n")
+                f.write("\n")
+        files["vies"] = p
     return files
+
+
+def life_sections(res):
+    """Récits : première population, vies d'individus, généalogies (titre, lignes de texte)."""
+    out = []
+    for fs in res.founding:
+        lines = [f"[{format_duration(h)}] {txt}" for h, txt in fs["lines"]]
+        out.append((f"Les premières heures de la vie ({format_time(fs['t'])}, {fs['species']})", lines))
+    for b in res.biographies:
+        head = (f"Vie d'un individu — {b['title']} ({format_time(b['t'])}) : {b['organization']}, "
+                f"{b['body']['taille']}, {b['body']['masse']}")
+        out.append((head, [f"[{format_duration(h)}] {txt}" for h, txt in b["lines"]]))
+    for g in res.genealogies:
+        counts = ", ".join(f"{n} {KINDS.get(k, k)}" for k, n in sorted(g["counts"].items(), key=lambda x: -x[1]))
+        lines = [f"{g['n_mutations']} mutations établies depuis la première cellule : {counts}.",
+                 "Étapes majeures :"]
+        for t, k, txt in g["major"][:60]:
+            lines.append(f"  {format_time(t):>10}  {txt}")
+        if len(g["major"]) > 60:
+            lines.append(f"  … et {len(g['major']) - 60} autres")
+        out.append((f"Généalogie de {g['species']} ({g['organization']})", lines))
+    return out
 
 
 CSS = """
@@ -77,6 +114,9 @@ body { margin:0; background:var(--page); color:var(--ink);
 main { max-width:1180px; margin:0 auto; padding:28px 20px 60px; }
 h1 { font-size:30px; margin:0 0 4px; }
 h2 { font-size:20px; margin:36px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--hair); }
+h3 { font-size:16px; margin:22px 0 6px; }
+ul.life { margin:0; padding-left:18px; color:var(--ink); }
+ul.life li { margin:2px 0; }
 .sub { color:var(--ink2); margin:0 0 18px; }
 .card { background:var(--surface); border:1px solid var(--hair); border-radius:10px; padding:16px 20px; }
 .fate { font-size:17px; border-left:4px solid var(--accent); }
@@ -124,10 +164,7 @@ def write_html(res, outdir, images: dict, data_files: dict):
     parts.append("</div>")
 
     if s.get("grandes transitions"):
-        names = {"chimio": "chimiolithotrophie", "methano": "méthanogenèse", "anox": "photosynthèse anoxygénique",
-                 "oxy": "photosynthèse oxygénique", "resp": "respiration aérobie", "euk": "cellules complexes",
-                 "multi": "multicellularité", "land": "tapis microbiens terrestres", "plants": "plantes terrestres",
-                 "animals": "animaux", "big": "grands animaux"}
+        names = {}
         parts.append("<h2>Grandes étapes de l'évolution</h2><table><tr><th>étape</th><th>date</th></tr>")
         for k, v in s["grandes transitions"].items():
             parts.append(f"<tr><td>{e(names.get(k, k))}</td><td class='n'>{e(v)}</td></tr>")
@@ -135,7 +172,8 @@ def write_html(res, outdir, images: dict, data_files: dict):
 
     order = [("series", "Histoire de la planète"), ("relief", "La surface au fil du temps"),
              ("cartes_apogee", "Instantané au maximum de vie"), ("cartes_finales", "État final"),
-             ("phylogenie", "Arbre du vivant"), ("geophysique", "Géophysique et orbite"),
+             ("phylogenie", "Arbre du vivant"), ("organisation", "Taille des organismes"),
+             ("geophysique", "Géophysique et orbite"),
              ("accretion", "Formation par accrétion"), ("animation", "Animation")]
     for key, title in order:
         if key in images:
@@ -166,6 +204,19 @@ def write_html(res, outdir, images: dict, data_files: dict):
             parts.append(f"<h2>Premier épisode, en détail</h2><img src='{e(rel(images['episode_1']))}' "
                          f"alt='premier épisode'>")
 
+    secs = life_sections(res)
+    if secs:
+        parts.append("<h2>Individus et lignées</h2><p>La première population est simulée cellule par cellule, "
+                     "avec des mutations tirées au hasard à chaque division. Des individus sont ensuite suivis de "
+                     "leur naissance à leur mort dans leur environnement réel (courants, prédateurs, climat). "
+                     "Chaque mutation établie est enregistrée : on peut remonter l'ascendance d'un organisme "
+                     "jusqu'à la première cellule.</p>")
+        for title, lines in secs:
+            parts.append(f"<h3>{e(title)}</h3><ul class='life'>")
+            for ln in lines:
+                parts.append(f"<li>{e(ln)}</li>")
+            parts.append("</ul>")
+
     parts.append("<h2>Chronique</h2><ol class='chron'>")
     for ev in res.chronicle.filter(2):
         sym = CATEGORIES.get(ev.category, "•")
@@ -188,7 +239,9 @@ def write_html(res, outdir, images: dict, data_files: dict):
     labels = {"chronique": "chronique complète (texte)", "historique": "séries temporelles (CSV)",
               "resume": "résumé et événements (JSON)", "especes": "toutes les espèces (CSV)",
               "historique_episodes": "séries des épisodes rapides, pas par pas (CSV)",
-              "horloge": "durée et régime de chaque pas (CSV)"}
+              "horloge": "durée et régime de chaque pas (CSV)",
+              "lignees": "toutes les lignées et leurs mutations (CSV)",
+              "vies": "première population, vies d'individus, généalogies (texte)"}
     for k, p in data_files.items():
         parts.append(f"<li><a href='{e(rel(p))}'>{e(labels.get(k, k))}</a></li>")
     parts.append("</ul></main></body></html>")

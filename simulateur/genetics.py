@@ -2,9 +2,9 @@
 
 Un génome a deux parties :
 
-* **des traits quantitatifs** : 10 loci de 16 bits (optimum et largeur thermiques, assimilation de matière
-  organique, tolérance à l'O2, résistance à la dessiccation, protection UV, taille, dispersion, taux de
-  mutation, efficacité nutritive). Valeur décodée en code de Gray / 65535 → [0, 1] : un bit muté produit
+* **des traits quantitatifs** : 12 loci de 16 bits (optimum et largeur thermiques, assimilation de matière
+  organique, tolérance à l'O2, résistance à la dessiccation, protection UV, taille des cellules, dispersion,
+  taux de mutation, efficacité nutritive, programme de colonie, système de transport interne). Valeur décodée en code de Gray / 65535 → [0, 1] : un bit muté produit
   un petit ou un grand effet, comme une vraie mutation ;
 * **des gènes d'enzymes**, en nombre variable : chacun est une séquence de 128 bits. Ce qu'un gène sait
   faire dépend de la biochimie propre à la planète (``biochem.Biochemistry``) : chaque composant
@@ -31,10 +31,20 @@ GENE_BITS = 128
 GENE_WORDS = 2                  # un gène = deux mots de 64 bits
 
 # loci des traits quantitatifs
-T_OPT, T_WIDTH, HETERO, O2_TOL, DESICC, UV_PROT, SIZE, DISPERSAL, MUTRATE, NUTRIENT = range(10)
-N_TRAITS = 10
+(T_OPT, T_WIDTH, HETERO, O2_TOL, DESICC, UV_PROT, CELL_SIZE, DISPERSAL, MUTRATE, NUTRIENT,
+ COLONY, VASCULAR) = range(12)
+SIZE = CELL_SIZE                # ancien nom
+N_TRAITS = 12
 TRAIT_NAMES = ["T_opt", "largeur_T", "assimilation", "tolérance_O2", "résistance_dessiccation",
-               "protection_UV", "taille", "dispersion", "taux_mutation", "efficacité_nutriments"]
+               "protection_UV", "taille_cellule", "dispersion", "taux_mutation", "efficacité_nutriments",
+               "programme_colonie", "transport_interne"]
+
+# organisation du corps
+CELL_RADIUS_MIN = 0.5e-6        # rayon d'une petite cellule [m] (bactérie)
+CELL_RADIUS_DECADES = 1.7       # le gène de taille des cellules couvre 0,5 à 25 µm
+MAX_DOUBLINGS = 48              # divisions au plus avant que les cellules d'un organisme ne se séparent
+LOOSE_CLUSTER = 0.15            # part de ces divisions possible sans adhésine (grappes de cellules mal séparées)
+TISSUE_DENSITY = 1000.0         # kg/m³
 
 POPCOUNT16 = np.array([bin(i).count("1") for i in range(1 << 16)], dtype=np.uint8)
 
@@ -104,10 +114,39 @@ def decode_traits(traits: np.ndarray) -> dict:
         "o2_tol": q[:, O2_TOL],
         "desicc": q[:, DESICC],
         "uv_prot": q[:, UV_PROT],
-        "size": q[:, SIZE],
+        "cell_size": q[:, CELL_SIZE],
         "dispersal": q[:, DISPERSAL],
         "mutrate": q[:, MUTRATE],
         "nutrient": q[:, NUTRIENT],
+        "colony": q[:, COLONY],
+        "vascular": q[:, VASCULAR],
+    }
+
+
+def body_plan(ph: dict, adhesion) -> dict:
+    """Organisation physique d'un organisme, à partir des traits et de l'activité de l'adhésine.
+
+    * rayon d'une cellule : r = 0,5 µm × 10^(1,7 × gène) ;
+    * cellules par organisme : après chaque division, les cellules filles peuvent rester attachées ; le programme de colonie fixe le nombre de divisions avant séparation (jusqu'à 48,
+      soit 3 × 10¹⁴ cellules). Sans adhésine, seules des grappes lâches d'au plus ~100 cellules tiennent ;
+    * masse = nombre de cellules × masse d'une cellule ; rayon du corps (forme compacte) = r × n^⅓.
+    ``size`` résume la masse sur une échelle de 0 (10⁻¹⁵ kg) à 1 (1000 kg).
+    """
+    r = CELL_RADIUS_MIN * 10.0 ** (CELL_RADIUS_DECADES * ph["cell_size"].astype(np.float64))
+    m_cell = TISSUE_DENSITY * 4.0 / 3.0 * np.pi * r ** 3
+    # sans adhésine, des cellules qui ne se séparent pas bien forment des grappes lâches (≈ 2⁷ cellules au
+    # plus, comme les « levures flocons » obtenues en laboratoire) ; une adhésine permet de grands corps
+    adh = LOOSE_CLUSTER + (1.0 - LOOSE_CLUSTER) * np.clip(np.asarray(adhesion, dtype=np.float64) / 0.5, 0.0, 1.0)
+    # nombre moyen de divisions avant séparation (les colonies réelles ont des tailles variables)
+    d = MAX_DOUBLINGS * ph["colony"].astype(np.float64) * adh
+    n = 2.0 ** d
+    mass = m_cell * n
+    return {
+        "cell_radius": r,
+        "n_cells": n,
+        "mass": mass,
+        "body_radius": r * n ** (1.0 / 3.0),
+        "size": np.clip((np.log10(mass) + 15.0) / 18.0, 0.0, 1.0).astype(np.float32),
     }
 
 
@@ -123,9 +162,16 @@ def decode(genomes: list, biochem) -> dict:
         n_genes[i] = g.n_genes
         if g.n_genes:
             comp[i] = biochem.gene_activity(g.genes).max(axis=0)
+    ph["n_genes"] = n_genes
+    return complete(ph, comp, biochem)
+
+
+def complete(ph: dict, comp: np.ndarray, biochem) -> dict:
+    """Ajoute à des traits décodés ce qui dépend des gènes : composants, réactions, plan du corps."""
     ph["comp"] = comp
     ph["react"] = biochem.reaction_activity(comp)
-    ph["n_genes"] = n_genes
+    ph.update(body_plan(ph, comp[:, biochem.adhesion]))
+    ph["phago"] = comp[:, biochem.phago]
     return ph
 
 

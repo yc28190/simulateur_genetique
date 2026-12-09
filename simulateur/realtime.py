@@ -163,7 +163,7 @@ class Episode:
             # régime des individus : au plus ~3 générations de la lignée dominante par pas
             ph = bio.phenotypes()
             tot = (bio.B * bio.weights[None, :]).sum(axis=1)
-            tgen = float(bio.generation_time_yr(bio.body_mass_kg(ph["size"][int(np.argmax(tot))])))
+            tgen = float(bio.generation_time_yr(ph["mass"][int(np.argmax(tot))]))
             self.regime = "C"
             return float(np.clip(3.0 * tgen, DT_DAY, DT_MIN_POP))
         self.regime = "B"

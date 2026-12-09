@@ -165,3 +165,95 @@ def test_premier_genome_issu_de_la_chimie():
     # les gènes viennent des polymères, sans aucune activité enzymatique
     assert np.array_equal(bio.genomes[0].genes, ref.genes)
     assert (bio.biochem.gene_activity(bio.genomes[0].genes) == 0).all()
+
+
+# ============================================================ étape 3 : corps, prédation, lignées, individus
+def _aerobe(bc, cell_size=0.0, colony=0.0, adhesin=True):
+    """Génome d'un organisme qui respire la matière organique avec l'oxygène."""
+    traits = np.zeros(gen.N_TRAITS, dtype=np.uint16)
+    traits[gen.T_OPT] = gen.gray_encode(60.0 / 160.0)
+    traits[gen.T_WIDTH] = gen.gray_encode(0.5)
+    traits[gen.O2_TOL] = gen.gray_encode(1.0)
+    traits[gen.CELL_SIZE] = gen.gray_encode(cell_size)
+    traits[gen.COLONY] = gen.gray_encode(colony)
+    comps = ["transporteur_org", "réductase_O2"] + (["adhésine"] if adhesin else [])
+    return gen.Genome(traits, bc.motifs[[bc.idx[c] for c in comps]].copy())
+
+
+def test_plan_du_corps():
+    from simulateur.biochem import Biochemistry
+    bc = Biochemistry(np.random.default_rng(0))
+    ph = gen.decode([_aerobe(bc), _aerobe(bc, colony=1.0, adhesin=False), _aerobe(bc, cell_size=0.6, colony=1.0),
+                     _aerobe(bc, cell_size=1.0)], bc)
+    # une bactérie ; une grappe sans adhésine (≤ ~2⁷ cellules) ; un grand corps avec adhésine ; une grande cellule
+    assert ph["n_cells"][0] == 1.0 and 1e-16 < ph["mass"][0] < 1e-15
+    assert 16 < ph["n_cells"][1] <= 2 ** 8
+    assert ph["n_cells"][2] > 1e12 and ph["mass"][2] > 1e2
+    assert ph["n_cells"][3] == 1.0 and ph["cell_radius"][3] > 20e-6
+
+
+def test_limite_de_diffusion_et_oxygene():
+    from simulateur.biochem import Biochemistry
+    g = SphericalGrid(12, 24)
+    bio = Biosphere(g, np.random.default_rng(3), NameGenerator(np.random.default_rng(4)))
+    bc = bio.biochem
+    ph = gen.decode([_aerobe(bc), _aerobe(bc, cell_size=0.3, colony=0.6)], bc)   # une bactérie, un corps de ~2 mm
+    assert 1e-7 < ph["mass"][1] < 1e-2
+    out = {}
+    for f_o2 in (0.002, 0.21):
+        env = _env(g)
+        env.f_o2 = f_o2
+        eff = bio._efficiency(ph, bio._context(env))
+        out[f_o2] = eff["e_org"][:, 0] / max(float(eff["e_org"][0, 0]), 1e-30)
+    # un gros corps est limité par la diffusion de l'O2 jusqu'à son centre, bien moins quand l'O2 abonde
+    assert out[0.002][1] < 0.5
+    assert out[0.21][1] > 2.0 * out[0.002][1]
+
+
+def test_predation_selon_la_taille():
+    w = Biosphere.prey_window(np.array([-1.0, 0.0, 1.0, 3.0, 8.0]))
+    assert w[0] == 0.0 and w[1] < 0.05 and w[3] > 0.99 and w[4] < 1e-3 and w[2] > w[1]
+    g = SphericalGrid(12, 24)
+    bio = Biosphere(g, np.random.default_rng(3), NameGenerator(np.random.default_rng(4)))
+    bc = bio.biochem
+    prey = _aerobe(bc)
+    pred = _aerobe(bc, cell_size=0.9)                  # ≈ 1000 fois plus lourd
+    pred.genes = np.vstack([pred.genes, bc.motifs[[bc.phago]]])
+    ph = gen.decode([prey, pred], bc)
+    env = _env(g)
+    env.f_o2 = 0.21
+    eff = bio._efficiency(ph, bio._context(env))
+    B = np.full((2, g.size), 0.1, dtype=np.float32)
+    res = bio._predation(B, eff)
+    # le petit est mangé ; le grand ne l'est presque pas (un peu de cannibalisme entre prédateurs)
+    assert (res["eaten"][0] > 0).all() and (res["eaten"][1] < 0.1 * res["eaten"][0]).all()
+    assert (res["gain"][1] > 0).all() and (res["gain"][1] <= res["eaten"][0]).all()
+
+
+def test_premiere_population_individu_par_individu_et_lignees():
+    g = SphericalGrid(12, 24)
+    bio = Biosphere(g, np.random.default_rng(7), NameGenerator(np.random.default_rng(8)))
+    bio.set_cell_area(_area(g))
+    env = _env(g)
+    bio.seed(0.0, 0, "vent", 330.0, ["ABBABA", "BAABAB", "AABBBA"], env, expression=0.4)
+    fs = bio.founding_story
+    assert fs is not None and len(fs["lines"]) >= 3 and fs["hours"] > 0
+    if not bio.alive:
+        return                                          # la première population peut s'éteindre
+    N = bio.individuals(_area(g)).sum()
+    assert N >= 1000                                    # quelques milliers de cellules, comptées une à une
+    for k in range(6):
+        bio.step_realtime(k / 12.0 * 1e-6, 1.0 / 12.0, env, _area(g))
+    for k in range(3):
+        bio.step_stable(1e-5 + k, 1e6, env, _area(g))
+    book = bio.lineages
+    assert len(book) >= len(bio.genomes)
+    for lid in bio.strain_lineage:
+        path = book.ancestry(lid)
+        assert book.kind[path[0]] == "origine" and path[-1] == lid
+        assert all(book.parent[b] == a for a, b in zip(path, path[1:]))
+    gg = bio.genealogy(0)
+    assert gg["n_mutations"] == len(gg["path"]) - 1
+    from simulateur.individuals import biography
+    b = biography(bio, int(np.argmax(bio.B.sum(axis=1))), env, np.random.default_rng(0), 4.0)
+    assert b is not None and b["lines"][0][1].startswith("Naissance") and "Fin" in b["lines"][-1][1]

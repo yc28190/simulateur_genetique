@@ -371,8 +371,9 @@ potentiels standard (volts, à pH 7) sont ceux de la chimie :
 ### Protéines propres à chaque planète
 
 Chaque réaction exige des **composants** : un transporteur pour le donneur, une réductase pour l'accepteur,
-une enzyme de fermentation, deux photosystèmes (a et b), et une enzyme de fixation du carbone, soit 14 en
-tout. Pour chaque planète, chaque composant reçoit un **motif** aléatoire de 128 bits et un **rayon
+une enzyme de fermentation, deux photosystèmes (a et b), et une enzyme de fixation du carbone. Deux autres
+composants ne sont pas des métabolismes : l'**adhésine** (coller les cellules filles) et la
+**phagocytose** (englober d'autres cellules). Cela fait 16 composants en tout. Pour chaque planète, chaque composant reçoit un **motif** aléatoire de 128 bits et un **rayon
 d'activité** de 8 à 14 bits. Un gène dont la distance de Hamming d au motif est inférieure au rayon r a
 l'activité (1 − d/(r+1))². Une réaction fonctionne au niveau de son composant le plus faible.
 
@@ -392,11 +393,11 @@ l'espace des séquences est immense, comme pour les vraies protéines, et une fo
 
 Un génome est fait de :
 
-* **dix traits quantitatifs** de 16 bits en code de Gray : optimum et largeur thermiques, hétérotrophie,
-  tolérance à l'O2, résistance à la dessiccation, protection UV, taille, dispersion, taux de mutation,
-  efficacité nutritive ;
-* **une liste de gènes de 128 bits**, de longueur variable. Chaque gène coûte de l'énergie à copier (0,3 %
-  par gène). Le génome grandit par duplication, transfert horizontal et naissance de gènes, et rétrécit par
+* **douze traits quantitatifs** de 16 bits en code de Gray : optimum et largeur thermiques, hétérotrophie,
+  tolérance à l'O2, résistance à la dessiccation, protection UV, taille des cellules, dispersion, taux de
+  mutation, efficacité nutritive, programme de colonie, système de transport interne (section 16) ;
+* **une liste de gènes de 128 bits**, de longueur variable. Chaque gène coûte de l'énergie à copier (0,1 %
+  par gène, plus 1 % par protéine pleinement exprimée). Le génome grandit par duplication, transfert horizontal et naissance de gènes, et rétrécit par
   délétion.
 
 Le taux de mutation par génome est μ = 10^(−4 + 3 × trait), réparti sur tous les bits.
@@ -431,8 +432,9 @@ du soufre et du fer se ferment ainsi entre organismes.
   chaque fonction. La toxicité de l'O2 est calculée par cellule. Près des sources hydrothermales, les
   fluides réduits gardent des refuges anoxiques ; et partout sous le fond marin, quelques centimètres de
   sédiment restent anoxiques. Les anaérobes survivent ainsi à la Grande Oxydation. Les photosynthétiseurs
-  oxygéniques, qui fabriquent l'O2 dans leurs propres cellules, sont en partie protégés contre lui. Une
-  grande taille est coûteuse, sauf avec la respiration aérobie, qui la rend avantageuse.
+  oxygéniques, qui fabriquent l'O2 dans leurs propres cellules, sont en partie protégés contre lui. La
+  taille n'est ni favorisée ni pénalisée par une règle : elle agit par la diffusion et la prédation
+  (section 16).
 * **Sélection naturelle.** C'est une dynamique de réplicateur : les génotypes les mieux adaptés localement
   remplacent les autres.
 * **Dispersion et transport.** Les organismes se dispersent entre cellules voisines, selon leur gène de
@@ -441,9 +443,11 @@ du soufre et du fer se ferment ainsi entre organismes.
   sont évaluées dans leur environnement réel.
 * **Spéciation.** Une souche fonde une nouvelle espèce quand elle s'écarte de 12 bits ou plus du fondateur de
   son espèce. La phylogénie complète est conservée et chaque espèce reçoit un nom latin généré.
-* **Grandes transitions.** Elles sont détectées quand un phénotype atteint un seuil de biomasse : chaque
-  nouveau métabolisme (sous son nom chimique), la fixation du carbone, les cellules complexes, multicellularité, tapis terrestres,
-  plantes, animaux et grands animaux. Les plus complexes exigent de l'oxygène.
+* **Grandes transitions.** Elles sont constatées quand un phénotype dépasse 0,5 % de la biomasse : chaque
+  nouveau métabolisme (sous son nom chimique), la fixation du carbone, la prédation, les grandes cellules, la
+  multicellularité, les organismes macroscopiques, le transport interne, la conquête des terres, les plantes,
+  les animaux et les grands animaux. Aucune n'exige un seuil d'oxygène : ce sont des descriptions du corps
+  des organismes (section 16), et non des conditions.
 * **Extinctions.** Un impact ou un changement climatique brutal peut tuer une grande partie des espèces.
   Lors d'un hiver d'impact, les petits organismes résistent bien mieux que les grands ; la chronique
   indique la part de biomasse réellement détruite. Une
@@ -587,7 +591,7 @@ plus une mutation neutre par lignée et par pas remplace son génotype parent (d
   directement la place de son parent là où il est meilleur, puis l'écologie revient à l'équilibre (dispersion
   et compétition répétées). Les balayages s'enchaînent en **manches** : chaque manche dure le temps d'attente
   des mutations retenues (tiré dans une loi exponentielle de taux Λ / durée du pas) plus celui de leur
-  balayage, ≈ 2 ln(N s) / s générations. On enchaîne les manches, jusqu'à 40, tant qu'il reste du temps dans le
+  balayage, ≈ 2 ln(N s) / s générations. On enchaîne les manches, jusqu'à 20, tant qu'il reste du temps dans le
   pas et qu'une mutation d'avantage s ≥ 1 % s'est fixée. Une enzyme peut ainsi être affinée bit après bit
   pendant un long pas, sans que la durée du pas fixe le nombre de mutations successives.
 
@@ -599,7 +603,113 @@ test, la fermentation apparaît en une dizaine d'années (elle n'a besoin que d'
 vers 30 Ma, les photosynthèses anoxygéniques entre 40 et 80 Ma, la fixation du carbone vers 60 Ma et la
 ferri-réduction vers 180 Ma ; la photosynthèse oxygénique, qui exige trois composants, peut ne jamais venir.
 
-## 16. Fin de la planète
+## 16. Organisation du vivant, individus et lignées (`genetics.body_plan`, `biosphere.py`, `individuals.py`, `lineage.py`)
+
+### Le corps d'un organisme
+
+Trois traits et un gène décrivent le corps :
+
+* **taille des cellules** : rayon r = 0,5 µm × 10^(1,7 × trait), de 0,5 à 25 µm ;
+* **programme de colonie** : nombre de divisions d après lesquelles les cellules filles restent attachées
+  (jusqu'à 48, soit 3 × 10¹⁴ cellules). Sans **adhésine**, seules des grappes lâches tiennent (15 % de ces
+  divisions, ≈ 2⁷ cellules au plus) : c'est ce qu'on observe chez les « levures flocons » obtenues en
+  laboratoire en une seule mutation. Une adhésine active permet de grands corps ;
+* **transport interne** (circulation, vaisseaux) : il n'existe que dans un corps de plus de mille cellules,
+  et il coûte jusqu'à 15 % de l'énergie.
+
+Masse = nombre de cellules × 1000 kg/m³ × 4/3 π r³ ; rayon du corps = r × n^⅓. Le temps de génération
+suit la masse (t ≈ 1 an × (M / 1 kg)^¼).
+
+### Ce qui limite la taille : la diffusion
+
+Un corps de rayon R consomme ∝ R³ mais ne reçoit son substrat qu'à travers sa surface, par diffusion. Au-delà
+de la longueur R_d = √(6 D C / q), son centre en manque. L'efficacité de chaque métabolisme est donc
+multipliée par 1 / (1 + (R_eff / R_d)²), où :
+
+* **D × C** se calcule pour chaque substance de chaque cellule du globe : loi de Henry dans l'eau
+  (D ≈ 2 × 10⁻⁹ m²/s), air sur les terres (D ≈ 2 × 10⁻⁵ m²/s, C = p / RT, soit 10⁴ à 10⁵ fois mieux). Le
+  substrat limitant est celui de la réaction : O2 pour la respiration aérobie, sulfate, fer ferrique, CO2 et
+  nutriments pour la photosynthèse (les nutriments au centième du carbone, rapport de Redfield) ;
+* **q**, la consommation par volume, vaut 10 mol/(m³·s) pour une bactérie et baisse avec la masse
+  (loi de Kleiber, q ∝ M^-¼) ;
+* **R_eff** est le plus grand du rayon d'une cellule et du rayon du corps divisé par 1 + 3000 × transport².
+
+Avec 21 % d'O2, un animal sans circulation reste sous le millimètre ; avec 0,2 %, sous une centaine de
+microns. **Le lien entre oxygène et grands animaux n'est pas imposé : il découle de la diffusion.** Sur une
+planète dont l'océan regorge de sulfate, de grands organismes anaérobies sont possibles ; sur terre, l'air
+facilite tout. Inversement, les petites cellules captent mieux les nutriments dilués : la diffusion
+favorise aussi les petits.
+
+Un grand corps se protège lui-même : il perd son eau moins vite (rapport surface / volume) et ses couches
+externes font écran aux UV.
+
+### Ce qui pousse à grandir : la prédation
+
+La **phagocytose** est une protéine propre à chaque planète. Elle donne accès à deux ressources :
+
+* la **matière organique en particules** (cellules mortes, débris : 30 % de la matière libérée), que nul ne
+  peut avaler sans elle. C'est le premier pas, rentable même sans proie ;
+* les **proies**. Un prédateur mange selon le rapport des masses L = log10(M_prédateur / M_proie), avec la
+  préférence φ(L) = exp(−((L − 3) / 1,5)²) : un optimum vers 1000 fois plus léger (un protiste et une
+  bactérie, un poisson et une crevette), rien au-delà de 10⁶, presque rien à taille égale.
+
+Pour une proie j, la pression vaut P_j = Σ_i φ_ij w_i B_i, et la part mangée par génération vaut 1 − e^(−P_j).
+Deux limites :
+
+* une proie rare devient difficile à trouver (refuge, demi-saturation à 0,05) ;
+* un prédateur rassasié chasse moins (au plus 50 % de sa biomasse gagnée par génération).
+
+Le prédateur gagne ε fois ce qu'il mange. ε vaut 0,1 pour les seules briques de la proie (acides aminés,
+lipides), et monte jusqu'à 0,4 selon le métabolisme qui la digère : la respiration aérobie rend bien mieux
+que la fermentation.
+
+Pour être chassé moins, il faut être plus gros que ce que mangent les prédateurs ; pour manger plus, il faut
+être plus gros que ses proies. Grandes cellules, colonies et corps multicellulaires deviennent ainsi
+avantageux sans qu'aucune règle ne les récompense. Un photosynthétiseur qui chasse aussi (mixotrophe) paie
+un coût. Tout cela est évalué pour chaque mutant, dans sa cellule, face aux prédateurs et aux proies qui y vivent.
+
+### Organisation et transitions
+
+L'organisation d'une espèce est **décrite** d'après son corps : unicellulaire, grande cellule (≥ 5 µm),
+cellule prédatrice, colonie (≥ 16 cellules), multicellulaire (≥ 1000 cellules), algue ou plante
+(photosynthétique), animal (prédateur ≥ 10 mg), grand animal (prédateur ≥ 1 kg). Les transitions de la
+section 14 sont la première fois qu'une de ces organisations dépasse 0,5 % de la biomasse.
+
+### Individus
+
+* **La première population, cellule par cellule.** La première cellule et ses descendantes sont simulées
+  une à une. Chacune accumule de l'énergie, se divise quand elle a doublé (avec une variabilité de 20 %), et
+  peut mourir : 3 % par génération par accident, beaucoup plus faute d'énergie. À chaque division, chaque
+  fille reçoit Poisson(μ) **mutations tirées au hasard** : un bit quelconque d'un trait ou d'un gène, une
+  duplication ou une perte de gène. Au-delà de 4000 cellules, la population passe au modèle par génotypes.
+  Si elle s'éteint avant, la vie devra réapparaître par la chimie. Le récit suit une cellule et, à chaque
+  division, l'une de ses filles.
+* **Vies d'individus.** À chaque grande étape d'organisation, puis en fin de simulation, un individu est
+  suivi de sa naissance à sa mort dans l'environnement du moment. On simule :
+  * sa croissance, selon le modèle ontogénétique de West : dm/dt ∝ m^¾ (1 − (m/M)^¼) ;
+  * ses déplacements : il dérive avec les vrais courants marins et nage au hasard selon son gène de
+    dispersion ;
+  * ses risques, par unité de temps :
+    * la prédation, calculée avec les vrais prédateurs de sa région et de sa taille du moment ;
+    * le milieu défavorable (température, dessèchement) ;
+    * le vieillissement et les accidents ;
+  * sa reproduction : une cellule se divise, un organisme multicellulaire se reproduit une fois adulte.
+
+### Lignées
+
+Chaque mutation qui s'établit crée une **lignée**. Le registre (`lignees.csv`) garde pour chacune :
+
+* son parent, ses dates de naissance et de disparition, sa région et son espèce ;
+* le nombre maximal d'individus qu'elle a atteint ;
+* la mutation qui l'a créée : bit d'un trait (avec l'ancienne et la nouvelle valeur), affinage d'une
+  protéine, gène remanié, duplication, transfert horizontal (avec l'espèce donneuse), naissance d'un gène,
+  perte d'un gène.
+
+On peut ainsi remonter l'**ascendance** de n'importe quel organisme jusqu'à la première cellule. Le rapport
+donne celle des organismes les plus complexes et du plus abondant, avec leurs étapes majeures : une
+fonction qui change de plus de 0,1, ou un plan du corps qui change.
+
+## 17. Fin de la planète
 
 * **Engloutissement.** Il a lieu quand le rayon de la géante rouge dépasse le périhélie. Avant cela, les
   marées de l'étoile géante font spiraler la planète vers elle (k ∝ (R★/a)⁸).
@@ -609,7 +719,7 @@ ferri-réduction vers 180 Ma ; la photosynthèse oxygénique, qui exige trois co
 * **Supernova** (étoiles massives) : l'atmosphère est soufflée et la planète probablement éjectée.
 * **Impact destructeur** : très improbable.
 
-## 17. Limites assumées
+## 18. Limites assumées
 
 * **Échelles.** Les cellules mesurent plusieurs centaines de kilomètres et les pas de temps de un à dix
   millions d'années. Les processus plus fins sont paramétrés.
@@ -617,6 +727,10 @@ ferri-réduction vers 180 Ma ; la photosynthèse oxygénique, qui exige trois co
   radiative-convective.
 * **Océan.** Il est barotrope, à une couche, sans circulation thermohaline explicite.
 * **Tectonique.** C'est une cinématique imposée par l'intérieur, et non une convection 3D.
-* **Vie.** La génétique et la chimie sont abstraites. Les paramètres écologiques sont calibrés pour produire,
-  sur une planète semblable à la Terre, des ordres de grandeur plausibles (apparition de la vie en quelques
-  centaines de millions d'années, oxygénation en quelques milliards), mais sans aucune garantie.
+* **Vie.** La génétique et la chimie sont abstraites. Plusieurs valeurs sont des choix et non des mesures :
+  rayons d'activité, coûts des protéines, pression de prédation, refuge des proies, rendement des
+  particules. Elles fixent la vitesse des innovations. Les tendances (diffusion, fenêtres de taille,
+  allométrie) sont physiques, mais leurs coefficients restent indicatifs.
+* **Corps.** Un corps est une sphère (pas de forme plate ni de tube), sans tissus différenciés ni
+  développement embryonnaire : on ne peut pas inventer des formes animales, seulement leur taille, leur
+  organisation cellulaire et leur mode de vie.
