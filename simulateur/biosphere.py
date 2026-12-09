@@ -1331,8 +1331,8 @@ class Biosphere:
         ph_c["modules"], ph_c["n_modules"] = gen.pack_modules([m.mods for m in moves])
         return gen.complete(ph_c, np.array([m.comp for m in moves], dtype=np.float32), bc)
 
-    def _fitness(self, ph_c, cc, ctx, hv, gbar):
-        """Avantage s = g_mutant / ḡ − 1 de mutants dans les cellules cc, face à la communauté qui y vit :
+    def _growth(self, ph_c, cc, ctx, hv):
+        """Croissance par génération g de génotypes rares dans les cellules cc, face à la communauté qui y vit :
         ressources réellement disponibles, prédateurs qui peuvent les attraper, proies qu'ils peuvent prendre."""
         bc = self.biochem
         eff_c = self._efficiency(ph_c, self._ctx_cells(ctx, cc))
@@ -1351,7 +1351,19 @@ class Biosphere:
             if hunters.size:
                 feed[hunters] = self.feeding_on(pr, self._attack(eff_c, hunters), cc)
             g_mut = g_mut * np.exp(-P_m) + np.minimum(eff_c["eps"] * eff_c["pred_w"] * feed, PRED_MAX)
-        return g_mut / np.maximum(gbar[cc][None, :], 1e-300) - 1.0
+        return g_mut
+
+    def _fitness(self, ph_c, cc, ctx, hv, gbar, p=None):
+        """Avantage sélectif s = g_mutant / g_parent − 1 : un mutant naît dans la lignée de son parent et doit
+        l'y remplacer. La croissance du parent est calculée de la même façon (s = 0 pour un mutant identique).
+        Là où le parent ne pousse pas, la référence est la croissance moyenne de la communauté."""
+        g_mut = self._growth(ph_c, cc, ctx, hv)
+        ref = gbar[cc].astype(np.float64)
+        if p is not None:
+            ph_p = {k: (v[p:p + 1] if np.ndim(v) else v) for k, v in self.phenotypes().items()}
+            g_par = self._growth(ph_p, cc, ctx, hv)[0]
+            ref = np.where(g_par > 1e-6 * np.maximum(ref, 1e-300), g_par, ref)
+        return g_mut / np.maximum(ref[None, :], 1e-300) - 1.0
 
     def _donors(self, p, cell):
         """Gènes fonctionnels des voisines (transfert horizontal) : (espèce, gène, part du flux de gènes)."""
@@ -1425,7 +1437,7 @@ class Biosphere:
                 continue
             tried += len(moves)
             ph_c = self._moves_arrays(moves)
-            sel = self._fitness(ph_c, cc, ctx, hv, gbar)
+            sel = self._fitness(ph_c, cc, ctx, hv, gbar, p)
             Nl = np.maximum(N[p, cc], 1.0)
             Ne = np.minimum(Ne_sp[p], Nl)
             rate = np.array([m.rate for m in moves])
@@ -1436,7 +1448,7 @@ class Biosphere:
             dhit = hit & ~seen                                  # la dérive décide
             # ------------------------------------------------ cols : deux mutations, la première seule n'aide pas
             tunnels = self._tunnels(st0, moves, sel[:, 0], float(Nl[0]), float(Ne[0]), G[p] * wgt, mu_g, cs[0],
-                                    ctx, hv, gbar, rng)
+                                    ctx, hv, gbar, rng, p)
             tried += self._last_tunnel_tried
             # ------------------------------------------------ choix : interférence clonale, dérive
             s_best = np.where(bhit, sel, -np.inf).max(axis=1)
@@ -1528,7 +1540,7 @@ class Biosphere:
         self._eff = self._eff_append(self._eff, self._efficiency(gen.decode(new_g, self.biochem), ctx))
         return o
 
-    def _tunnels(self, st0, moves, s1, N, Ne, G_w, mu_g, cell, ctx, hv, gbar, rng):
+    def _tunnels(self, st0, moves, s1, N, Ne, G_w, mu_g, cell, ctx, hv, gbar, rng, p=None):
         """Franchissement de cols par deux mutations successives (tunnel stochastique, voir popgen).
 
         Les premières mutations neutres ou nuisibles (Ne s₁ ≤ 1, s₁ > −S1_MAX) sont tirées en proportion de
@@ -1558,14 +1570,14 @@ class Biosphere:
             iw = W / (TUNNEL_FIRST * w[int(j)])
             for m2 in seconds:
                 cand.append(m2)
-                meta.append((int(j), m2, iw, st1.comp))
+                meta.append((int(j), m2, iw, st1.comp, st1.genome))
         if not cand:
             return []
         self._last_tunnel_tried = len(cand)
         ph2 = self._moves_arrays(cand)
-        s2 = self._fitness(ph2, np.array([cell]), ctx, hv, gbar)[:, 0]
+        s2 = self._fitness(ph2, np.array([cell]), ctx, hv, gbar, p)[:, 0]
         out = []
-        for q, (j, m2, weight, comp1) in enumerate(meta):
+        for q, (j, m2, weight, comp1, g_mid) in enumerate(meta):
             if Ne * s2[q] <= 1.0 or s2[q] <= 0:
                 continue
             pi2 = float(establishment_probability(s2[q], N))
@@ -1573,9 +1585,62 @@ class Biosphere:
             lam = G_w * weight * N * moves[j].rate * m2.rate * pi2 * T
             if rng.uniform() < -np.expm1(-lam):
                 out.append({"s": float(s2[q]), "make": ("pair", moves[j].make, m2.make), "comp1": comp1,
-                            "comp2": ph2["comp"][q], "lam": float(lam)})
+                            "comp2": ph2["comp"][q], "lam": float(lam),
+                            "solo": self._solo_make(st0.genome, moves[j].make, m2.make, g_mid)})
+        if not out:
+            return []
+        # un col, c'est une seconde mutation qui, seule, n'est pas avantageuse aux yeux de la sélection ; sinon
+        # elle se fixe d'elle-même et la paire n'est qu'un double comptage
+        solos = [(k, e["solo"]) for k, e in enumerate(out) if e["solo"] is not None]
+        if solos:
+            gs = [gen.apply_mutation(st0.genome, mk) for _, mk in solos]
+            s_solo = self._fitness(gen.decode(gs, self.biochem), np.array([cell]), ctx, hv, gbar, p)[:, 0]
+            for (k, _), ss in zip(solos, s_solo):
+                out[k]["s_solo"] = float(ss)
+        # et la paire doit valoir plus que ses deux mutations séparées (épistasie positive visible), sans quoi
+        # deux effets invisibles qui s'additionnent passeraient pour un col
+        keep = []
+        for e in out:
+            s_solo = e.get("s_solo", 0.0)
+            j1 = next(q for q, m in enumerate(moves) if m.make is e["make"][1])
+            epist = e["s"] - max(s_solo, 0.0) - max(float(s1[j1]), 0.0)
+            if Ne * s_solo <= 1.0 and Ne * epist > 1.0:
+                keep.append(e)
+        out = keep
         out.sort(key=lambda e: -e["s"])
         return out
+
+    @staticmethod
+    def _solo_make(g0, m1, m2, g_mid):
+        """La seconde mutation d'une paire, transposée au génome parent ; None si elle porte sur l'élément créé
+        par la première (elle n'existe pas seule)."""
+        k1, k2 = m1[0], m2[0]
+        if k2 == "traits":
+            return ("traits", g0.traits ^ (np.asarray(m2[1]) ^ g_mid.traits))
+        n0, km0 = g0.n_genes, g0.n_modules
+        gene_kinds = ("del", "mod", "silence", "activate", "dupgene")
+        mod_kinds = ("module", "mod_del", "mod_dup")
+        if k2 in gene_kinds:
+            i = m2[1]
+            if k1 == "del":
+                i = i + (1 if i >= m1[1] else 0)
+            elif i >= n0:
+                return None                                  # gène créé par la première mutation
+            mk = list(m2)
+            mk[1] = i
+            return tuple(mk)
+        if k2 in mod_kinds:
+            k = m2[1]
+            if k1 == "mod_del":
+                k = k + (1 if k >= m1[1] else 0)
+            elif k >= km0:
+                return None                                  # organe créé par la première mutation
+            mk = list(m2)
+            mk[1] = k
+            return tuple(mk)
+        if k2 in ("add", "mod_birth"):
+            return m2
+        return None
 
     @staticmethod
     def _make_genome(g0, make):
