@@ -1360,8 +1360,12 @@ class Biosphere:
         g_mut = self._growth(ph_c, cc, ctx, hv)
         ref = gbar[cc].astype(np.float64)
         if p is not None:
-            ph_p = {k: (v[p:p + 1] if np.ndim(v) else v) for k, v in self.phenotypes().items()}
-            g_par = self._growth(ph_p, cc, ctx, hv)[0]
+            cache = self.__dict__.setdefault("_gpar_cache", {})
+            key = (p, tuple(int(c) for c in cc), id(hv))
+            if key not in cache:
+                ph_p = {k: (v[p:p + 1] if np.ndim(v) else v) for k, v in self.phenotypes().items()}
+                cache[key] = self._growth(ph_p, cc, ctx, hv)[0]
+            g_par = cache[key]
             ref = np.where(g_par > 1e-6 * np.maximum(ref, 1e-300), g_par, ref)
         return g_mut / np.maximum(ref[None, :], 1e-300) - 1.0
 
@@ -1407,6 +1411,7 @@ class Biosphere:
         bc = self.biochem
         self._round_years = 0.0
         self._round_benef = 0
+        self._gpar_cache = {}
         S = len(self.genomes)
         if S == 0:
             return 0
