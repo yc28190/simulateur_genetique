@@ -532,11 +532,22 @@ class Biosphere:
         k_diff = (R_eff ** 2 * q / 6.0)[:, None]                      # f = 1 / (1 + k / (D C))
         DC = ctx["DC"]
 
+        subst_cache = {}
+        n_cells_ctx = len(ctx["ocean"])
+
         def f_diff(subst):
             # les nutriments (phosphate, azote) ne sont consommés qu'au centième du carbone (rapport de
             # Redfield) : leur demande par volume est cent fois plus faible
-            dc = np.maximum(DC[subst], 1e-30)[None, :] * (100.0 if subst == "nut" else 1.0)
-            return (1.0 / (1.0 + k_diff / dc)).astype(np.float32)
+            if subst in subst_cache:
+                return subst_cache[subst]
+            dc = np.maximum(DC[subst], 1e-30) * (100.0 if subst == "nut" else 1.0)
+            out_f = np.ones((k_diff.shape[0], n_cells_ctx), dtype=np.float32)
+            # on ne calcule que pour les organismes que la diffusion gêne quelque part (> 0,1 %)
+            rows = np.flatnonzero(k_diff[:, 0] > 1e-3 * float(dc.min()))
+            if rows.size:
+                out_f[rows] = 1.0 / (1.0 + k_diff[rows] / dc[None, :])
+            subst_cache[subst] = out_f
+            return out_f
 
         fdiff_cache = {}
 
@@ -982,7 +993,7 @@ class Biosphere:
         self._eff = self._efficiency(ph, ctx)
         alive_before = self._significant_species()
         tot_before = (self.B * self.weights[None, :]).sum(axis=1)
-        hv = self._equilibrate(ctx, env, n=12)
+        hv = self._equilibrate(ctx, env, n=6)
         mass = ph["mass"]
         G = years / self.generation_time_yr(mass)
         gen_mean = float((G * tot_before).sum() / max(tot_before.sum(), 1e-300)) / years
@@ -1001,10 +1012,10 @@ class Biosphere:
             if self._round_benef == 0 or left <= 0:
                 break
             # les mutants ont pris la place de leurs parents : un court rééquilibrage suffit entre deux manches
-            hv = self._equilibrate(ctx, env, n=2)
+            hv = self._equilibrate(ctx, env, n=1)
             ph = self.phenotypes()
             mass = ph["mass"]
-        hv = self._equilibrate(ctx, env, n=6)
+        hv = self._equilibrate(ctx, env, n=4)
         fx = self._harvest_fluxes(hv, self._eff, ctx)
         n_ext = self._prune_simple(t, rel_floor=1e-9)
         return self._close_step(t, rep, fx, env, ctx, f_o2, n_ext, alive_before, est, gen_mean, stress_hint)
@@ -1236,9 +1247,6 @@ class Biosphere:
         ph_c = gen.complete(ph_c, comp, bc)
         rate = np.array(c_rate)
         par = np.array(c_par)
-        U = sorted({c for cs in cells_of.values() for c in cs})
-        colx = {c: i for i, c in enumerate(U)}
-        eff_c = self._efficiency(ph_c, self._ctx_cells(ctx, np.array(U)))
         mass_c = ph_c["mass"]
         B0 = hv["B_prev"].astype(np.float64).sum(axis=0)
         B1 = hv["B_next"].astype(np.float64).sum(axis=0)
@@ -1248,8 +1256,12 @@ class Biosphere:
         moved = 0
         for p, cs in cells_of.items():
             js = np.flatnonzero(par == p)
-            ci = np.array([colx[c] for c in cs])
             cc = np.array(cs)
+            # chaque mutant n'est évalué que dans les régions où vit son parent
+            eff_c = self._efficiency({k: (v[js] if np.ndim(v) else v) for k, v in ph_c.items()},
+                                     self._ctx_cells(ctx, cc))
+            ci = np.arange(len(cs))
+            js_all, js = js, np.arange(len(js))
             g_mut = np.zeros((len(js), len(cs)))
             for ch in bc.channels + ["part"]:
                 e = eff_c["e_" + ch][js][:, ci].astype(np.float64)
@@ -1270,7 +1282,7 @@ class Biosphere:
             sel = g_mut / np.maximum(gbar[cc][None, :], 1e-300) - 1.0
             Nl = np.maximum(N[p, cc], 1.0)[None, :]
             u = self.fixation_probability(sel, Nl)
-            Lam = Nl * G[p] * rate[js][:, None] * u
+            Lam = Nl * G[p] * rate[js_all][:, None] * u
             hit = rng.uniform(size=Lam.shape) < -np.expm1(-Lam)
             if not hit.any():
                 continue
@@ -1298,7 +1310,7 @@ class Biosphere:
             self._round_benef += int((s_best[benef] >= ROUND_MIN_S).sum())
             g0 = self.genomes[p]
             for j, mask in picks:
-                genome = self._make_genome(g0, c_make[js[j]])
+                genome = self._make_genome(g0, c_make[js_all[j]])
                 key = genome.key()
                 row = np.zeros(self.C, dtype=np.float64)
                 for k, c in enumerate(cs):
@@ -1315,7 +1327,7 @@ class Biosphere:
                     else:
                         # nouvelle lignée établie : environ 1/s individus, au plus 1 % de la population
                         n0 = float(np.clip(1.0 / sel[j, k], 1.0, max(0.01 * N[p, c], 1.0)))
-                        row[c] += n0 * mass_c[js[j]] / (BIOMASS_KG_PER_M2 * cell_area[c])
+                        row[c] += n0 * mass_c[js_all[j]] / (BIOMASS_KG_PER_M2 * cell_area[c])
                 if row.sum() <= 0:
                     continue
                 moved += 1
@@ -1330,7 +1342,7 @@ class Biosphere:
                 new_g.append(genome)
                 new_rows.append(row)
                 new_sp.append(self.strain_species[p])
-                jj = int(js[j])
+                jj = int(js_all[j])
                 kind, text, major = describe_mutation(
                     bc, gen, g0, genome, c_make[jj], ph["comp"][p], comp[jj],
                     {"n_cells": ph["n_cells"][p], "cell_radius": ph["cell_radius"][p]},
