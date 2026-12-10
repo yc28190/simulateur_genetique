@@ -1,0 +1,63 @@
+"""Tests du film de la planète (simulateur/film.py) : sauvegarde des images, titres, rendu d'une image."""
+
+import types
+
+import numpy as np
+
+from simulateur import film
+from simulateur.events import Chronicle
+
+
+def _fake_result(n_frames=4, shape=(8, 16)):
+    rng = np.random.default_rng(0)
+    frames = []
+    for k in range(n_frames):
+        elev = rng.normal(-1500, 2500, shape)
+        frames.append({"t": 20.0 + 100.0 * k, "sea": 0.0, "elevation": elev.astype(np.float16),
+                       "ocean": elev < 0, "T": np.full(shape, 290.0 - 10 * k, np.float16),
+                       "ice": np.zeros(shape, np.uint8), "precip": rng.integers(0, 255, shape).astype(np.uint8),
+                       "vegetation": np.full(shape, 40 * k, np.uint8), "biomass": np.full(shape, 60, np.uint8)})
+    ch = Chronicle()
+    ch.add(0.0, "étoile", "Naissance de l'étoile. Étoile de 1.00 M☉ : séquence principale puis géante rouge.", 1)
+    ch.add(8.0, "formation", "Océan de magma global (T ≈ 4000 K) sous une atmosphère de vapeur.", 1)
+    ch.add(14.0, "formation", "L'océan de magma se solidifie : une première croûte basaltique se forme.", 1)
+    ch.add(20.0, "océan", "Premiers océans : la vapeur d'eau se condense ; la mer couvre 90 % de la surface.", 1)
+    ch.add(150.0, "tectonique", "Formation du supercontinent Xa : 80 % des terres émergées sont réunies.", 1)
+    ch.add(170.0, "tectonique", "Formation du supercontinent Xb : 82 % des terres émergées sont réunies.", 1)
+    ch.add(200.0, "vie", "APPARITION DE LA VIE dans une source hydrothermale sous-marine.", 1)
+    ch.add(210.0, "horloge", "Le temps ralentit (épisode 1, apparition de la vie).", 1)
+    return types.SimpleNamespace(film=frames, snapshots=[], chronicle=ch, planet_name="Testia", star_description="",
+                                 fate="Testia existe toujours.", transitions={})
+
+
+def test_sauvegarde_et_ocean_de_magma(tmp_path):
+    path = film.save_film(_fake_result(), str(tmp_path))
+    d = film.FilmData(path)
+    # deux images de l'océan de magma sont ajoutées avant la première image du climat
+    assert d.t[0] == 8.0 and d.t[1] == 14.0 and d.t[2] == 20.0
+    assert float(d.f["T"][0].max()) > 2000 and not d.f["ocean"][0].any()
+    mid = d.at(70.0)                                    # interpolation entre deux images
+    assert abs(float(mid["vegetation"].mean()) - 20.0) < 1e-6
+
+
+def test_titres_courts_sans_doublon():
+    caps = film.captions(_fake_result().chronicle.to_list(), 0.0, 400.0)
+    titles = [c["title"] for c in caps]
+    assert "LA CROÛTE SE FORME" in titles and "LES PREMIERS OCÉANS" in titles and "LA VIE APPARAÎT" in titles
+    assert titles.count("UN SUPERCONTINENT") == 1        # un même titre ne revient pas
+    assert not any("GÉANTE" in t for t in titles)        # la naissance de l'étoile n'est pas un titre
+    assert all("RALENTIT" not in t for t in titles)      # ni les épisodes de l'horloge
+
+
+def test_rendu_d_une_image(tmp_path):
+    path = film.save_film(_fake_result(), str(tmp_path))
+    d = film.FilmData(path)
+    gl = film.Globe(seed=1)
+    im = film.compose(gl, d, 9.0, 0.3, 0.0, {"title": "UN OCÉAN DE MAGMA", "sub": "test"}, 0.5)
+    assert im.size == (film.LOW_W * 4, film.LOW_H * 4)
+    a = np.asarray(im).astype(int)
+    # au centre de la planète en fusion, du rouge et du jaune dominent
+    c = a[film.LOW_H * 2, film.LOW_W * 2]
+    assert c[0] > c[2]
+    out, n = film.render(path, str(tmp_path / "f.gif"), duration=2.0, fps=6, hold=0.5, intro_s=0.5, end_s=0.5)
+    assert n > 5 and (tmp_path / "f.gif").exists()

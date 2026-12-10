@@ -102,6 +102,7 @@ class SimulationResult:
     genealogies: list = field(default_factory=list)    # ascendances jusqu'à la première cellule
     lineages: object = None                            # registre complet des lignées
     bestiary: list = field(default_factory=list)       # formes des organismes marquants
+    film: list = field(default_factory=list)           # images légères de la planète (film.py)
 
 
 class Simulation:
@@ -117,6 +118,7 @@ class Simulation:
         self.chron = Chronicle(log)
         self.hist = History()
         self.snapshots: list[Snapshot] = []
+        self.film: list[dict] = []          # images légères de la planète, pour le film (film.py)
         self.fate = ""
         self.destroyed = False
         self.flags: dict = {}
@@ -636,6 +638,7 @@ class Simulation:
             if t >= next_snap:
                 self._snapshot(t, elevation, sea, ocean_mask, cl, ocs, vrep)
                 next_snap = t + cfg.snapshot_every_myr
+            self._film_frame(t, elevation, sea, ocean_mask, cl)
             if self.log is not None and (time.time() - last_print > 5.0):
                 last_print = time.time()
                 life = ""
@@ -671,6 +674,7 @@ class Simulation:
             self._finished = True
             try:
                 self._snapshot(t, elevation, sea, ocean_mask, cl, ocs, vrep, label="final")
+                self._film_frame(t, elevation, sea, ocean_mask, cl, force=True)
             except (NameError, UnboundLocalError, AttributeError, TypeError):
                 pass
         return self._result(t, wall0)
@@ -720,6 +724,7 @@ class Simulation:
                                 biographies=list(self.bio.biographies) if self.bio else [],
                                 genealogies=genealogies,
                                 bestiary=list(getattr(self.bio, "bestiary", [])) if self.bio else [],
+                                film=list(getattr(self, "film", [])),
                                 lineages=self.bio.lineages if self.bio else None)
 
     def _genealogies(self, n=3):
@@ -1037,6 +1042,34 @@ class Simulation:
             self.snapshots[-1] = snap
         else:
             self.snapshots.append(snap)
+
+    def _film_frame(self, t, elevation, sea, ocean_mask, cl, force=False):
+        """Image légère de la planète pour le film (relief, mer, températures, glace, pluie, vie), tous les
+        ``film_every_myr`` Ma. Une image pèse ~30 ko en grille 48 × 96 (flottants 16 bits et octets)."""
+        every = float(getattr(self.cfg, "film_every_myr", 0.0) or 0.0)
+        if cl is None or (every <= 0 and not force):
+            return
+        film = self.__dict__.setdefault("film", [])
+        if not force and film and t < film[-1]["t"] + every - 1e-9:
+            return
+        if film and abs(film[-1]["t"] - t) < 1e-9:
+            film.pop()
+        bio = self.bio
+        alive = bio is not None and bio.alive
+        g = self.grid
+        u8 = lambda x: np.clip(np.rint(np.asarray(x, dtype=np.float64) * 255.0), 0, 255).astype(np.uint8)
+        bm = bio.biomass_map() if alive else np.zeros(g.shape)
+        film.append({
+            "t": float(t), "sea": float(sea),
+            "elevation": np.asarray(elevation, dtype=np.float16),
+            "ocean": np.asarray(ocean_mask, dtype=bool).copy(),
+            "T": np.asarray(cl.T, dtype=np.float16),
+            "ice": u8(np.clip(cl.sea_ice + cl.snow, 0, 1)),
+            "precip": u8(np.clip(np.asarray(cl.precip) / max(float(np.max(cl.precip)), 1e-9), 0, 1)),
+            "vegetation": u8(bio.vegetation.reshape(g.shape)) if alive else np.zeros(g.shape, np.uint8),
+            # biomasse en échelle logarithmique : 0 → 10⁻⁶, 255 → 1 (unités internes)
+            "biomass": u8((np.log10(np.maximum(bm, 1e-6)) + 6.0) / 6.0) if alive else np.zeros(g.shape, np.uint8),
+        })
 
     # ================================================================== résumé
     def _summary(self, t_end, runtime):

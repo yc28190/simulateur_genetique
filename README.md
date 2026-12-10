@@ -178,7 +178,27 @@ write_report(res, "sorties/essai")
 | `horloge.csv` | durée et régime de chaque pas (géologique, stable, populations, individus) |
 | `historique_episodes.csv` | épisodes rapides, pas par pas : climat, gaz, biomasse, individus, diversité, mutations |
 | `etat.pkl` | état d'une simulation suspendue, pour la reprendre (`--continuer`) |
+| `film.npz` | une image légère de la planète tous les 10 Ma et la chronique, pour le film (voir ci-dessous) |
 | `figures/` | cartes (relief, température, courants, pluie, plaques, biomasse), séquence du relief, séries, phylogénie, géophysique, accrétion et animation |
+
+### Le film de la planète
+
+Une fois la simulation finie (ou suspendue), une commande fabrique une vidéo de son histoire, dans le style
+des vidéos de simulation en pixel art. La planète, vue de l'espace, tourne au fil des âges :
+
+* océan de magma, puis croûte, premiers océans, continents qui dérivent, glaciations ;
+* profondeurs marines, montagnes, neige, nuages, végétation ;
+* un compteur d'années et, en titres, les grands moments tirés de la chronique.
+
+```bash
+python -m simulateur.film sorties/planete_1                     # film.mp4, environ 1 min 30
+python -m simulateur.film sorties/planete_1 --duree 120 --fps 30
+python -m simulateur.film sorties/planete_1 --image 650         # une image de la planète à 650 Ma
+```
+
+Le rendu prend une à deux minutes. Il demande `ffmpeg` pour une vidéo MP4 ; sans `ffmpeg`, il écrit un GIF
+animé. Tout vient des champs simulés : rien n'est dessiné à la main. La fréquence des images se règle par
+`film_every_myr` dans la configuration (10 Ma par défaut).
 
 ## Ce que l'on observe
 
@@ -233,6 +253,7 @@ simulateur/
   simulation.py   boucle principale qui couple tous les modules (phase géologique)
   realtime.py     épisodes rapides de l'horloge adaptative : pas de jours à années, saisons, éruptions
   viz.py          figures Matplotlib
+  film.py         film de la planète en pixel art (vue de l'espace, compteur d'années, titres)
   report.py       rapport HTML, CSV et JSON
   __main__.py     interface en ligne de commande
 ```

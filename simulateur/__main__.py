@@ -124,6 +124,10 @@ def main(argv=None):
         res = sim.run()
     print("\nGénération du rapport…")
     page, images, data = write_report(res, out, animation=not args.no_animation)
+    from .film import save_film
+    film = save_film(res, out)
+    if film:
+        print(f"Images du film : {film}  (rendu : python -m simulateur.film {out})")
     _print_summary(res, page, t0, _save_state(sim, out))
     return 0
 

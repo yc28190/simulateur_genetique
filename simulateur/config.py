@@ -65,6 +65,7 @@ class SimConfig:
 
     # Sorties
     snapshot_every_myr: float = 250.0
+    film_every_myr: float = 10.0        # image légère de la planète pour le film (0 : aucune ; voir film.py)
     output_dir: Optional[str] = None
     verbose: bool = True
 
