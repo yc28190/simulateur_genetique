@@ -24,8 +24,17 @@ L'altitude résulte de l'isostasie : relation âge-profondeur des fonds
 océaniques (refroidissement de la lithosphère, d ≈ 2.6 km + 0.345 √âge) et
 équilibre d'Airy pour la croûte continentale.
 
-Les plaques se fragmentent (rifting, favorisé sous les supercontinents qui
-isolent thermiquement le manteau) et fusionnent (petites plaques absorbées).
+Les plaques se fragmentent (rifting) là où le manteau, isolé sous un grand
+continent, s'est réchauffé (voir mantle.py), et fusionnent (petites plaques
+absorbées, collisions continentales prolongées).
+
+**Ce qui fait bouger les plaques** (mantle.py) : l'équilibre des moments des
+forces sur chaque plaque — traction des panneaux plongeants aux fosses, poussée
+des dorsales, frottement à la base et entraînement par le manteau, résistance
+des collisions — donne son pôle d'Euler et sa vitesse angulaire. La vitesse
+moyenne de toutes les plaques est celle que fixe le flux de chaleur du manteau
+(interior.py). Seuls le découpage initial des plaques et la forme fine des
+lignes de rupture sont tirés au hasard.
 """
 
 from __future__ import annotations
@@ -34,9 +43,15 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .constants import MYR, YEAR
 from .grid import SphericalGrid, rotation_matrix, random_unit_vector
+from .mantle import THETA_RIFT, Mantle, plate_rotations, rms_speed
 
-FIELDS = ("thick", "birth", "cont", "rough", "volc")
+FIELDS = ("thick", "birth", "cont", "rough", "volc", "felsic")
+ARC_FLUX = 60.0            # magmatisme d'arc par km de fosse à 5 cm/an [km³/(km Ma)]
+FELSIC_CONT = 10.0         # croûte felsique (moyenne de la cellule) qui fait une croûte continentale [km]
+ARC_FELSIC = 0.5           # part du magma d'arc qui devient croûte felsique
+FELSIC_BUOYANCY = 200.0    # résistance à la subduction par km de croûte felsique (en Ma d'âge équivalents)
 
 
 class Plate:
@@ -52,6 +67,7 @@ class Plate:
         self.cont = np.zeros(size, dtype=bool)
         self.rough = np.zeros(size, dtype=np.float32)
         self.volc = np.zeros(size, dtype=np.float32)
+        self.felsic = np.zeros(size, dtype=np.float32)
 
     def rotation_angle(self) -> float:
         c = (np.trace(self.Q) - 1.0) / 2.0
@@ -98,6 +114,7 @@ class Tectonics:
         self.cont = np.zeros(C, dtype=bool)
         self.rough = grid.random_field(rng, smooth_passes=2, octaves=4).ravel().astype(np.float32)
         self.volc = np.zeros(C, dtype=np.float32)
+        self.felsic = np.zeros(C, dtype=np.float32)   # croûte felsique (légère, continentale) [km]
         self.plate_id = np.zeros(C, dtype=np.int32)
         self.plates: dict[int, Plate] = {}
         self.next_pid = 0
@@ -107,6 +124,9 @@ class Tectonics:
         self.frozen = False
         self.collision_memory: dict = {}     # (pid, pid) -> cellules en collision (mémoire ~20 Myr)
         self.rift_pairs: dict = {}           # (pid, pid) -> date du rifting (pas de suture immédiate)
+        self.mantle = Mantle(grid, radius_m)  # anomalie de température du manteau sous la lithosphère
+        self.trenches: list = []             # (plaque qui plonge, cellule, âge) du dernier pas
+        self.collision_cells = np.zeros(0, dtype=int)
         self._init_plates(n_plates)
 
     # ------------------------------------------------------------------ outils
@@ -147,6 +167,7 @@ class Tectonics:
             p.cont = self.cont.copy()
             p.rough = self.rough.copy()
             p.volc = self.volc.copy()
+            p.felsic = self.felsic.copy()
 
     def cont_volume(self) -> float:
         return float((self.area * self.thick * self.cont).sum())
@@ -177,19 +198,29 @@ class Tectonics:
         prev_plate = self.plate_id.copy()
         vol_before = self.cont_volume()
 
-        # vitesses angulaires : les plaques océaniques (traction des panneaux plongeants) vont plus vite
-        v_m_myr = plate_speed_cm_yr * 1e4
-        if regime == "stagnant":
-            v_m_myr *= 0.0
+        # mouvement des plaques : équilibre des moments des forces (mantle.py), vitesse moyenne fixée par le
+        # flux de chaleur du manteau (couche limite, interior.py)
         pids = list(self.plates.keys())
+        if regime == "stagnant" or plate_speed_cm_yr <= 0:
+            for pid in pids:
+                self.plates[pid].ang_speed = 0.0
+        else:
+            om = plate_rotations(grid, self.R, self.plate_id, pids, self.cont, self.birth, t, self.trenches,
+                                 self.collision_cells, self.mantle.flow())
+            v_rms = rms_speed(grid, self.R, self.plate_id, om)
+            scale = (plate_speed_cm_yr * 1e-2 / YEAR) / max(v_rms, 1e-30) * MYR      # → rad/Ma
+            for pid in pids:
+                p = self.plates[pid]
+                w = om.get(pid, np.zeros(3)) * scale
+                # les forces changent avec la géométrie des plaques ; on lisse sur un pas (pas d'à-coups)
+                w = 0.5 * (p.axis * p.ang_speed) + 0.5 * w
+                speed = float(np.linalg.norm(w))
+                if speed > 1e-12:
+                    p.axis, p.ang_speed = w / speed, speed
+                else:
+                    p.ang_speed = 0.0
         for pid in pids:
             p = self.plates[pid]
-            m = self.plate_id == pid
-            ofrac = 1.0 - (self.cont[m].mean() if m.any() else 0.0)
-            target = v_m_myr / self.R * p.speed_factor * (0.35 + 1.0 * ofrac)
-            p.ang_speed = 0.7 * p.ang_speed + 0.3 * target
-            p.axis = p.axis + 0.03 * np.sqrt(dt) * rng.standard_normal(3)
-            p.axis /= np.linalg.norm(p.axis)
             p.Q = rotation_matrix(p.axis, p.ang_speed * dt) @ p.Q
 
         # lecture de chaque plaque sur la grille globale
@@ -208,6 +239,7 @@ class Tectonics:
         cand_cont = np.empty((P, C), dtype=bool)
         cand_rough = np.empty((P, C), dtype=np.float32)
         cand_volc = np.empty((P, C), dtype=np.float32)
+        cand_fel = np.empty((P, C), dtype=np.float32)
         for k, pid in enumerate(pids):
             p = self.plates[pid]
             ri = ref_idx[k]
@@ -216,10 +248,12 @@ class Tectonics:
             cand_cont[k] = p.cont[ri]
             cand_rough[k] = p.rough[ri]
             cand_volc[k] = p.volc[ri]
+            cand_fel[k] = p.felsic[ri]
         age = np.clip(t - cand_birth, 0, 4000)
         # la croûte continentale ne plonge pas ; parmi les croûtes océaniques, la plus
         # vieille (froide, dense) plonge, mais une croûte épaissie (arc, plateau) résiste
-        score = np.where(cand_cont, 1e4 + cand_thick, 5000.0 - age + 15.0 * np.clip(cand_thick - 7.0, 0, None))
+        score = np.where(cand_cont, 1e4 + cand_thick,
+                         5000.0 - age + 15.0 * np.clip(cand_thick - 7.0, 0, None) + FELSIC_BUOYANCY * cand_fel)
         score = np.where(own, score, -np.inf)
         win = np.argmax(score, axis=0)
         cols = np.arange(C)
@@ -230,6 +264,7 @@ class Tectonics:
         new_cont = cand_cont[win, cols]
         new_rough = cand_rough[win, cols]
         new_volc = cand_volc[win, cols]
+        new_fel = cand_fel[win, cols]
         pid_arr = np.array(pids)
         new_pid = pid_arr[win]
 
@@ -238,7 +273,9 @@ class Tectonics:
         coll_mask = np.zeros(C, dtype=bool)
         cont_over = np.zeros(C, dtype=bool)
         add_thick = np.zeros(C, dtype=np.float32)
+        add_fel = np.zeros(C, dtype=np.float32)
         collision_pairs: dict = {}
+        trenches: list = []
         multi = claims >= 2
         if multi.any():
             for k, pid in enumerate(pids):
@@ -251,17 +288,21 @@ class Tectonics:
                 cc = cells[lc]
                 if cc.size:
                     add_thick[cc] += cand_thick[k, cc]
+                    add_fel[cc] += cand_fel[k, cc]
                     coll_mask[cc] = True
                     for w, n in zip(*np.unique(win[cc], return_counts=True)):
                         key = (pids[int(w)], pid)
                         collision_pairs[key] = collision_pairs.get(key, 0) + int(n)
-                # subduction océanique
+                # subduction océanique : la fosse tire la plaque qui plonge (mémoire pour le pas suivant)
                 sc = cells[~lc]
                 if sc.size:
                     sub_mask[sc] = True
+                    ages_k = np.clip(t - cand_birth[k, sc], 0.0, None)
+                    trenches.extend(zip([pid] * sc.size, sc.tolist(), ages_k.tolist()))
                 self.plates[pid].owned[ref_idx[k, cells]] = False
         cont_over = sub_mask & new_cont
         new_thick = new_thick + add_thick
+        new_fel = new_fel + add_fel
         new_cont = new_cont | (add_thick > 0)
 
         # divergence : nouvelle croûte océanique
@@ -284,6 +325,7 @@ class Tectonics:
             new_cont[gap_cells] = False
             new_rough[gap_cells] = rng.standard_normal(gap_cells.size).astype(np.float32) * 0.8
             new_volc[gap_cells] = 0.0
+            new_fel[gap_cells] = 0.0
 
         self.plate_id = new_pid.astype(np.int32)
         self.thick = new_thick.astype(np.float32)
@@ -291,6 +333,7 @@ class Tectonics:
         self.cont = new_cont
         self.rough = new_rough.astype(np.float32)
         self.volc = new_volc.astype(np.float32)
+        self.felsic = new_fel.astype(np.float32)
 
         # correction de conservation de la croûte continentale (erreurs de rééchantillonnage)
         vol_after = self.cont_volume()
@@ -310,16 +353,31 @@ class Tectonics:
                 neigh_pid = sh(pid2d).ravel()
                 same_plate |= neigh_sub & (neigh_pid == self.plate_id)
             arc_mask = (sub_mask | (near & same_plate))
-            rate = 0.035 * np.sqrt(max(plate_speed_cm_yr, 0.1) / 5.0) * arc_melt
+            # magmatisme d'arc : ~60 km³ par km de fosse et par Ma à 5 cm/an (Clift et al. 2009 ; Reymer et
+            # Schubert 1984), proportionnel à la vitesse de subduction, réparti sur la bande d'arc. C'est une
+            # croûte andésitique, légère : elle s'ajoute à la croûte felsique.
+            L_trench = self._convergent_length(sub2d, pid2d) / 1e3                         # km
+            A_arc = float(self.area[arc_mask].sum()) / 1e6                                # km²
+            rate = ARC_FLUX * (plate_speed_cm_yr / 5.0) * arc_melt * L_trench / max(A_arc, 1.0)   # km/Ma
             grow = arc_mask & (self.thick < 50.0)
             self.thick[grow] += rate * dt
+            # la moitié du magma d'arc devient de la croûte felsique ; le reste forme une racine mafique dense
+            # qui finit par se détacher (délamination)
+            self.felsic[grow] += ARC_FELSIC * rate * dt
             self.volc[arc_mask & ~self.cont] += 0.05 * dt
             # érosion tectonique : la plaque plongeante rabote la marge continentale
             sub_cont = (sub_mask | (near & same_plate)) & self.cont
             self.thick[sub_cont] = np.maximum(self.thick[sub_cont] - 0.03 * dt * np.sqrt(max(plate_speed_cm_yr, 0.1) / 5.0), 10.0)
 
-        # points chauds
+        self.trenches = trenches
+        self.collision_cells = np.flatnonzero(coll_mask)
+
+        # points chauds (panaches venus du noyau)
         hs_cells = self._update_hotspots(t, dt, core_flux_rel)
+
+        # le manteau sous la lithosphère : isolé sous les continents, refroidi par les panneaux plongeants,
+        # réchauffé par les panaches
+        self.mantle.step(dt, self.cont, np.flatnonzero(sub_mask), hs_cells)
         for idx, strength in hs_cells:
             if self.cont[idx]:
                 self.volc[idx] += 0.2 * strength * dt       # trapps / dômes continentaux
@@ -334,7 +392,7 @@ class Tectonics:
         lips = []
         p_lip = 1.0 - np.exp(-dt * 0.008 * min(core_flux_rel, 3.0))
         if rng.uniform() < p_lip:
-            center = random_unit_vector(rng)
+            center = self._hot_point(rng)
             dots = grid.xyz_flat @ center
             region = dots > np.cos(np.radians(rng.uniform(5, 12)))
             vol = float(rng.uniform(0.5, 4.0) * 1e15)
@@ -349,15 +407,17 @@ class Tectonics:
 
         # maturation des arcs insulaires en croûte continentale : il faut ~12 km de
         # croûte retravaillée (felsique) au-delà de la croûte océanique normale
-        newly = (~self.cont) & arc_mask & (self.thick > h_new_km + 12.0)
+        newly = (~self.cont) & (self.felsic >= FELSIC_CONT)
         if newly.any():
             self.cont[newly] = True
 
         # érosion et étalement gravitaire
         self._erode(dt)
 
+        self._pending_lips = []
         rifts = self._suture(collision_pairs, t, dt)
         rifts += self._reorganize(t, dt, plate_speed_cm_yr, regime)
+        lips += self._pending_lips
         if rifts or max(p.rotation_angle() for p in self.plates.values()) > 2.5 * grid.dlat:
             self.rebase()
         else:
@@ -403,6 +463,31 @@ class Tectonics:
             p.cont[ri] = self.cont[m]
             p.rough[ri] = self.rough[m]
             p.volc[ri] = self.volc[m]
+            p.felsic[ri] = self.felsic[m]
+
+    def _convergent_length(self, sub2d, pid2d) -> float:
+        """Longueur des frontières de plaques convergentes [m] : segments entre deux plaques dont l'un des
+        côtés vient d'être englouti (et non nombre de cellules englouties, que la grille grossière exagère)."""
+        g = self.grid
+        dx = self.R * np.maximum(g.COSLAT, 1e-3) * g.dlon
+        dy = self.R * g.dlat
+        L = 0.0
+        for sh, w in ((g.shift_east, dy), (g.shift_north, dx)):
+            other = sh(pid2d) != pid2d
+            conv = other & (sub2d | sh(sub2d))
+            if sh is g.shift_north:
+                conv[-1] = False
+            L += float((conv * w).sum())
+        # une frontière tracée en escalier sur la grille est en moyenne 4/π fois plus longue que la vraie
+        return L * np.pi / 4.0
+
+    def _hot_point(self, rng):
+        """Un lieu de naissance de panache : tiré parmi les régions où le manteau est le plus chaud
+        (probabilité ∝ exp(θ / 30 K))."""
+        th = self.mantle.theta.ravel()
+        w = np.exp((th - th.max()) / 30.0) * self.area
+        c = int(rng.choice(th.size, p=w / w.sum()))
+        return self.grid.xyz_flat[c].copy()
 
     def _update_hotspots(self, t, dt, core_flux_rel):
         rng = self.rng
@@ -411,7 +496,7 @@ class Tectonics:
         if len(self.hotspots) < target and rng.uniform() < 1 - np.exp(-dt / 20.0):
             for _ in range(target - len(self.hotspots)):
                 if rng.uniform() < 0.5:
-                    self.hotspots.append(Hotspot(random_unit_vector(rng), float(rng.lognormal(np.log(0.2), 0.6)),
+                    self.hotspots.append(Hotspot(self._hot_point(rng), float(rng.lognormal(np.log(0.2), 0.6)),
                                                  t, float(rng.uniform(80, 300))))
         out = []
         for h in self.hotspots:
@@ -434,6 +519,7 @@ class Tectonics:
         if not cont2d.any():
             return
         th = self.thick.reshape(grid.shape).astype(float)
+        th_before = th.copy()
         area = self.area.reshape(grid.shape)
         shifts = (grid.shift_east, grid.shift_west, grid.shift_north, grid.shift_south)
 
@@ -477,7 +563,14 @@ class Tectonics:
                    + act["n"] * cn * (grid.shift_north(ex) - ex) + act["s"] * cs * (grid.shift_south(ex) - ex))
             th = th + h * div
         # les marges qui ont reçu assez de matériel deviennent continentales
-        grown = (~cont2d) & (th > getattr(self, "_h_new", 7.0) + 12.0) & grid.dilate(cont2d, 1)
+        # la croûte felsique suit la matière qui s'étale : une cellule qui reçoit prend la composition de sa
+        # voisine la plus felsique, une cellule qui perd garde la sienne
+        fel = self.felsic.reshape(grid.shape).astype(float)
+        phi = np.clip(fel / np.maximum(th_before, 1e-6), 0.0, 1.0)
+        phi_nb = np.maximum.reduce([sh(phi) for sh in shifts])
+        d = th - th_before
+        fel = np.clip(fel + np.where(d > 0, d * np.maximum(phi, phi_nb), d * phi), 0.0, None)
+        grown = (~cont2d) & (fel >= FELSIC_CONT) & grid.dilate(cont2d, 1)
         if grown.any():
             self.cont[grown.ravel()] = True
 
@@ -488,12 +581,16 @@ class Tectonics:
         # 4. recyclage : l'érosion des continents produit des sédiments qui partent en
         #    subduction ; les marges trop amincies redeviennent de la croûte océanique.
         #    Avec la croissance par les arcs, cela donne un volume continental à l'équilibre.
-        th = np.where(cont2d, th - self.RECYCLING * dt * (th / 35.0) * (0.3 + 0.7 * ef), th)
-        thin = cont2d & (th < getattr(self, "_h_new", 7.0) + 6.0)
+        th_r = np.where(cont2d, th - self.RECYCLING * dt * (th / 35.0) * (0.3 + 0.7 * ef), th)
+        fel = fel * np.where(th > 0, th_r / np.maximum(th, 1e-6), 1.0)
+        th = th_r
+        fel = np.minimum(fel, th)
+        thin = cont2d & (fel < 0.5 * FELSIC_CONT)
         if thin.any():
             self.cont[thin.ravel()] = False
             self.birth[thin.ravel()] = np.float32(self._t_now)
         self.thick = th.ravel().astype(np.float32)
+        self.felsic = fel.ravel().astype(np.float32)
 
     def _suture(self, pairs, t, dt):
         """Collision continentale prolongée : les deux plaques se soudent.
@@ -557,21 +654,25 @@ class Tectonics:
                 self.plate_id[self.plate_id == pid] = into
                 del self.plates[pid]
                 msgs.append(("merge", pid, into))
-        # rifting
+        # rifting : une plaque se rompt au-dessus d'une remontée chaude du manteau (le plus souvent sous un
+        # supercontinent qui l'a isolé), ou quand elle est démesurée (> 30 % de la planète)
         areas = self.plate_areas()
+        th = self.mantle.theta.ravel()
         for pid, a in list(areas.items()):
             frac = a / total
             m = self.plate_id == pid
-            cfrac = float((self.area * self.cont * m).sum()) / cont_total
-            rate = 0.004 * (frac / 0.12) ** 2 * (1 + 3 * max(cfrac - 0.4, 0) / 0.6)
-            rate *= 1.0 + 1.5 * max(target_n - len(self.plates), 0)
-            if frac > 0.04 and rng.uniform() < 1 - np.exp(-rate * dt):
+            if frac < 0.04 or not m.any():
+                continue
+            hot = float(th[m].max())
+            if hot > THETA_RIFT or frac > 0.30:
                 msg = self._split(pid, speed)
                 if msg:
                     msgs.append(msg)
         return msgs
 
     def _split(self, pid, speed):
+        """Rupture d'une plaque : la ligne de rift passe par le point le plus chaud du manteau sous elle,
+        en travers de sa plus grande dimension ; seule sa forme fine est irrégulière (bruit)."""
         rng = self.rng
         grid = self.grid
         m = self.plate_id == pid
@@ -580,25 +681,36 @@ class Tectonics:
         if np.linalg.norm(c) < 1e-9:
             return None
         c /= np.linalg.norm(c)
-        r = random_unit_vector(rng)
-        n = r - (r @ c) * c
-        n /= np.linalg.norm(n)
-        noise = grid.random_field(rng, smooth_passes=3, octaves=2).ravel() * 0.12
-        side = ((grid.xyz_flat @ n) + noise > 0) & m
-        if side.sum() < 0.2 * m.sum() or side.sum() > 0.8 * m.sum():
+        th = self.mantle.theta.ravel()
+        hot = grid.xyz_flat[np.flatnonzero(m)[int(np.argmax(th[m]))]]
+        # grand axe de la plaque (dans le plan tangent en son centre)
+        d = pts - (pts @ c)[:, None] * c[None, :]
+        w, vecs = np.linalg.eigh(d.T @ (d * self.area[m][:, None]))
+        e1 = vecs[:, int(np.argmax(w))]
+        n = e1 - (e1 @ hot) * hot
+        if np.linalg.norm(n) < 1e-9:
             return None
+        n /= np.linalg.norm(n)
+        noise = grid.random_field(rng, smooth_passes=3, octaves=2).ravel() * 0.06
+        side = (((grid.xyz_flat - hot[None, :]) @ n) + noise > 0) & m
+        if side.sum() < 0.2 * m.sum() or side.sum() > 0.8 * m.sum():
+            side = ((grid.xyz_flat @ (e1 - (e1 @ c) * c)) + noise > 0) & m      # à défaut, par le centre
+            if side.sum() < 0.2 * m.sum() or side.sum() > 0.8 * m.sum():
+                return None
         old = self.plates[pid]
-        a = np.cross(c, n)
-        a /= np.linalg.norm(a)
-        rel = max(speed, 1.0) * 1e4 / self.R * rng.uniform(0.5, 1.2)       # rad/Myr
-        w_old = old.axis * old.ang_speed
-        w_new = w_old + a * rel
-        w_old2 = w_old - a * rel * 0.5
-        new = self._new_plate(axis=w_new if np.linalg.norm(w_new) > 0 else a)
-        new.ang_speed = float(np.linalg.norm(w_new))
-        if np.linalg.norm(w_old2) > 1e-12:
-            old.axis = w_old2 / np.linalg.norm(w_old2)
-            old.ang_speed = float(np.linalg.norm(w_old2))
+        new = self._new_plate(axis=old.axis.copy(), speed_factor=1.0)
+        new.ang_speed = old.ang_speed            # les forces donneront dès le pas suivant leurs mouvements
+        # la remontée sous le rift se vide en partie : fusion par décompression, épanchements basaltiques
+        # (grande province magmatique, comme celle qui accompagna l'ouverture de l'Atlantique)
+        near = (grid.xyz_flat @ hot) > np.cos(np.radians(15.0))
+        theta_peak = float(th[m].max())
+        vol = 2.0e15 * max(theta_peak, 0.0) / THETA_RIFT
+        region = (grid.xyz_flat @ hot) > np.cos(np.radians(8.0))
+        area = float(self.area[region].sum()) + 1.0
+        self.thick[region] += vol / area / 1000.0
+        self.volc[region & ~self.cont] += vol / area / 1000.0 * 0.5
+        self._pending_lips.append((int(grid.index_of(hot[None, :])[0]), vol))
+        self.mantle.theta.ravel()[near] *= 0.5
         self.plate_id[side] = new.pid
         self.rift_pairs[(min(pid, new.pid), max(pid, new.pid))] = self._t_now
         split_cont = float((self.area * self.cont * side).sum())

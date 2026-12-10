@@ -147,7 +147,7 @@ magma, ni le partage de l'eau : ils découlent du bilan.
 Le modèle est une convection paramétrée à une couche (Stevenson et al. 1983 ; Schubert, Turcotte et Olson).
 
 ```
-M_m c_m dT_m/dt = H(t) M_m + A_c q_c − A_s q_s
+M_m c_m dT_m/dt = H(t) M_m + P_marée + A_c q_c − A_s q_s
 M_c c_c dT_c/dt = −A_c q_c          (chaleur latente de la graine incluse)
 q_s = k ΔT / D · (Ra / Ra_c)^(1/3),     Ra = ρ g α ΔT D³ / (κ η(T_m))
 ```
@@ -161,32 +161,101 @@ q_s = k ΔT / D · (Ra / Ra_c)^(1/3),     Ra = ρ g α ΔT D³ / (κ η(T_m))
   * **Couvercle stagnant** : le flux est réduit et le volcanisme se fait par panaches.
   * **Régime « pâteux »** (*squishy lid*) : manteau très chaud, au-dessus de 1900 K, avec une hystérésis pour
     éviter les oscillations.
-* **Vitesse des plaques.** Elle découle du flux : v ∝ (q / kΔT)², refroidissement d'un demi-espace.
+* **Vitesse des plaques.** Elle découle du flux : v ∝ (q / kΔT)², refroidissement d'un demi-espace. C'est la
+  vitesse moyenne ; sa répartition entre les plaques vient de l'équilibre de leurs forces (section 6).
+* **Chauffage de marée** (`mantle.py` ; Peale et al. 1979 ; Segatz et al. 1988 ; Henning et al. 2009). Le
+  manteau répond aux marées de l'étoile comme un corps de Maxwell (rigidité μ = 6 × 10¹⁰ Pa, viscosité
+  η(T_m)) : Im(k₂) = 57 η ω / (4 ρ g R [1 + (1 + 19 μ/(2 ρ g R))² (η ω/μ)²]), maximale quand η ω est de l'ordre
+  de μ. L'excentricité dissipe P = (21/2) Im(k₂) (n R)⁵ e² / G et s'amortit
+  (de/dt = −(21/2) Im(k₂) (M★/M)(R/a)⁵ n e) ; une planète qui ne tourne pas en synchronisme dissipe aussi la
+  marée semi-diurne, P = (3/2) Im(k₂) G M★² R⁵/a⁶ |Ω − n|. C'est moins d'un gigawatt pour la Terre, mais des
+  centaines de térawatts, et davantage, pour une planète proche d'une étoile peu massive sur une orbite un peu
+  excentrique, ce qui peut maintenir son manteau chaud (comme Io). Les marées de la lune ne chauffent que les
+  océans et ne sont pas comptées.
 * **Dynamo.** Elle existe si le flux au noyau dépasse le flux adiabatique, ou si une graine solide cristallise
   (convection compositionnelle). Sans dynamo, le vent stellaire érode l'atmosphère.
 
-## 6. Tectonique des plaques (`tectonics.py`)
+## 6. Tectonique des plaques (`tectonics.py`, `mantle.py`)
 
 Chaque plaque est un corps rigide qui tourne autour d'un pôle d'Euler. Elle porte sa carte « de référence » :
-épaisseur et âge de la croûte, nature continentale ou océanique, édifices volcaniques et rugosité. Une
-cellule de la grille interroge chaque plaque, en lisant la carte de la plaque au point Qᵀx.
+épaisseur et âge de la croûte, épaisseur de croûte felsique, nature continentale ou océanique, édifices
+volcaniques et rugosité. Une cellule de la grille interroge chaque plaque, en lisant la carte de la plaque au
+point Qᵀx. Seuls le découpage initial des plaques et la forme fine des lignes de rupture sont tirés au hasard ;
+tout le reste découle des forces et de la chaleur.
 
-* **Aucune plaque** (divergence) : une dorsale crée de la croûte océanique neuve.
+### Ce qui fait bouger les plaques : l'équilibre des forces
+
+Les plaques n'ont pas d'inertie à ces échelles : pour chacune, la somme des moments des forces est nulle
+(Forsyth et Uyeda 1975 ; Conrad et Lithgow-Bertelloni 2002). Les forces motrices ne dépendent pas de la
+vitesse, si bien que le moment total donne directement le vecteur rotation (pôle d'Euler et vitesse
+angulaire), par un système 3 × 3 par plaque.
+
+* **Traction des panneaux plongeants** (le moteur principal) : à chaque fosse, la plaque qui plonge est tirée
+  vers la fosse, ~10¹³ N par mètre de fosse pour une lithosphère de 80 Ma, ∝ √âge (épaisseur de la
+  lithosphère, jusqu'à 1,5 fois cette valeur). Les fosses du pas précédent sont mémorisées.
+* **Poussée des dorsales** : force volumique ∝ pente du fond océanique (profondeur 2,6 km + 0,345 √âge),
+  8,7 × 10⁸ N/m³, soit ~3 × 10¹² N/m de part et d'autre d'une dorsale.
+* **Frottement à la base** : −η_b (v − u_manteau), η_b = 6 × 10¹⁴ N s/m³ (~1 MPa à 5 cm/an) ; ×5 sous les
+  continents (racines épaisses), ×4 sur les bords des plaques (failles transformantes, fosses : il freine
+  surtout les petites plaques), ×20 dans les collisions continentales. Quand le manteau s'écoule plus vite
+  que la plaque, il l'entraîne.
+* **Vitesse moyenne** : l'équilibre des forces répartit le mouvement entre les plaques ; son ampleur est celle
+  que fixe le flux de chaleur du manteau (théorie de la couche limite, section 5). La vitesse quadratique
+  moyenne de toutes les plaques est ramenée à cette valeur.
+* Résultat : les plaques attachées à beaucoup de fosses vont vite (10 à 17 cm/an sur une jeune planète), celles
+  qui en ont peu ou qui portent un continent vont lentement (3 à 5 cm/an), comme l'a montré Forsyth et Uyeda
+  pour la Terre.
+
+### La convection du manteau (bas degré)
+
+Le manteau supérieur est décrit par un champ d'anomalie de température θ sous la lithosphère :
+
+* **isolation par les continents** : sous un grand continent (couverture lissée sur ~1500 km), θ monte de
+  ~1 K/Ma, jusqu'à 100 à 200 K sous un supercontinent (Gurnis 1988 ; Coltice et al. 2007) ;
+* **panneaux plongeants** : refroidissement de ~2 K/Ma aux fosses (descentes froides) ;
+* **panaches** : les points chauds, dont le nombre suit le flux de chaleur du noyau, réchauffent le manteau
+  au-dessus d'eux (~6 K/Ma pour un panache moyen) ;
+* **mélange convectif** : diffusion (il ne reste que les grandes longueurs d'onde) et retour à l'équilibre en
+  ~200 Ma.
+
+Le manteau remonte sous les anomalies chaudes et s'étale vers les froides : u = −K ∇θ (K = 3 × 10⁻⁵ m²/(s K),
+quelques cm/an pour 100 K sur 3000 km), ce qui entraîne les plaques par le frottement à leur base.
+
+* **Ruptures.** Une plaque se rompt quand le manteau sous elle dépasse +80 K (le plus souvent sous un
+  supercontinent qui l'a isolé, ou au-dessus d'un panache), ou quand elle couvre plus de 30 % de la planète.
+  La ligne de rift passe par le point le plus chaud, en travers de la plus grande dimension de la plaque.
+  La remontée se vide alors en partie : fusion par décompression et grande province magmatique (2 × 10¹⁵ m³
+  pour 80 K), comme celle qui accompagna l'ouverture de l'Atlantique. Les nouvelles plaques s'écartent ensuite
+  d'elles-mêmes, entraînées par le manteau qui diverge sous le rift.
+* **Points chauds et grandes provinces magmatiques** naissent de préférence là où le manteau est le plus chaud
+  (probabilité ∝ exp(θ / 30 K)).
+
+### Croûte, continents et relief
+
+* **Aucune plaque** (divergence) : une dorsale crée de la croûte océanique neuve, d'autant plus épaisse que le
+  manteau est chaud.
 * **Deux plaques ou plus** (convergence) : la croûte océanique la plus vieille, donc la plus dense, plonge
-  (subduction). Le continent, trop léger, s'empile : c'est la collision qui forme une chaîne de montagnes.
-* **Arcs volcaniques.** La subduction épaissit la croûte des arcs, qui deviennent peu à peu de la croûte
-  continentale. Les premiers continents naissent ainsi d'arcs insulaires.
-* **Points chauds.** Fixes dans le manteau, ils tracent des chaînes d'îles.
+  (subduction) ; la croûte felsique, légère, résiste à la subduction. Le continent, trop léger, s'empile :
+  c'est la collision qui forme une chaîne de montagnes.
+* **Arcs volcaniques et croissance des continents.** Le magmatisme d'arc produit ~60 km³ par km de fosse et par
+  Ma à 5 cm/an (Clift et al. 2009 ; Reymer et Schubert 1984), proportionnellement à la vitesse de subduction ;
+  la longueur des fosses est mesurée sur les frontières convergentes (corrigée de l'effet d'escalier de la
+  grille, facteur π/4). La moitié de ce magma devient de la croûte felsique, le reste forme une racine mafique
+  qui se détache. Une cellule devient continentale quand elle porte au moins 10 km de croûte felsique (en
+  moyenne sur la cellule) : c'est la composition, et non l'épaisseur, qui fait un continent.
+* **Points chauds.** Ils tracent des chaînes d'îles sur les plaques qui défilent.
 * **Recyclage.** L'érosion de la base et la subduction des sédiments amincissent lentement les continents
-  (0,006 km/Ma, modulé par l'érosion). La croûte trop amincie redevient océanique, ce qui maintient
-  un équilibre entre continents et océans.
-* **Érosion.** Pilotée par la pluie et la pente, elle diffuse le relief et dépose des sédiments sur les
-  marges.
+  (0,006 km/Ma, modulé par l'érosion). Une croûte dont la part felsique tombe sous 5 km redevient océanique.
+* **Érosion.** Pilotée par la pluie et la pente, elle diffuse le relief ; la croûte felsique suit la matière
+  qui s'étale vers les marges.
 * **Altitude.** Elle résulte de l'isostasie : profondeur des fonds océaniques d ≈ 2,6 km + 0,345 √âge(Ma), et
   équilibre d'Airy pour les continents.
-* **Fragmentation et fusion.** Les plaques se fragmentent (rifting, plus probable sous un supercontinent qui
-  isole thermiquement le manteau) et les petites plaques fusionnent. Un supercontinent est détecté quand un
-  seul continent porte plus de 75 % des terres.
+* **Fusion de plaques.** Les petites plaques fusionnent avec leur voisine ; deux plaques en collision
+  continentale prolongée se soudent. Un supercontinent est détecté quand un seul continent porte plus de 75 %
+  des terres.
+* **Ordres de grandeur obtenus** (planètes d'essai, préréglage `rapide`) : premiers continents vers 100 Ma,
+  croissance de la croûte felsique de ~2 km³/an (Terre : 1 à 2 km³/an en moyenne), 40 à 55 % de croûte
+  continentale après 3 Ga, 10 à 19 plaques, supercontinents qui durent 150 à 300 Ma avant de se disloquer.
 
 ## 7. Volcanisme et dégazage (`volcanism.py`)
 
@@ -934,7 +1003,10 @@ fonction qui change de plus de 0,1, ou un plan du corps qui change.
 * **Climat.** C'est un équilibre annuel, sans météo ni nuages explicites. L'atmosphère est grise et non
   radiative-convective.
 * **Océan.** Il est barotrope, à une couche, sans circulation thermohaline explicite.
-* **Tectonique.** C'est une cinématique imposée par l'intérieur, et non une convection 3D.
+* **Tectonique.** Les plaques sont rigides et mues par l'équilibre de leurs forces, mais la convection du
+  manteau n'est représentée que par un champ de température de grande échelle sous la lithosphère, et non par
+  une convection 3D. La vitesse moyenne des plaques vient du bilan de chaleur global (couche limite). La
+  déformation interne des plaques (larges zones de montagnes, bassins) n'est pas calculée.
 * **Génétique des populations.** Ne est une loi empirique en fonction de la masse, et non le résultat des
   balayages simulés. Le tunnel stochastique est évalué pour des paires de mutations seulement : les cols qui
   demandent trois mutations ou plus, dont aucune n'aide seule, ne passent que par des étapes quasi neutres

@@ -56,6 +56,7 @@ class InteriorState:
     inner_core_fraction: float
     regime: str
     mantle_water_frac: float
+    tidal_tw: float = 0.0   # chauffage de marée [TW]
 
 
 class Interior:
@@ -139,7 +140,8 @@ class Interior:
 
     # --------------------------------------------------------------------- pas
     def step(self, dt_myr: float, t_myr: float, T_surface: float, surface_water: bool,
-             cont_crust_rel: float = 0.0) -> InteriorState:
+             cont_crust_rel: float = 0.0, tidal_w: float = 0.0) -> InteriorState:
+        """Un pas de l'évolution thermique ; ``tidal_w`` : chaleur dissipée par les marées dans le manteau [W]."""
         # régime tectonique
         mr = self.M / M_EARTH
         if surface_water:
@@ -163,7 +165,7 @@ class Interior:
         while remaining > 1e-9:
             q_s = self.surface_flux(self.T_m, T_surface)
             q_c = self.core_flux(self.T_m, self.T_c)
-            dTm = (H * self.Mm + self.A_c * q_c - self.A_s * q_s) / (self.Mm * self.c_m)  # K/s
+            dTm = (H * self.Mm + tidal_w + self.A_c * q_c - self.A_s * q_s) / (self.Mm * self.c_m)  # K/s
             ic = self.inner_core_fraction()
             latent = 2.0 if 0.0 < ic < 0.98 else 1.0
             dTc = -self.A_c * q_c / (self.Mc * self.c_c * latent)
@@ -199,5 +201,5 @@ class Interior:
             radiogenic_tw=H * self.Mm / 1e12, surface_heat_tw=q_s * self.A_s / 1e12,
             plate_speed_cm_yr=v_cm, ocean_crust_km=h_crust, dynamo=bool(dynamo),
             field_strength=strength, inner_core_fraction=ic, regime=regime,
-            mantle_water_frac=self.water_mantle / self.Mm)
+            mantle_water_frac=self.water_mantle / self.Mm, tidal_tw=tidal_w / 1e12)
         return self.state

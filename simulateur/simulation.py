@@ -34,10 +34,11 @@ from .biosphere import BioEnv, Biosphere
 from .climate import Climate
 from .config import RandomStreams, SimConfig
 from .constants import (AU, EARTH_OCEAN_MASS, L_SUN, M_EARTH, M_SUN, R_EARTH, R_SUN, RHO_SEAWATER,
-                        SIGMA_SB)
+                        MYR, SIGMA_SB)
 from .events import Chronicle, History, format_time
 from .formation import form_planet
 from .birth import T_DISK, simulate_birth
+from .mantle import tidal_heating
 from .grid import SphericalGrid
 from .impacts import ImpactModel
 from .interior import REGIME_NAMES, Interior
@@ -460,7 +461,18 @@ class Simulation:
 
             # --------------------------------------------------------------- intérieur
             cont_rel = self.tec.cont_volume() / EARTH_CONT_VOL
-            ist = self.interior.step(dt, t_new, T_surf, has_ocean, cont_rel)
+            # marées de l'étoile : chaleur dissipée dans le manteau (excentricité, rotation non synchrone) ;
+            # l'excentricité s'amortit d'autant (mantle.tidal_heating)
+            P_tide, de_dt = tidal_heating(s.mass * M_SUN, self.a_au * AU, self.ecc,
+                                          2 * np.pi / (self.rotation_h * 3600.0), self.M, self.R,
+                                          self.interior.viscosity(self.interior.T_m))
+            self.ecc = float(max(self.ecc + de_dt * dt * MYR, 0.0))
+            ist = self.interior.step(dt, t_new, T_surf, has_ocean, cont_rel, tidal_w=P_tide)
+            if ist.tidal_tw > 1.0 and not self.flags.get("tidal_heat"):
+                self.flags["tidal_heat"] = True
+                self._add(t_new, "intérieur", f"Les marées de l'étoile chauffent l'intérieur de la planète : "
+                                              f"{ist.tidal_tw:.0f} TW dissipés dans le manteau (excentricité "
+                                              f"{self.ecc:.3f}).", 1)
             if T_surf > 1400.0:
                 regime = "squishy"
             else:
@@ -1039,6 +1051,7 @@ class Simulation:
             rec.update(T_mantle=ist.T_mantle, T_core=ist.T_core, q_surface=ist.q_surface * 1e3,
                        plate_speed=ist.plate_speed_cm_yr, dynamo=float(ist.dynamo), field=ist.field_strength,
                        inner_core=ist.inner_core_fraction, radiogenic_tw=ist.radiogenic_tw,
+                       tidal_tw=ist.tidal_tw, eccentricity=self.ecc,
                        regime={"squishy": 0, "mobile": 1, "stagnant": 2}.get(regime or ist.regime, 1),
                        mantle_water_oceans=self.interior.water_mantle / EARTH_OCEAN_MASS)
         if cl is not None:

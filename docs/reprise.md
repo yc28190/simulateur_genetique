@@ -86,7 +86,13 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
     (`star.py`) : impacts géants datés, océan de magma, atmosphère de vapeur, pluie, premiers océans ; le
     manteau commence la boucle principale à ~1850 K au lieu de 2300 à 4000 K (voir
     `docs/modeles_physiques.md`, sections 2 et 4). Demandé après que l'utilisateur a remarqué, dans le film,
-    un saut brutal du magma à la croûte : les premiers millions d'années n'étaient pas simulés.
+    un saut brutal du magma à la croûte : les premiers millions d'années n'étaient pas simulés ;
+11. **tectonique mue par les forces** (`simulateur/mantle.py`) : équilibre des moments sur chaque plaque
+    (traction des panneaux, poussée des dorsales, frottement basal, collisions, entraînement par le manteau),
+    convection du manteau de bas degré (isolation sous les continents, panneaux froids, panaches) qui décide
+    des ruptures, chauffage de marée d'un manteau de Maxwell ; croûte felsique suivie sur les plaques (les
+    continents se définissent par leur composition). Remplace les mouvements imposés et les ruptures tirées au
+    sort (branche `cloud`).
 
 Demandes successives de l'utilisateur (résumées) :
 
