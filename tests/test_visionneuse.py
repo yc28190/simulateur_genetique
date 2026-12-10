@@ -113,33 +113,35 @@ def _get(url):
 
 def test_serveur_de_la_visionneuse(tmp_path):
     from http.server import ThreadingHTTPServer
-    from simulateur.visionneuse import Visionneuse, make_handler
+    from simulateur.appli import Appli, make_handler
     _run_dir(tmp_path)
-    v = Visionneuse(str(tmp_path))
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(v))
+    app = Appli(str(tmp_path.parent))
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_address[1]}"
+    d = "d=" + tmp_path.name
     try:
-        st, _, body = _get(url + "/")
+        st, _, body = _get(url + "/voir?" + d)
         assert st == 200 and b"<canvas" in body
-        meta = json.loads(_get(url + "/api/meta")[2])
+        meta = json.loads(_get(url + "/api/meta?" + d)[2])
+        assert not meta["direct"]
         assert meta["affinable"] and meta["t_max"] > meta["t_min"] and meta["naissance_fin"]
-        st, h, png = _get(url + f"/api/image?t={meta['t_min'] + 0.1}&spin=0.3&clock=1.0&flash=0")
+        st, h, png = _get(url + f"/api/image?t={meta['t_min'] + 0.1}&spin=0.3&clock=1.0&flash=0&" + d)
         assert png[:8] == b"\x89PNG\r\n\x1a\n" and float(h["X-Ecart-Ma"]) >= 0.0
         # recalcul fin du début de la naissance, dans un processus à part
         t0, t1 = meta["t_min"], min(meta["t_min"] + 1.0, meta["naissance_fin"])
-        req = urllib.request.Request(url + "/api/affiner", method="POST",
+        req = urllib.request.Request(url + "/api/affiner?" + d, method="POST",
                                      data=json.dumps({"t0": t0, "t1": t1, "pas": 1e-3}).encode())
         jobs = json.loads(urllib.request.urlopen(req, timeout=30).read())
         assert jobs and jobs[0]["kind"] == "naissance"
         deadline = time.time() + 240
         while time.time() < deadline:
-            tr = json.loads(_get(url + "/api/travaux")[2])
+            tr = json.loads(_get(url + "/api/travaux?" + d)[2])
             if tr[0]["etat"] in ("fini", "erreur"):
                 break
             time.sleep(0.5)
         assert tr[0]["etat"] == "fini", tr
-        meta = json.loads(_get(url + "/api/meta")[2])
+        meta = json.loads(_get(url + "/api/meta?" + d)[2])
         assert meta["zooms"]
         assert os.listdir(tmp_path / "zooms")
     finally:

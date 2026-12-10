@@ -47,6 +47,7 @@ python -m simulateur --seed 1 --preset complet --duree-max 600 --no-animation
 python -m simulateur --continuer sorties/planete_1 --duree-max 600
 python -m simulateur --seed 1 --preset rapide --points-reprise 100   # prête pour les calculs fins
 python -m simulateur.visionneuse sorties/planete_1        # visionneuse interactive (navigateur)
+python -m simulateur.appli                                # appli web : lancer, regarder en direct, relire
 python -m pytest -q                                       # tous les tests
 python -m pytest -q tests/test_popgen.py                  # génétique des populations (rapide)
 ```
@@ -72,6 +73,7 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
 | `film.py` | film en pixel art (`python -m simulateur.film DOSSIER`) ; rendu du globe partagé avec la visionneuse |
 | `birth.py`, `mantle.py` | naissance pas à pas (océan de magma, croûte, pluie) ; convection et forces des plaques, marées |
 | `affinage.py`, `visionneuse.py` (+ `visionneuse.html`) | recalcul fin d'un passage ; visionneuse interactive dans le navigateur (`python -m simulateur.visionneuse DOSSIER`) |
+| `appli.py` (+ `accueil.html`), `direct.py` | appli web (`python -m simulateur.appli`) : liste, formulaire, simulation en direct au rythme de la lecture |
 
 ## 5. Historique
 
@@ -128,6 +130,14 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
       * la chimie prébiotique ne va plus 1 000 fois trop vite aux pas courts ;
       * les points de reprise sont compressés (35 Mo → 6 Mo) et écrits de façon atomique.
     * Tests : `tests/test_visionneuse.py`.
+14. **appli web, simulation en direct** (branche `cloud`, `simulateur/appli.py`, `direct.py`) : demandée pour
+    réunir le simulateur et la visionneuse dans un seul outil.
+    * On choisit et règle une simulation dans le navigateur, puis on la regarde se calculer pas à pas.
+    * L'écart entre les pas suit la vitesse de lecture, et l'on peut faire pause à tout moment.
+    * La naissance est devenue un générateur (`birth_steps`). La mise en place est scindée
+      (`_setup_formation`, `_setup_after_birth`). La simulation fournit l'image de son état courant
+      (`frame_now`, y compris pendant les épisodes).
+    * Tests : `tests/test_appli.py`.
 
 Demandes successives de l'utilisateur (résumées) :
 

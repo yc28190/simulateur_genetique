@@ -1,0 +1,406 @@
+"""Simulation en direct : la planète est calculée au rythme où on la regarde (appli web, ``appli.py``).
+
+La simulation tourne dans un processus à part. La page lui transmet en continu l'instant regardé, la vitesse de
+lecture (années simulées par seconde d'écran) et la pause. Le moteur :
+
+* **règle le pas de temps sur la vitesse.** Il vise ``FPS`` images par seconde de lecture, soit un pas de
+  ``vitesse / FPS``. Si un pas coûte plus de 1/``FPS`` seconde de calcul, le pas s'allonge d'autant pour que la
+  lecture garde sa vitesse : pas = vitesse × durée de calcul d'un pas. Le pas reste toujours borné par le pas
+  naturel du modèle (``dt_early_myr``, ``dt_myr`` : au-delà, la lecture attend le calcul) et, pendant la vie
+  géologique, par ``MIN_GEOLOGY_STEP_MYR`` (1 000 ans). La naissance (``birth.py``) suit la même règle avec
+  son propre pas plafonné ; les épisodes rapides gardent leur horloge (de quelques jours à dix ans) ;
+* **ne prend que ``AVANCE_S`` secondes de lecture d'avance**, puis il attend. Mettre la lecture en pause met
+  donc le calcul en pause ; ralentir rend les pas suivants plus fins. Pendant la naissance (calcul rapide et
+  sans hasard), un net ralentissement fait même recalculer l'avance déjà prise : le moteur repart de l'instant
+  regardé avec le pas fin ;
+* **envoie à la page** chaque image (état de la planète après le pas), les événements de la chronique et son
+  état (phase, pas en cours, pas calculés par seconde) ;
+* **à la fin, ou quand on arrête**, écrit le dossier de la simulation comme ``python -m simulateur`` : rapport,
+  ``film.npz`` (les images vues, éclaircies si elles sont trop nombreuses), ``resume.json``, et ``etat.pkl``
+  si on l'arrête en cours de route (on peut alors la reprendre en direct ou avec ``--continuer``).
+
+Une simulation en direct dépend des vitesses choisies pendant qu'on la regarde (le pas en découle) : elle
+n'est donc pas reproductible par sa seule graine, contrairement à une simulation lancée en ligne de commande.
+"""
+from __future__ import annotations
+
+import bisect
+import dataclasses
+import json
+import multiprocessing as mp
+import os
+import threading
+import time
+import traceback
+
+import numpy as np
+
+from .affinage import MIN_GEOLOGY_STEP_MYR
+from .birth import T_DISK, birth_steps
+from .config import SimConfig
+from .film import FIELDS, SCALARS
+
+FPS = 12.0                    # images visées par seconde de lecture
+AVANCE_S = 0.5                # avance maximale du calcul sur la lecture [s de lecture]
+BIRTH_MAX_STEP_MYR = 0.5      # pas naturel le plus long de la naissance
+MEMOIRE_IMAGES = 150e6        # octets d'images gardées en mémoire (au-delà, les plus anciennes s'éclaircissent)
+
+
+# ============================================================================================ images
+def frame_bytes(f) -> int:
+    return sum(np.asarray(f[k]).nbytes for k in FIELDS)
+
+
+def thin(frames: list, budget_bytes: float, keep_recent: int = 2000) -> list:
+    """Éclaircit la liste d'images (une sur deux parmi les plus anciennes) tant qu'elle dépasse le budget."""
+    if not frames:
+        return frames
+    per = max(frame_bytes(frames[0]), 1)
+    while len(frames) * per > budget_bytes and len(frames) > keep_recent + 2:
+        old, recent = frames[:-keep_recent], frames[-keep_recent:]
+        # on garde les images d'impact (éclair) et une sur deux des autres
+        old = [f for i, f in enumerate(old) if i % 2 == 0 or f.get("flash", 0.0) > 0.5]
+        frames = old + recent
+    return frames
+
+
+def interpolate(f0: dict, f1: dict, a: float) -> dict:
+    """Champs interpolés entre deux images (comme ``FilmData.at``)."""
+    out = {k: np.asarray(f0[k], dtype=np.float64) * (1 - a) + np.asarray(f1[k], dtype=np.float64) * a
+           for k in FIELDS}
+    out["sea"] = float(f0["sea"]) * (1 - a) + float(f1["sea"]) * a
+    for k, v in SCALARS.items():
+        out[k] = float(f0.get(k, v)) * (1 - a) + float(f1.get(k, v)) * a
+    out["flash"] = 0.0
+    return out
+
+
+# ============================================================================================ cadence
+class Pacer:
+    """Accorde le calcul à la lecture : pas de temps, avance limitée, pause, arrêt."""
+
+    def __init__(self, ctrl, q):
+        self.ctrl, self.q = ctrl, q
+        self.cost = 0.05          # durée de calcul d'un pas [s] (moyenne glissante)
+        self.sent_t = -1e18       # temps de la dernière image envoyée à la page
+        self.speed_ahead = None   # naissance : vitesse à laquelle l'avance a été calculée (retour en arrière)
+        self._t_resume = time.time()
+        self._last_state = 0.0
+
+    @property
+    def speed_myr(self):
+        return max(float(self.ctrl["speed"].value), 1e-3) * 1e-6       # Ma par seconde de lecture
+
+    def step_myr(self, natural_myr, minimum_myr=0.0):
+        """Pas voulu : vitesse / FPS, ou plus long si le calcul ne suit pas ; borné par le pas naturel."""
+        want = self.speed_myr * max(1.0 / FPS, self.cost)
+        return float(np.clip(want, minimum_myr, natural_myr))
+
+    def measure(self):
+        """Durée de calcul du pas qui vient de se faire (hors attente)."""
+        dt = time.time() - self._t_resume
+        self.cost = 0.8 * self.cost + 0.2 * min(dt, 30.0)
+
+    def wait(self, t_myr) -> bool:
+        """Attend que la lecture ne soit plus qu'à ``AVANCE_S`` secondes derrière la dernière image envoyée ;
+        vrai = arrêter. (L'avance se mesure sur les images envoyées, que la lecture peut toujours atteindre : le
+        calcul ne peut pas attendre une lecture qui l'attendrait.)"""
+        c = self.ctrl
+        while True:
+            if c["stop"].value:
+                return True
+            ahead_s = (min(t_myr, self.sent_t) - c["t_view"].value) / self.speed_myr
+            if ahead_s <= AVANCE_S:
+                break
+            if self.speed_ahead is not None and self.speed_myr < 0.5 * self.speed_ahead:
+                break                         # net ralentissement : l'appelant recalcule l'avance plus finement
+            time.sleep(0.03)
+        self._t_resume = time.time()
+        return False
+
+    def state(self, **kw):
+        now = time.time()
+        if now - self._last_state > 0.25 or kw.get("force"):
+            self._last_state = now
+            kw.pop("force", None)
+            self.q.put(("etat", dict(kw, cout_pas_s=self.cost)))
+
+
+# ============================================================================================ processus de calcul
+def run_live(cfg_dict, out_dir, ctrl, q, resume=False):
+    """Processus de la simulation en direct (voir le module)."""
+    try:
+        _run_live(cfg_dict, out_dir, ctrl, q, resume)
+    except Exception:                                    # noqa: BLE001 — rapportée à la page
+        q.put(("erreur", traceback.format_exc()))
+
+
+def _run_live(cfg_dict, out_dir, ctrl, q, resume):
+    from .film import save_film
+    from .report import write_report
+    from .simulation import Simulation, load_state
+    os.makedirs(out_dir, exist_ok=True)
+    pace = Pacer(ctrl, q)
+    kept: list = []                                      # images envoyées, gardées pour film.npz
+    n_ev = [0]
+    sent_keys: set = set()
+
+    def send_frames(frames):
+        if not frames:
+            return
+        pace.sent_t = max(pace.sent_t, max(float(f["t"]) for f in frames))
+        q.put(("images", frames))
+        kept.extend(frames)
+        kept[:] = thin(kept, MEMOIRE_IMAGES)
+
+    def send_events(evs):
+        new = []
+        for e in evs:
+            key = (round(float(e["time"]), 9), e["message"])
+            if key not in sent_keys:
+                sent_keys.add(key)
+                new.append(e)
+        if new:
+            q.put(("evenements", new))
+
+    def chron_events(sim):
+        evs = sim.chron.events
+        out = [dict(time=e.time, category=e.category, message=e.message, importance=e.importance)
+               for e in evs[n_ev[0]:]]
+        n_ev[0] = len(evs)
+        send_events(out)
+
+    if resume:
+        sim = load_state(os.path.join(out_dir, "etat.pkl"))
+        sim.log = None
+        sim.chron.log = None
+        if os.path.exists(os.path.join(out_dir, "film.npz")):
+            from .film import FilmData
+            fd = FilmData(os.path.join(out_dir, "film.npz"))
+            old = [{**{k: fd.f[k][i] for k in FIELDS}, "t": float(fd.t[i]), "sea": float(fd.sea[i]),
+                    **{k: float(fd.s[k][i]) for k in SCALARS}} for i in range(len(fd.t))]
+            send_frames(old)
+            send_events(fd.events)
+        cfg = sim.cfg
+    else:
+        cfg = SimConfig(**cfg_dict)
+        sim = Simulation(cfg, log=None)
+    cfg.output_dir = out_dir
+    cfg.verbose = False
+    cfg.max_minutes = cfg.max_steps = None
+    cfg.pause_at_myr = cfg.pause_before_myr = None
+    q.put(("meta", dict(planete=sim.planet_name, t_max=float(cfg.max_time_myr), graine=cfg.seed)))
+
+    if not resume:
+        # ----------------------------------------------------------------- formation et naissance, en direct
+        pace.state(phase="accrétion", t=0.0, pas_myr=0.0, force=True)
+        sim._setup_formation()
+        q.put(("meta", dict(etoile=sim.star.describe())))
+        chron_events(sim)
+        gen = birth_steps(sim.acc, sim.bulk, sim.star, sim.t_acc)
+        last_t = -1e9
+        n_birth_ev = 0
+        stopped = False
+        pace.speed_ahead = pace.speed_myr               # vitesse à laquelle l'avance a été calculée
+        pace._t_resume = time.time()
+        while True:
+            t_view = float(ctrl["t_view"].value)
+            if pace.speed_myr < 0.5 * pace.speed_ahead and pace.sent_t > t_view + 1e-9 and last_t > t_view:
+                # on vient de ralentir nettement : l'avance déjà calculée est trop grossière. La naissance est
+                # rapide et sans hasard : on la refait jusqu'à l'instant regardé, puis on continue au pas fin
+                q.put(("couper", t_view))
+                kept[:] = [f for f in kept if f["t"] <= t_view]
+                for key in [k for k in sent_keys if k[0] > t_view]:
+                    sent_keys.discard(key)
+                pace.sent_t = max((f["t"] for f in kept), default=-1e18)
+                gen = birth_steps(sim.acc, sim.bulk, sim.star, sim.t_acc)
+                b = next(gen)
+                try:
+                    while b.t < t_view:
+                        b = next(gen)
+                except StopIteration as stop:
+                    birth = stop.value
+                    break
+                n_birth_ev = sum(1 for e in b.events if e[0] <= t_view)
+                last_t = b.t
+                pace.speed_ahead = pace.speed_myr
+            try:
+                b = next(gen)
+            except StopIteration as stop:
+                birth = stop.value
+                break
+            cap = pace.step_myr(BIRTH_MAX_STEP_MYR)
+            b.dt_cap_myr = cap                          # pas maximal des pas suivants
+            if b.last_impact or b.t - last_t >= 0.999 * cap or b.t <= T_DISK + 1e-12:
+                pace.measure()
+                last_t = b.t
+                pace.speed_ahead = (max(pace.speed_ahead, pace.speed_myr) if pace.sent_t > t_view
+                                    else pace.speed_myr)
+                send_frames(sim.birth_frames([b.snapshot(b.t, flash=1.0 if b.last_impact else 0.0)]))
+                if len(b.events) > n_birth_ev:
+                    send_events([dict(time=t_, category=c_, message=m_, importance=i_)
+                                 for t_, c_, m_, i_ in b.events[n_birth_ev:]])
+                    n_birth_ev = len(b.events)
+                pace.state(phase="naissance", t=b.t, pas_myr=cap)
+                if pace.wait(b.t):
+                    stopped = True
+                    break
+        if stopped:
+            q.put(("fini", dict(raison="arrêtée pendant la naissance (rien n'est enregistré)")))
+            return
+        pace.speed_ahead = None
+        sim._setup_after_birth(birth)
+        q.put(("meta", dict(naissance_fin=float(sim.t0))))
+        chron_events(sim)
+    else:
+        q.put(("meta", dict(etoile=sim.star.describe(), naissance_fin=float(getattr(sim, "t0", T_DISK)))))
+
+    # --------------------------------------------------------------------- vie de la planète, en direct
+    early, late = float(cfg.dt_early_myr), float(cfg.dt_myr)
+    last = [-1e9]
+
+    def hook(s, t):
+        in_ep = s.episode is not None
+        if not in_ep:
+            pace.measure()
+        f = s.frame_now()
+        spacing = pace.speed_myr / FPS
+        if f is not None and (f["t"] - last[0] >= 0.999 * spacing or not in_ep) and f["t"] > last[0] + 1e-12:
+            last[0] = f["t"]
+            send_frames([f])
+        chron_events(s)
+        dt_e = pace.step_myr(early, MIN_GEOLOGY_STEP_MYR)
+        dt_l = pace.step_myr(late, MIN_GEOLOGY_STEP_MYR)
+        s.cfg.dt_early_myr, s.cfg.dt_myr = dt_e, dt_l
+        age = t - getattr(s, "t0", t)
+        pace.state(phase="épisode rapide" if in_ep else "vie de la planète", t=float(t),
+                   pas_myr=None if in_ep else (dt_e if age < 300.0 else dt_l),
+                   episode=(s.episode.summary.cause if in_ep else None),
+                   annee=(float(s.episode.year) if in_ep else None))
+        return pace.wait(t)
+
+    sim.on_step = hook
+    pace._t_resume = time.time()
+    res = sim.run()
+    sim.on_step = None
+    f = sim.frame_now()
+    if f is not None and f["t"] > last[0]:
+        send_frames([f])
+    chron_events(sim)
+    # ------------------------------------------------------------------------- dossier de la simulation
+    cfg.dt_early_myr, cfg.dt_myr = early, late          # réglages d'origine dans resume.json et etat.pkl
+    q.put(("etat", dict(phase="écriture du rapport", t=float(res.end_time), pas_myr=0.0)))
+    res.film = kept
+    write_report(res, out_dir, animation=False)
+    save_film(res, out_dir)
+    p = os.path.join(out_dir, "etat.pkl")
+    if sim._paused:
+        sim.dump(p)
+    elif os.path.exists(p):
+        os.remove(p)
+    q.put(("fini", dict(raison=res.fate, suspendue=bool(sim._paused), t=float(res.end_time))))
+
+
+# ============================================================================================ côté serveur
+class LiveRun:
+    """Une simulation en direct vue par le serveur : processus de calcul, images reçues, commandes de lecture."""
+
+    def __init__(self, out_dir, cfg_dict=None, resume=False, speed=5e5):
+        ctx = mp.get_context("spawn")
+        self.out_dir = out_dir
+        self.ctrl = dict(t_view=ctx.Value("d", T_DISK), speed=ctx.Value("d", float(speed)), stop=ctx.Value("b", 0))
+        self.q = ctx.Queue()
+        self.frames: list = []
+        self.times: list = []
+        self.events: list = []
+        self.meta: dict = dict(planete=os.path.basename(out_dir), etoile="", t_max=None)
+        self.state: dict = dict(phase="démarrage", t=0.0, pas_myr=0.0)
+        self.status = "en cours"        # en cours, terminée, suspendue, erreur
+        self.message = ""
+        self.lock = threading.RLock()
+        self.started = time.time()
+        self.proc = ctx.Process(target=run_live, args=(cfg_dict, out_dir, self.ctrl, self.q, resume), daemon=True)
+        self.proc.start()
+        threading.Thread(target=self._listen, daemon=True).start()
+
+    # ------------------------------------------------------------------ messages du calcul
+    def _listen(self):
+        while True:
+            try:
+                kind, payload = self.q.get()
+            except (EOFError, OSError):
+                return
+            with self.lock:
+                if kind == "images":
+                    for f in payload:
+                        if self.times and f["t"] <= self.times[-1] + 1e-12:
+                            continue
+                        self.frames.append(f)
+                        self.times.append(float(f["t"]))
+                    if len(self.frames) > 50 and len(self.frames) % 200 == 0:
+                        self.frames = thin(self.frames, MEMOIRE_IMAGES)
+                        self.times = [float(f["t"]) for f in self.frames]
+                elif kind == "couper":
+                    keep = [i for i, tt in enumerate(self.times) if tt <= payload]
+                    self.frames = [self.frames[i] for i in keep]
+                    self.times = [self.times[i] for i in keep]
+                    self.events = [e for e in self.events if e["time"] <= payload]
+                elif kind == "evenements":
+                    self.events.extend(payload)
+                    self.events.sort(key=lambda e: e["time"])
+                elif kind == "meta":
+                    self.meta.update(payload)
+                elif kind == "etat":
+                    self.state = payload
+                elif kind == "fini":
+                    self.status = "suspendue" if payload.get("suspendue") else "terminée"
+                    self.message = payload.get("raison", "")
+                    self.state = dict(self.state, phase=self.status)
+                    return
+                elif kind == "erreur":
+                    self.status = "erreur"
+                    self.message = payload.strip().splitlines()[-1]
+                    print(payload)
+                    return
+
+    # ------------------------------------------------------------------ commandes de la page
+    def set_view(self, t, speed, playing):
+        """La page indique où en est la lecture ; en pause, le calcul s'arrête dès qu'il a pris son avance."""
+        self.ctrl["t_view"].value = float(t)
+        self.ctrl["speed"].value = float(max(speed, 1e-3))
+
+    def stop(self):
+        """Arrête la simulation : le processus écrit le dossier (avec etat.pkl pour la reprendre)."""
+        self.ctrl["stop"].value = 1
+
+    # ------------------------------------------------------------------ données pour l'affichage
+    def bracket(self, t):
+        """(image avant, image après, fraction, écart [Ma]) autour de ``t``."""
+        with self.lock:
+            n = len(self.times)
+            if n == 0:
+                return None
+            if n == 1 or t <= self.times[0]:
+                return self.frames[0], self.frames[0], 0.0, 0.0
+            k = min(max(bisect.bisect_right(self.times, t) - 1, 0), n - 2)
+            t0, t1 = self.times[k], self.times[k + 1]
+            a = float(np.clip((t - t0) / max(t1 - t0, 1e-12), 0, 1))
+            return self.frames[k], self.frames[k + 1], a, (t1 - t0)
+
+    def at(self, t):
+        br = self.bracket(t)
+        if br is None:
+            return None, 0.0
+        f0, f1, a, gap = br
+        return interpolate(f0, f1, a), gap
+
+    def frontier(self):
+        with self.lock:
+            return self.times[-1] if self.times else None
+
+    def info(self):
+        with self.lock:
+            return dict(etat=self.status, message=self.message, frontiere=self.times[-1] if self.times else None,
+                        t_min=self.times[0] if self.times else T_DISK, images=len(self.frames),
+                        evenements=len(self.events), calcul=self.state, duree=time.time() - self.started,
+                        vitesse=self.ctrl["speed"].value)

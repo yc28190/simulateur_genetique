@@ -48,6 +48,23 @@ passage avec un pas plus court :
   ainsi à 60 Ma au lieu de 121 Ma. Elle avance désormais par tranches de 1 Ma pour les pas plus courts que 1 Ma
   (section 12). Les résultats aux pas habituels (1 à 10 Ma) ne changent pas.
 
+**Simulation en direct** (`direct.py`, appli web `appli.py`). La simulation tourne au rythme où on la
+regarde. Avec une vitesse de lecture v (années par seconde d'écran) et un coût de calcul c (secondes par
+pas, moyenne glissante), le pas de temps vaut
+
+```
+Δt = clip(v · max(1/12 s, c), Δt_min, Δt_naturel)
+```
+
+* Δt_naturel est le pas du modèle (`dt_early_myr`, `dt_myr`, 0,5 Ma pendant la naissance).
+* Δt_min vaut 1 000 ans pendant la vie de la planète : en dessous, ce sont les épisodes rapides qui prennent
+  le relais.
+* La naissance (`birth_steps`, un générateur) applique ce pas comme plafond de son pas adaptatif.
+
+Le calcul ne prend que 0,5 s de lecture d'avance sur les images déjà envoyées. Pendant la naissance, un
+ralentissement de plus de moitié jette l'avance calculée au pas grossier : on refait la naissance jusqu'à
+l'instant regardé (elle est rapide et sans hasard), puis on continue au pas fin.
+
 **Reproductibilité.** Toute la stochasticité découle de la graine. Chaque sous-système possède son propre flux
 aléatoire (`RandomStreams`), si bien que modifier un module ne change pas les tirages des autres.
 
@@ -1043,6 +1060,10 @@ fonction qui change de plus de 0,1, ou un plan du corps qui change.
 
 * **Échelles.** Les cellules mesurent plusieurs centaines de kilomètres et les pas de temps de un à dix
   millions d'années. Les processus plus fins sont paramétrés.
+* **Simulation en direct.** Son pas dépend de la vitesse de lecture : deux séances avec la même graine,
+  regardées à des vitesses différentes, donnent deux histoires différentes. Ses points de reprise portent les
+  pas d'origine du préréglage, pas ceux qu'a imposés la lecture : un passage recalculé en relecture n'y repart
+  donc pas exactement de l'histoire vue en direct.
 * **Passages recalculés.** Pendant la vie géologique, un passage recalculé au pas fin est une nouvelle
   réalisation de l'histoire. Les événements tirés au hasard n'y tombent pas aux mêmes instants qu'avec le pas
   d'origine : à la fin de la fenêtre, l'état diffère donc un peu de l'histoire enregistrée, et la visionneuse

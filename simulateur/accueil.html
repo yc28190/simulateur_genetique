@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Simulateur de planète</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --fond: #0b0d1a; --panneau: #141829; --bord: #262c45; --texte: #e8e9f2; --texte2: #9aa0bb; --or: #f5d76e;
+          --bleu: #5aa9ff; --direct: #ff8a7a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fond); color: var(--texte); font: 14px/1.45 system-ui, sans-serif; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--bord); }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .04em; }
+  header p { margin: 4px 0 0; color: var(--texte2); }
+  main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; padding: 16px 20px; }
+  .boite { background: var(--panneau); border: 1px solid var(--bord); padding: 14px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--texte2); margin: 0 0 10px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--bord); vertical-align: top; }
+  th { color: var(--texte2); font-weight: 500; font-size: 12px; }
+  td .petit { color: var(--texte2); font-size: 12px; }
+  .etat-direct { color: var(--direct); } .etat-suspendue { color: var(--or); }
+  button, .bouton { background: #1b2140; color: var(--texte); border: 1px solid var(--bord); border-radius: 4px;
+                    padding: 6px 10px; font: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
+  button:hover, .bouton:hover { border-color: var(--bleu); }
+  button.principal { background: #24407a; border-color: #3b64b5; font-weight: 600; }
+  form { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; }
+  label { color: var(--texte); }
+  input, select { background: #0f1324; color: var(--texte); border: 1px solid var(--bord); border-radius: 4px;
+                  padding: 5px 7px; font: inherit; width: 100%; }
+  .aide { grid-column: 2; color: var(--texte2); font-size: 11.5px; margin-top: -6px; }
+  .actions { grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+  .vide { color: var(--texte2); }
+  #erreur { color: #ff8a7a; grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulateur de planète</h1>
+  <p>De l'accrétion à la vie : une planète calculée par la physique et la chimie, que l'on regarde se faire en direct
+    ou que l'on relit à la vitesse voulue.</p>
+</header>
+<main>
+  <section class="boite">
+    <h2>Simulations</h2>
+    <table><thead><tr><th>planète</th><th>état</th><th></th></tr></thead><tbody id="liste"></tbody></table>
+    <p class="vide" id="aucune" style="display:none">Aucune simulation pour l'instant : lancez-en une à droite.</p>
+  </section>
+  <section class="boite">
+    <h2>Nouvelle simulation, en direct</h2>
+    <form id="formulaire"></form>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let F = null;
+
+async function majListe() {
+  let sims = [];
+  try { sims = await (await fetch("/api/simulations")).json(); } catch (e) { return; }
+  const corps = $("liste"); corps.innerHTML = "";
+  $("aucune").style.display = sims.length ? "none" : "block";
+  for (const s of sims) {
+    const tr = document.createElement("tr");
+    let etat = s.fin ? "terminée à " + s.fin : (s.film ? "terminée" : "—"), cls = "";
+    if (s.direct === "en cours") { etat = "en cours, en direct"; cls = "etat-direct"; }
+    else if (s.suspendue) { etat = "arrêtée à " + (s.fin || "?") + " (reprise possible)"; cls = "etat-suspendue"; }
+    else if (s.direct === "erreur") { etat = "erreur"; cls = "etat-direct"; }
+    const d = encodeURIComponent(s.dossier);
+    let boutons = "";
+    if (s.direct === "en cours") boutons += `<a class="bouton" href="/voir?d=${d}">regarder en direct</a> `;
+    else if (s.film) boutons += `<a class="bouton" href="/voir?d=${d}">regarder</a> `;
+    if (s.suspendue && s.direct !== "en cours") boutons += `<button data-continuer="${s.dossier}">continuer en direct</button>`;
+    tr.innerHTML = `<td><b>${s.planete}</b><div class="petit">${s.dossier}${s.graine != null ? " · graine " + s.graine : ""}</div></td>
+                    <td class="${cls}">${etat}</td><td>${boutons}</td>`;
+    corps.appendChild(tr);
+  }
+  for (const b of document.querySelectorAll("[data-continuer]")) {
+    b.onclick = async () => {
+      const r = await (await fetch("/api/continuer", {method: "POST", body: JSON.stringify({d: b.dataset.continuer})})).json();
+      if (r.erreur) alert(r.erreur); else location.href = "/voir?d=" + encodeURIComponent(r.dossier);
+    };
+  }
+}
+
+function construireFormulaire() {
+  const f = $("formulaire"); f.innerHTML = "";
+  for (const c of F.champs) {
+    const lab = document.createElement("label"); lab.textContent = c.libelle; lab.htmlFor = "c-" + c.nom;
+    let inp;
+    if (c.type === "preset") {
+      inp = document.createElement("select");
+      for (const p of F.prereglages) { const o = document.createElement("option"); o.value = o.textContent = p; inp.appendChild(o); }
+      inp.value = c.defaut;
+    } else {
+      inp = document.createElement("input");
+      inp.type = c.type === "str" ? "text" : "number";
+      if (c.type === "float") inp.step = "any";
+      if (c.defaut != null) inp.value = c.defaut;
+      inp.placeholder = c.defaut == null ? "auto" : "";
+    }
+    inp.id = "c-" + c.nom; inp.name = c.nom;
+    const aide = document.createElement("div"); aide.className = "aide"; aide.textContent = c.aide;
+    f.append(lab, inp, aide);
+  }
+  const act = document.createElement("div"); act.className = "actions";
+  act.innerHTML = `<button type="button" id="terre">paramètres de la Terre</button>
+                   <button type="button" id="hasard">tout au hasard</button>
+                   <button class="principal" type="submit">lancer et regarder en direct</button>`;
+  const err = document.createElement("div"); err.id = "erreur";
+  f.append(act, err);
+  $("terre").onclick = () => { for (const [k, v] of Object.entries(F.terre)) $("c-" + k).value = v; };
+  $("hasard").onclick = () => {
+    for (const c of F.champs) if (!["preset", "max_time_myr", "checkpoint_every_myr"].includes(c.nom))
+      $("c-" + c.nom).value = c.defaut ?? "";
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const params = {};
+    for (const c of F.champs) { const v = $("c-" + c.nom).value.trim(); if (v !== "") params[c.nom] = v; }
+    $("erreur").textContent = "lancement…";
+    const r = await (await fetch("/api/lancer", {method: "POST", body: JSON.stringify(params)})).json();
+    if (r.erreur) { $("erreur").textContent = r.erreur; return; }
+    location.href = "/voir?d=" + encodeURIComponent(r.dossier);
+  };
+}
+
+(async function () {
+  F = await (await fetch("/api/formulaire")).json();
+  construireFormulaire();
+  await majListe();
+  setInterval(majListe, 3000);
+})();
+</script>
+</body>
+</html>

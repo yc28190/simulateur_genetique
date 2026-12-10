@@ -161,6 +161,12 @@ class Simulation:
 
     # ================================================================ mise en place
     def _setup(self):
+        """Étoile, accrétion, formation, naissance de la planète, puis mise en place des sous-systèmes."""
+        self._setup_formation()
+        self._setup_after_birth(simulate_birth(self.acc, self.bulk, self.star, self.t_acc))
+
+    def _setup_formation(self):
+        """Étoile, accrétion et formation, jusqu'aux entrées de la naissance (``self._birth_inputs``)."""
         cfg = self.cfg
         rs = self.rs
         star = Star(cfg.star_mass, rs["star"])
@@ -207,8 +213,15 @@ class Simulation:
         # entrées de la naissance, gardées telles quelles : la visionneuse peut la recalculer plus finement
         # (affinage.py), à l'identique puisqu'elle ne tire aucun nombre aléatoire
         self._birth_inputs = (copy.deepcopy(bulk), float(t_acc))
-        birth = simulate_birth(acc, bulk, star, t_acc)
+        self._t_acc_end = t_acc_end
+
+    def _setup_after_birth(self, birth):
+        """Suite de la mise en place, une fois la naissance calculée (d'un bloc par ``_setup``, ou pas à pas par
+        la simulation en direct, ``direct.py``)."""
+        cfg, rs, star, acc, bulk = self.cfg, self.rs, self.star, self.acc, self.bulk
+        t_acc_end = self._t_acc_end
         self.birth = birth
+        self._setup_done = True
         bulk.water_surface_kg = birth.water_surface_kg
         bulk.water_mantle_kg = birth.water_mantle_kg
         bulk.water_lost_magma_kg = birth.water_lost_kg
@@ -307,7 +320,8 @@ class Simulation:
         wall0 = time.time()
         cfg = self.cfg
         if self._L is None:
-            self._setup()
+            if not getattr(self, "_setup_done", False):      # la simulation en direct la fait elle-même
+                self._setup()
             g = self.grid
             t = self.t0
             step = 0
@@ -1191,12 +1205,27 @@ class Simulation:
             return
         if film and abs(film[-1]["t"] - t) < 1e-9:
             film.pop()
+        film.append(self._frame_dict(t, elevation, sea, ocean_mask, cl))
+
+    def frame_now(self):
+        """Image de l'état courant, pour la simulation en direct : l'épisode rapide en cours (climat transitoire,
+        mois après mois), sinon le dernier pas géologique. ``None`` avant le premier pas."""
+        ep = self.episode
+        if ep is not None and getattr(ep, "cl", None) is not None:
+            h = ep.h
+            return self._frame_dict(ep.t_myr, h["elevation"], h["sea"], h["ocean_mask"], ep.cl)
+        L = self._L
+        if not L or L.get("cl") is None or L.get("elevation") is None:
+            return None
+        return self._frame_dict(L["t"], L["elevation"], L["sea"], L["ocean_mask"], L["cl"])
+
+    def _frame_dict(self, t, elevation, sea, ocean_mask, cl) -> dict:
         bio = self.bio
         alive = bio is not None and bio.alive
         g = self.grid
         u8 = lambda x: np.clip(np.rint(np.asarray(x, dtype=np.float64) * 255.0), 0, 255).astype(np.uint8)
         bm = bio.biomass_map() if alive else np.zeros(g.shape)
-        film.append({
+        return {
             "t": float(t), "sea": float(sea),
             "elevation": np.asarray(elevation, dtype=np.float16),
             "ocean": np.asarray(ocean_mask, dtype=bool).copy(),
@@ -1207,7 +1236,7 @@ class Simulation:
             # biomasse en échelle logarithmique : 0 → 10⁻⁶, 255 → 1 (unités internes)
             "biomass": u8((np.log10(np.maximum(bm, 1e-6)) + 6.0) / 6.0) if alive else np.zeros(g.shape, np.uint8),
             "steam": 0.0, "flash": 0.0, **dict(zip(("teff", "s_rel"), self._star_light(t))),
-        })
+        }
 
     # ================================================================== résumé
     def _summary(self, t_end, runtime):

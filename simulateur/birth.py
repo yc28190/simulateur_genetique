@@ -238,11 +238,14 @@ class Birth:
         S = s.luminosity * L_SUN / (4 * np.pi * self.a ** 2)
         return S * (1 - ALBEDO) / 4.0, S * s.xuv_fraction
 
+    def snapshot(self, t, flash=0.0) -> "BirthState":
+        """État global à l'instant ``t`` (sans l'enregistrer)."""
+        return BirthState(t=float(t), T_surface=float(self.T_s), T_mantle=float(self.T_p), melt=float(self.melt),
+                          p_steam_bar=float(self.p_w() / 1e5), ocean_m=float(self.W_liq / (1000.0 * self.A)),
+                          crust=bool(self.crust), flash=float(flash), mass_earth=float(self.M / M_EARTH))
+
     def record(self, t, flash=0.0):
-        self.states.append(BirthState(t=float(t), T_surface=float(self.T_s), T_mantle=float(self.T_p),
-                                      melt=float(self.melt), p_steam_bar=float(self.p_w() / 1e5),
-                                      ocean_m=float(self.W_liq / (1000.0 * self.A)), crust=bool(self.crust),
-                                      flash=float(flash), mass_earth=float(self.M / M_EARTH)))
+        self.states.append(self.snapshot(t, flash))
 
     def event(self, t, cat, msg, imp):
         self.events.append((float(t), cat, msg, int(imp)))
@@ -400,7 +403,21 @@ def _dur(myr):
 
 
 def simulate_birth(acc, bulk, star, t_acc_myr, record_every_myr=None, window=None, step_scale=1.0) -> BirthResult:
-    """De la dispersion du disque (T_DISK) à la formation des premiers océans (ou à la planète sèche).
+    """De la dispersion du disque (T_DISK) à la formation des premiers océans (ou à la planète sèche), d'un bloc
+    (voir ``birth_steps`` pour les paramètres)."""
+    gen = birth_steps(acc, bulk, star, t_acc_myr, record_every_myr, window, step_scale)
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            return stop.value
+
+
+def birth_steps(acc, bulk, star, t_acc_myr, record_every_myr=None, window=None, step_scale=1.0):
+    """Générateur : la naissance pas à pas. Après chaque pas de temps et chaque impact, il produit l'état
+    ``Birth`` (son temps est ``b.t`` et ``b.last_impact`` vaut vrai juste après un impact) ; à la fin, il renvoie
+    le ``BirthResult`` (valeur de ``StopIteration``). La simulation en direct (``direct.py``) s'en sert pour
+    suivre la naissance au rythme de la lecture, en réglant ``b.dt_cap_myr`` entre deux pas.
 
     Pour la visionneuse (affinage.py) : ``record_every_myr`` ajoute un relevé au moins tous les
     ``record_every_myr`` Ma, dans la fenêtre ``window`` = (t0, t1) si elle est donnée ; ``step_scale`` < 1
@@ -412,6 +429,8 @@ def simulate_birth(acc, bulk, star, t_acc_myr, record_every_myr=None, window=Non
     t_scale = getattr(acc, "time_scale_myr", 0.0) * (t_acc_myr / duration)
     b = Birth(acc, bulk, star, t_scale)
     b.step_scale = float(step_scale)
+    b.t, b.last_impact = T_DISK, False
+    yield b                                       # l'embryon, à la dispersion du disque
     t = T_DISK
     b.record(t)
     # relevés pour le film et le rapport : à chaque changement net (température, part fondue, océan, vapeur), et
@@ -447,6 +466,8 @@ def simulate_birth(acc, bulk, star, t_acc_myr, record_every_myr=None, window=Non
         # entre deux impacts, une planète déjà « finie » (croûte et océan) n'a rien à calculer
         if b.done() and imps:
             t = t_next
+            b.t, b.last_impact = t, False
+            yield b
         while t < t_next - 1e-12 and not (b.done() and not imps):
             if b.done():
                 t = t_next
@@ -458,6 +479,8 @@ def simulate_birth(acc, bulk, star, t_acc_myr, record_every_myr=None, window=Non
             t = b.step(t, t_next)
             n_steps += 1
             maybe_record()
+            b.t, b.last_impact = t, False
+            yield b
             if n_steps > 2_000_000:
                 break
         if imps and t >= imps[0][0] - 1e-12:
@@ -471,6 +494,8 @@ def simulate_birth(acc, bulk, star, t_acc_myr, record_every_myr=None, window=Non
                                          f"atmosphère de vapeur d'eau.", 1)
             rec.update(t=ti, T=b.T_s, melt=b.melt, ocean=b.W_liq / (1000.0 * b.A), p=b.p_w(), t0=ti,
                        phase=(b.crust, b.W_liq > 0))
+            b.t, b.last_impact = ti, True
+            yield b
             continue
         if not imps and (b.done() or t >= t_cap or n_steps > 2_000_000):
             break

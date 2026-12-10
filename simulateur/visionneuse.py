@@ -1,8 +1,8 @@
-"""Visionneuse interactive : regarder une planète défiler à la vitesse choisie, et recalculer plus finement les
-passages que l'on veut voir au ralenti.
+"""Relecture interactive d'une simulation terminée, avec recalcul fin des passages vus au ralenti ; elle est
+servie par l'appli web (``appli.py``).
 
-    python -m simulateur.visionneuse sorties/planete_7            # ouvre http://localhost:8765 dans le navigateur
-    python -m simulateur.visionneuse sorties/planete_7 --port 9000 --sans-navigateur
+    python -m simulateur.visionneuse sorties/planete_7            # ouvre l'appli sur cette simulation
+    python -m simulateur.appli                                    # l'appli : simulations, nouvelle simulation
 
 Le dossier est celui d'une simulation terminée (``film.npz`` et ``resume.json``). La vitesse se règle en
 années simulées par seconde d'écran. Quand on ralentit au point que les images enregistrées deviennent trop
@@ -16,15 +16,12 @@ from __future__ import annotations
 import argparse
 import io
 import itertools
-import json
 import multiprocessing as mp
 import os
 import threading
 import time
 import traceback
 import urllib.parse
-import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
@@ -34,6 +31,35 @@ from .film import Globe, captions, render_globe, year_label
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "visionneuse.html")
 MAX_PARALLEL = 2               # calculs fins menés en même temps (un cœur chacun)
+
+
+# ============================================================================================ communs
+def format_events(evs, t_min, t_max):
+    """Événements pour la page : importance ≤ 2, hors horloge, avec titre et sous-titre pour les grands."""
+    caps = captions(evs, t_min, t_max, max_n=100_000)
+    title = {round(c["t"], 9): c for c in caps}
+    out = []
+    for e in evs:
+        if e["importance"] > 2 or e["category"] == "horloge":
+            continue
+        c = title.get(round(e["time"], 9))
+        out.append(dict(t=e["time"], cat=e["category"], msg=e["message"], imp=e["importance"],
+                        zoom=e.get("zoom", False), titre=c["title"] if c else None,
+                        sous_titre=c["sub"] if c else None))
+    return out
+
+
+def render_png(globe, d, t, spin, clock, flash, headers):
+    """Image de travail (320 × 180) en PNG, et en-têtes décrivant la planète à cet instant."""
+    from PIL import Image
+    d["flash"] = float(flash)
+    img = render_globe(globe, d, spin, clock)
+    buf = io.BytesIO()
+    Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(buf, format="PNG", compress_level=1)
+    T = np.asarray(d["T"], dtype=np.float64)
+    info = {"X-T-Moyenne": f"{float(T.mean()) - 273.15:.1f}", "X-Glace": f"{float(np.mean(d['ice'])) / 255:.3f}",
+            "X-Date": urllib.parse.quote(year_label(t)), **headers}
+    return buf.getvalue(), info
 
 
 # ============================================================================================ calculs fins
@@ -109,43 +135,26 @@ class Visionneuse:
     # ------------------------------------------------------------------ données
     def meta(self):
         b = self.chrono.base
-        evs = self.chrono.events()
-        caps = captions(evs, float(b.t[0]), float(b.t[-1]), max_n=10_000)
-        title = {(round(c["t"], 9)): c for c in caps}
-        out_ev = []
-        for e in evs:
-            if e["importance"] > 2 or e["category"] == "horloge":
-                continue
-            c = title.get(round(e["time"], 9))
-            out_ev.append(dict(t=e["time"], cat=e["category"], msg=e["message"], imp=e["importance"],
-                               zoom=e.get("zoom", False), titre=c["title"] if c else None,
-                               sous_titre=c["sub"] if c else None))
+        evs = format_events(self.chrono.events(), float(b.t[0]), float(b.t[-1]))
         impacts = sorted(set(float(x) for x in b.t[b.s["flash"] > 0.5]) |
                          {float(x) for z in self.chrono.zooms for x in z.data.t[z.data.s["flash"] > 0.5]})
-        return dict(planete=b.meta.get("planet", ""), etoile=b.meta.get("star", ""), destin=b.meta.get("fate", ""),
-                    t_min=float(b.t[0]), t_max=float(b.t[-1]), naissance_fin=self.chrono.birth_end,
-                    evenements=out_ev, impacts=impacts, affinable=self.can_refine,
+        return dict(direct=False, planete=b.meta.get("planet", ""), etoile=b.meta.get("star", ""),
+                    destin=b.meta.get("fate", ""), t_min=float(b.t[0]), t_max=float(b.t[-1]),
+                    naissance_fin=self.chrono.birth_end, evenements=evs, impacts=impacts, affinable=self.can_refine,
                     points_reprise=[t for t, _ in checkpoints(self.run_dir)], pas_min_geologie=MIN_GEOLOGY_STEP_MYR,
                     zooms=[dict(t0=z.span[0], t1=z.span[1], pas=z.frame_myr, kind=z.kind)
                            for z in self.chrono.zooms])
 
     def image(self, t, spin, clock, flash):
         """Image de travail (320 × 180) en PNG, et l'état de la planète à cet instant."""
-        from PIL import Image
         with self.lock:
             src, gap = self.chrono.source(t)
             d = src.at(t)
             zoom = src is not self.chrono.base
-        d["flash"] = float(flash)
-        img = render_globe(self.globe, d, spin, clock)
-        buf = io.BytesIO()
-        Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(buf, format="PNG", compress_level=1)
-        T = np.asarray(d["T"], dtype=np.float64)
-        info = {"X-Ecart-Ma": f"{gap:.6g}", "X-Ecart-Base-Ma": f"{self.chrono.base.bracket(t)[1]:.6g}",
-                "X-Zoom": "1" if zoom else "0",
-                "X-T-Moyenne": f"{float(T.mean()) - 273.15:.1f}", "X-Glace": f"{float(np.mean(d['ice'])) / 255:.3f}",
-                "X-Date": urllib.parse.quote(year_label(t))}
-        return buf.getvalue(), info
+            base_gap = self.chrono.base.bracket(t)[1]
+        return render_png(self.globe, d, t, spin, clock, flash,
+                          {"X-Ecart-Ma": f"{gap:.6g}", "X-Ecart-Base-Ma": f"{base_gap:.6g}",
+                           "X-Zoom": "1" if zoom else "0"})
 
     # ------------------------------------------------------------------ calculs fins
     def refine(self, t0, t1, frame_myr, auto=False):
@@ -272,93 +281,21 @@ class Visionneuse:
                     self._schedule()
 
 
-# ============================================================================================ serveur web
-def make_handler(v: Visionneuse):
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, fmt, *args):          # silencieux
-            pass
-
-        def _send(self, code, body: bytes, ctype, headers=None):
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            for k, val in (headers or {}).items():
-                self.send_header(k, val)
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _json(self, obj, code=200):
-            self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-
-        def do_GET(self):
-            u = urllib.parse.urlparse(self.path)
-            q = {k: v_[0] for k, v_ in urllib.parse.parse_qs(u.query).items()}
-            try:
-                if u.path in ("/", "/index.html"):
-                    with open(PAGE, "rb") as f:
-                        self._send(200, f.read(), "text/html; charset=utf-8")
-                elif u.path == "/api/meta":
-                    self._json(v.meta())
-                elif u.path == "/api/image":
-                    png, info = v.image(float(q.get("t", 0)), float(q.get("spin", 0)), float(q.get("clock", 0)),
-                                        float(q.get("flash", 0)))
-                    self._send(200, png, "image/png", info)
-                elif u.path == "/api/travaux":
-                    self._json(v.jobs_list())
-                else:
-                    self._send(404, b"introuvable", "text/plain")
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            except Exception as e:                       # noqa: BLE001
-                self._json({"erreur": str(e)}, 500)
-
-        def do_POST(self):
-            u = urllib.parse.urlparse(self.path)
-            n = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(n) or b"{}")
-            try:
-                if u.path == "/api/affiner":
-                    self._json(v.refine(float(body["t0"]), float(body["t1"]), float(body["pas"]),
-                                        bool(body.get("auto", False))))
-                elif u.path == "/api/annuler":
-                    v.cancel(int(body["id"]))
-                    self._json({"ok": True})
-                else:
-                    self._send(404, b"introuvable", "text/plain")
-            except Exception as e:                       # noqa: BLE001
-                self._json({"erreur": str(e)}, 400)
-
-    return Handler
-
-
-def serve(run_dir, port=8765, open_browser=True, host="127.0.0.1"):
-    v = Visionneuse(run_dir)
-    httpd = ThreadingHTTPServer((host, port), make_handler(v))
-    url = f"http://{host}:{httpd.server_address[1]}/"
-    print(f"Visionneuse de {v.chrono.base.meta.get('planet', run_dir)} : {url}   (Ctrl+C pour quitter)")
-    if open_browser:
-        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        httpd.server_close()
-    return v
-
-
+# ============================================================================================ lancement
 def main(argv=None):
     p = argparse.ArgumentParser(prog="simulateur.visionneuse",
                                 description="Regarder une planète simulée défiler, à la vitesse choisie, et "
-                                            "recalculer finement les passages vus au ralenti.")
+                                            "recalculer finement les passages vus au ralenti (dans l'appli web).")
     p.add_argument("dossier", help="dossier d'une simulation (film.npz, resume.json)")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--sans-navigateur", action="store_true", help="ne pas ouvrir le navigateur")
     a = p.parse_args(argv)
     if not os.path.exists(os.path.join(a.dossier, "film.npz")):
         p.error(f"{a.dossier}/film.npz introuvable (simulation lancée avec film_every_myr > 0 ?)")
-    serve(a.dossier, a.port, not a.sans_navigateur)
+    from .appli import serve
+    root = os.path.dirname(os.path.abspath(a.dossier))
+    serve(root, a.port, not a.sans_navigateur, page="/voir?d=" + urllib.parse.quote(os.path.basename(
+        os.path.abspath(a.dossier))))
 
 
 if __name__ == "__main__":

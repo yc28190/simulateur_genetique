@@ -206,13 +206,40 @@ défaut). Le temps continue d'avancer pendant les titres. Le rendu prend une à 
 animé. Tout vient des champs simulés : rien n'est dessiné à la main. La fréquence des images se règle par
 `film_every_myr` dans la configuration (10 Ma par défaut).
 
-### La visionneuse interactive
+### L'appli web : lancer une simulation et la regarder se calculer en direct
+
+```bash
+python -m simulateur.appli                    # ouvre http://localhost:8765 (simulations du dossier sorties/)
+```
+
+* **Accueil.** On y trouve la liste des simulations du dossier (terminées, arrêtées, en cours) avec les boutons
+  « regarder », « continuer en direct » ou « regarder en direct ». On y trouve aussi le formulaire d'une
+  nouvelle simulation : graine, préréglage, étoile, orbite visée et finale, excentricité, obliquité, lune,
+  journée initiale, eau, durée maximale, points de reprise, nom du dossier. Un bouton remplit les paramètres
+  de la Terre.
+* **En direct.** La simulation avance au rythme de la lecture :
+  * Son pas de temps suit la vitesse choisie. Il vaut une image tous les 1/12 de seconde de lecture, ou plus si
+    le calcul ne suit pas. Il reste borné par le pas naturel du modèle et, pendant la vie de la planète, il ne
+    descend pas sous 1 000 ans.
+  * Le calcul ne prend qu'une demi-seconde d'avance : la pause l'arrête, et ralentir rend les pas suivants
+    plus fins. Pendant la naissance, ralentir fait même recalculer finement l'avance déjà prise.
+  * Les épisodes rapides (après un impact, à l'apparition de la vie…) gardent leur horloge, de quelques jours
+    à dix ans. On les voit mois après mois.
+  * Le bouton « arrêter et enregistrer » écrit le dossier (rapport, film, état) : on peut la relire, ou la
+    reprendre en direct plus tard.
+* **Relecture** d'une simulation terminée, avec recalcul fin des passages vus au ralenti (ci-dessous).
+
+Une simulation en direct dépend des vitesses choisies pendant qu'on la regarde, puisque le pas en découle.
+Elle n'est donc pas reproductible par sa seule graine, contrairement à une simulation lancée en ligne de
+commande.
+
+### La visionneuse interactive (relecture)
 
 Au lieu d'un film figé, la visionneuse montre la même planète dans le navigateur, **à la vitesse que l'on
 choisit**, et **recalcule plus finement les passages que l'on regarde au ralenti** :
 
 ```bash
-python -m simulateur.visionneuse sorties/planete_1              # ouvre http://localhost:8765
+python -m simulateur.visionneuse sorties/planete_1              # ouvre l'appli sur cette simulation
 python -m simulateur --seed 1 --preset rapide --points-reprise 100   # simulation prête pour les calculs fins
 ```
 

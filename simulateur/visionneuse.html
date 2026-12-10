@@ -58,11 +58,16 @@
   .barre { height: 6px; background: #20263f; margin-top: 3px; } .barre > div { height: 100%; background: var(--zoom); }
   .petit { font-size: 11px; color: var(--texte2); }
   kbd { border: 1px solid var(--bord); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+  a { color: var(--bleu); } .retour { text-decoration: none; font-size: 13px; }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 10px; border: 1px solid var(--bord); color: var(--texte2); }
+  .badge.direct { color: #ff8a7a; border-color: #ff8a7a; }
+  .direct-only { display: none; } body.direct .direct-only { display: revert; } body.direct .relecture-only { display: none; }
 </style>
 </head>
 <body>
 <header>
-  <h1 id="planete">…</h1><span class="etoile" id="etoile"></span>
+  <a href="/" class="retour" title="Toutes les simulations">← simulations</a>
+  <h1 id="planete">…</h1><span class="badge" id="mode"></span><span class="etoile" id="etoile"></span>
 </header>
 <main>
   <section>
@@ -80,8 +85,10 @@
       <input type="range" id="vitesse" min="0" max="9.5" step="0.01" aria-label="vitesse de défilement">
       <button id="vite" title="Deux fois plus vite (↑)">×2</button>
       <span class="mono" id="vitesse-lue"></span>
-      <label><input type="checkbox" id="auto" checked> calcul fin automatique au ralenti</label>
-      <button id="affiner" title="Recalculer plus finement les 30 prochaines secondes de lecture">Calculer finement ce passage</button>
+      <label class="relecture-only"><input type="checkbox" id="auto" checked> calcul fin automatique au ralenti</label>
+      <button class="relecture-only" id="affiner" title="Recalculer plus finement les 30 prochaines secondes de lecture">Calculer finement ce passage</button>
+      <button class="direct-only" id="aller-direct" title="Rejoindre l'instant que le calcul vient d'atteindre">⏭ au direct</button>
+      <button class="direct-only" id="arreter" title="Arrêter la simulation et enregistrer son dossier (on pourra la reprendre)">⏹ arrêter et enregistrer</button>
     </div>
     <div id="frise"><canvas id="frise-c"></canvas></div>
     <div id="frise-legende"><span>naissance (échelle dilatée)</span><span id="leg-mid"></span><span>vie de la planète</span></div>
@@ -95,7 +102,17 @@
       <dt>glace</dt><dd id="e-glace"></dd>
       <dt>données</dt><dd id="e-reso"></dd>
     </dl></div>
-    <div class="boite"><h2>Calculs fins</h2><div id="travaux"><span class="petit">aucun</span></div>
+    <div class="boite direct-only" id="box-direct"><h2>Calcul en direct</h2><dl id="direct-dl" style="display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0">
+      <dt>état</dt><dd id="d-etat"></dd>
+      <dt>phase</dt><dd id="d-phase"></dd>
+      <dt>calculé jusqu'à</dt><dd id="d-front" class="mono"></dd>
+      <dt>pas de calcul</dt><dd id="d-pas"></dd>
+      <dt>un pas coûte</dt><dd id="d-cout"></dd>
+    </dl><p class="petit">Le pas de calcul suit la vitesse de lecture : une image tous les 1/12 de seconde de lecture,
+      ou plus si le calcul ne suit pas (au plus le pas naturel du modèle ; au moins 1 000 ans pendant la vie de la
+      planète). Le calcul garde une demi-seconde d'avance au plus : la pause l'arrête. Pendant la naissance, ralentir
+      fait recalculer finement cette avance.</p></div>
+    <div class="boite relecture-only"><h2>Calculs fins</h2><div id="travaux"><span class="petit">aucun</span></div>
       <p class="petit" id="note-reprises" style="display:none">Pas de points de reprise : un calcul fin de la vie
       géologique refait d'abord l'histoire depuis le début (plusieurs minutes, voire plus si la vie est apparue).
       Pour des calculs fins rapides, relancer la simulation avec <span class="mono">--points-reprise 100</span>.</p></div>
@@ -110,6 +127,9 @@ const IMAGES_PAR_S_MIN = 2;           // en dessous (une image affichée plus d'
                                       // est trop grossière pour la vitesse : on la recalcule plus finement
 const FENETRE_S = 30;                 // un calcul fin couvre les 30 prochaines secondes de lecture
 let M = null;                         // méta-données
+const D = new URLSearchParams(location.search).get("d") || "";
+const api = (chemin, opts) => fetch(chemin + (chemin.includes("?") ? "&" : "?") + "d=" + encodeURIComponent(D), opts);
+let DIRECT = false, frontiere = null, infoDirect = null, nEvDirect = 0;
 let t = 0, vitesse = 2e5, lecture = false, horloge = 0, ecartIci = 1, ecartBase = 1, zoomIci = false, zoomPrec = false;
 let noteJusqua = 0;
 let enVol = false, attente = false, flashT = -1e9, travaux = [], dernierTitre = null, titreJusqua = 0;
@@ -134,14 +154,15 @@ function fmtDate(ma) {
 
 // ---------------------------------------------------------------- frise (naissance dilatée)
 const PART_NAISSANCE = 0.25;
+function finNaissance() { return M.naissance_fin ?? (DIRECT ? 50 : M.t_min); }
 function versX(tt) {
-  const be = M.naissance_fin ?? M.t_min;
+  const be = finNaissance();
   if (be <= M.t_min) return (tt - M.t_min) / (M.t_max - M.t_min);
   if (tt <= be) return PART_NAISSANCE * Math.log1p((tt - M.t_min) / (be - M.t_min) * 999) / Math.log(1000);
   return PART_NAISSANCE + (1 - PART_NAISSANCE) * (tt - be) / (M.t_max - be);
 }
 function depuisX(x) {
-  const be = M.naissance_fin ?? M.t_min;
+  const be = finNaissance();
   if (be <= M.t_min) return M.t_min + x * (M.t_max - M.t_min);
   if (x <= PART_NAISSANCE) return M.t_min + (Math.expm1(x / PART_NAISSANCE * Math.log(1000)) / 999) * (be - M.t_min);
   return be + (x - PART_NAISSANCE) / (1 - PART_NAISSANCE) * (M.t_max - be);
@@ -153,6 +174,10 @@ function dessinerFrise() {
   g.setTransform(r, 0, 0, r, 0, 0);
   g.clearRect(0, 0, w, h);
   g.fillStyle = "#1a2036"; g.fillRect(0, 0, PART_NAISSANCE * w, h);
+  if (DIRECT && frontiere != null) {                            // déjà calculé
+    g.fillStyle = "rgba(255,138,122,.18)"; g.fillRect(0, 0, versX(frontiere) * w, h);
+    g.fillStyle = "#ff8a7a"; g.fillRect(Math.round(versX(frontiere) * w), 0, 1, h);
+  }
   for (const z of M.zooms) {                                    // passages recalculés
     g.fillStyle = "rgba(180,140,255,.35)";
     const a = versX(z.t0) * w, b = Math.max(versX(z.t1) * w, a + 2);
@@ -171,7 +196,10 @@ function dessinerFrise() {
   const x = versX(t) * w;
   g.fillStyle = "#fff"; g.fillRect(Math.round(x) - 1, 0, 2, h);
 }
-function allerA(tt) { t = Math.min(Math.max(tt, M.t_min), M.t_max); flashT = -1e9; majChronique(true); }
+function allerA(tt) {
+  const haut = DIRECT && frontiere != null ? frontiere : M.t_max;
+  t = Math.min(Math.max(tt, M.t_min), haut); flashT = -1e9; majChronique(true);
+}
 let glisse = false;
 $("frise").addEventListener("pointerdown", (e) => { glisse = true; e.target.setPointerCapture(e.pointerId); seekFrise(e); });
 $("frise").addEventListener("pointermove", (e) => { if (glisse) seekFrise(e); });
@@ -209,7 +237,7 @@ async function demanderAffinage(auto, t0 = t) {
   const t1 = Math.min(t0 + vitesse * AN * FENETRE_S, M.t_max);
   if (t1 <= t0) { demandeEnCours = false; return; }
   try {
-    const r = await fetch("/api/affiner", {method: "POST", body: JSON.stringify({t0, t1, pas: pasVoulu(), auto})});
+    const r = await api("/api/affiner", {method: "POST", body: JSON.stringify({t0, t1, pas: pasVoulu(), auto})});
     const js = await r.json();
     if (js.erreur) alert(js.erreur);
     await majTravaux();
@@ -236,7 +264,7 @@ function verifierAuto() {
   if (resteS < 10 && j.t1 < M.t_max && !suite) demanderAffinage(true, j.t1);
 }
 async function majTravaux() {
-  try { travaux = await (await fetch("/api/travaux")).json(); } catch (e) { return; }
+  try { travaux = await (await api("/api/travaux")).json(); } catch (e) { return; }
   const box = $("travaux");
   const vis = travaux.slice(-5);
   box.innerHTML = vis.length ? "" : '<span class="petit">aucun</span>';
@@ -251,13 +279,13 @@ async function majTravaux() {
       ${j.message ? " · " + j.message : ""}</div><div class="barre"><div style="width:${(100 * j.avancement).toFixed(1)}%"></div></div>`;
     if (j.etat === "attente" || j.etat === "reprise" || j.etat === "calcul") {
       const b = document.createElement("button"); b.textContent = "annuler"; b.style.marginTop = "4px";
-      b.onclick = async () => { await fetch("/api/annuler", {method: "POST", body: JSON.stringify({id: j.id})}); majTravaux(); };
+      b.onclick = async () => { await api("/api/annuler", {method: "POST", body: JSON.stringify({id: j.id})}); majTravaux(); };
       d.appendChild(b);
     }
     box.appendChild(d);
     if (j.etat === "fini" || j.images) changes = true;
   }
-  if (changes) { const m = await (await fetch("/api/meta")).json(); M.zooms = m.zooms; M.impacts = m.impacts;
+  if (changes) { const m = await (await api("/api/meta")).json(); M.zooms = m.zooms; M.impacts = m.impacts;
                  if (m.evenements.length !== M.evenements.length) { M.evenements = m.evenements; construireChronique(); } }
 }
 setInterval(majTravaux, 700);
@@ -290,6 +318,53 @@ function majChronique(saut) {
   }
 }
 
+// ---------------------------------------------------------------- direct
+async function majDirect() {
+  if (!DIRECT) return;
+  try {
+    infoDirect = await (await api("/api/direct", {method: "POST",
+                         body: JSON.stringify({t, vitesse, lecture})})).json();
+  } catch (e) { return; }
+  if (infoDirect.erreur) return;
+  frontiere = infoDirect.frontiere;
+  if (t < infoDirect.t_min) t = infoDirect.t_min;
+  const c = infoDirect.calcul || {};
+  const etats = {"en cours": lecture ? "calcul au rythme de la lecture" : "en pause (le calcul attend la lecture)",
+                 "terminée": "terminée", "suspendue": "arrêtée et enregistrée (on peut la reprendre)", "erreur": "erreur"};
+  $("d-etat").textContent = (etats[infoDirect.etat] || infoDirect.etat) + (infoDirect.message ? " — " + infoDirect.message : "");
+  $("d-phase").textContent = c.phase === "épisode rapide" ?
+    `épisode rapide (${c.episode || ""}), an ${Math.floor(c.annee || 0) + 1}` : (c.phase || "");
+  $("d-front").textContent = frontiere != null ? fmtDate(frontiere) : "—";
+  $("d-pas").textContent = c.pas_myr ? fmtDuree(c.pas_myr) : (c.phase === "épisode rapide" ? "de quelques jours à 10 ans" : "—");
+  $("d-cout").textContent = c.cout_pas_s != null ? `${c.cout_pas_s < 0.001 ? "< 1 ms" : c.cout_pas_s < 1 ? Math.round(1000 * c.cout_pas_s) + " ms" : c.cout_pas_s.toFixed(1).replace(".", ",") + " s"} de calcul` : "—";
+  if (infoDirect.etat !== "en cours") {
+    $("arreter").disabled = true;
+    if (!$("relire")) {
+      const a = document.createElement("a"); a.id = "relire"; a.href = "/voir?d=" + encodeURIComponent(D);
+      a.textContent = "rouvrir en relecture (calculs fins)";
+      a.onclick = (e) => { e.preventDefault(); location.reload(); };
+      $("box-direct").appendChild(a);
+    }
+  }
+  // nouveaux événements, impacts, fin de la naissance
+  if (infoDirect.evenements !== nEvDirect || M.naissance_fin == null) {
+    nEvDirect = infoDirect.evenements;
+    const m = await (await api("/api/meta")).json();
+    if (!m.erreur) {
+      M.impacts = m.impacts; M.naissance_fin = m.naissance_fin; M.etoile = m.etoile; M.t_max = m.t_max;
+      M.planete = m.planete;
+      $("etoile").textContent = M.etoile; $("planete").textContent = M.planete;
+      $("leg-mid").textContent = M.naissance_fin ? "fin de la naissance : " + fmtDate(M.naissance_fin) : "";
+      if (m.evenements.length !== M.evenements.length) { M.evenements = m.evenements; construireChronique(); indexCourant = -1; }
+    }
+  }
+}
+$("aller-direct").onclick = () => { if (frontiere != null) allerA(Math.max(frontiere - vitesse * AN, M.t_min)); };
+$("arreter").onclick = async () => {
+  if (!confirm("Arrêter la simulation et enregistrer son dossier ?")) return;
+  await api("/api/direct/arreter", {method: "POST", body: "{}"});
+};
+
 // ---------------------------------------------------------------- boucle d'affichage
 let tPrec = performance.now();
 function boucle(maintenant) {
@@ -310,10 +385,21 @@ function boucle(maintenant) {
           (j.etat === "attente" ? "calcul fin en attente…" : "calcul fin en cours…");
       }
     }
+    if (DIRECT) {                                       // on ne regarde que ce qui est déjà calculé
+      const fr = frontiere ?? M.t_min;
+      if (tn > fr) {
+        tn = Math.max(t, fr); attente = true;
+        const c = infoDirect && infoDirect.calcul || {};
+        $("attente").textContent = infoDirect && infoDirect.etat !== "en cours" ? `simulation ${infoDirect.etat}` :
+          (c.phase === "accrétion" ? "accrétion des embryons planétaires…" :
+           c.phase === "épisode rapide" ? `épisode rapide (${c.episode || ""}), an ${Math.floor(c.annee || 0) + 1} : la planète est suivie mois après mois…` :
+           "le calcul avance…");
+      }
+    }
     for (const ti of M.impacts) if (ti > t && ti <= tn) flashT = horloge;
     t = Math.min(tn, M.t_max);
     if (t >= M.t_max) basculer();
-    verifierAuto();
+    if (!DIRECT) verifierAuto();
   }
   $("attente").style.display = attente || horloge < noteJusqua ? "block" : "none";
   $("titre").style.opacity = horloge < titreJusqua ? 1 : 0;
@@ -329,7 +415,8 @@ async function demanderImage() {
   const tt = t;
   const url = `/api/image?t=${tt}&spin=${horloge * 2 * Math.PI / 24}&clock=${horloge}&flash=${flashMaintenant()}`;
   try {
-    const r = await fetch(url);
+    const r = await api(url);
+    if (r.status === 204) { enVol = false; return; }       // direct : pas encore d'image
     const bm = await createImageBitmap(await r.blob());
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(bm, 0, 0, 1280, 720);
@@ -358,7 +445,12 @@ async function demanderImage() {
 
 // ---------------------------------------------------------------- démarrage
 (async function () {
-  M = await (await fetch("/api/meta")).json();
+  M = await (await api("/api/meta")).json();
+  if (M.erreur) { document.body.innerHTML = `<p style="padding:20px">${M.erreur} — <a href="/">retour</a></p>`; return; }
+  DIRECT = !!M.direct;
+  document.body.classList.toggle("direct", DIRECT);
+  $("mode").textContent = DIRECT ? "en direct" : "relecture";
+  $("mode").className = "badge" + (DIRECT ? " direct" : "");
   $("planete").textContent = M.planete;
   $("etoile").textContent = M.etoile;
   $("leg-mid").textContent = M.naissance_fin ? "fin de la naissance : " + fmtDate(M.naissance_fin) : "";
@@ -366,8 +458,9 @@ async function demanderImage() {
   $("note-reprises").style.display = M.affinable && !M.points_reprise.length ? "block" : "none";
   if (!M.affinable) { $("auto").checked = false; $("auto").disabled = true; }
   t = M.t_min;
-  majVitesse(2e5);
+  majVitesse(DIRECT ? 5e5 : 2e5);
   construireChronique();
+  if (DIRECT) { setInterval(majDirect, 300); await majDirect(); if (!lecture) basculer(); }
   requestAnimationFrame(boucle);
 })();
 </script>
