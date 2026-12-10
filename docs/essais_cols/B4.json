@@ -1,0 +1,583 @@
+{
+ "seed": 4,
+ "mode": "B",
+ "transitions": {
+  "pompe à protons lumineuse": 0.0,
+  "multicellularité": 0.0,
+  "photosynthèse à l'hydrogène": 0.0,
+  "méthanogenèse": 0.0,
+  "fixation du carbone": 4.0,
+  "photosynthèse au fer": 12.0,
+  "photosynthèse au soufre": 24.0,
+  "méthanogenèse à partir de matière organique": 32.0,
+  "sulfato-réduction à l'hydrogène": 162.0,
+  "sulfato-réduction": 162.0,
+  "ferri-réduction à l'hydrogène": 170.0,
+  "oxydation du sulfure par le fer": 170.0,
+  "ferri-réduction": 170.0,
+  "prédation": 196.0,
+  "oxydation de l'hydrogène": 300.0,
+  "ferro-oxydation": 300.0,
+  "sulfo-oxydation": 300.0,
+  "respiration aérobie": 300.0,
+  "méthanotrophie": 312.0,
+  "oxydation du méthane par le fer": 314.0
+ },
+ "kinds": {
+  "origine": 1,
+  "ponctuelle": 7,
+  "perte": 97,
+  "duplication": 5,
+  "trait": 3269,
+  "naissance": 3481,
+  "affinage": 5558,
+  "transfert": 2581,
+  "organe_nouveau": 9
+ },
+ "tunnels": 325,
+ "n_lineages": 15008,
+ "seconds": 1814,
+ "max_mass": 6.530337048572086e-12,
+ "max_cells": 42.22666479134283,
+ "body": "corps allongé (20 fois plus long que large), aplati",
+ "silent": 0,
+ "log": [
+  [
+   6.0,
+   "Fixation du carbone : Peimfeimix hydrogenophototropha fabrique sa propre matière organique à partir du CO2."
+  ],
+  [
+   14.0,
+   "Nouveau métabolisme — photosynthèse au fer : une lignée de Nythix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il capt"
+  ],
+  [
+   26.0,
+   "Nouveau métabolisme — photosynthèse au soufre : une lignée de Peinramix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; i"
+  ],
+  [
+   34.0,
+   "Nouveau métabolisme — méthanogenèse à partir de matière organique : une lignée de Plurium hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabol"
+  ],
+  [
+   164.0,
+   "Nouveau métabolisme — sulfato-réduction à l'hydrogène : une lignée de Piaxpaeella hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'a"
+  ],
+  [
+   164.0,
+   "Nouveau métabolisme — sulfato-réduction : une lignée de Piaxpaeella hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il ti"
+  ],
+  [
+   172.0,
+   "Nouveau métabolisme — ferri-réduction à l'hydrogène : une lignée de Niaxomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appo"
+  ],
+  [
+   172.0,
+   "Nouveau métabolisme — oxydation du sulfure par le fer : une lignée de Niaxomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'ap"
+  ],
+  [
+   172.0,
+   "Nouveau métabolisme — ferri-réduction : une lignée de Niaxomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire "
+  ],
+  [
+   198.0,
+   "Prédation : Pumveixoderma hydrogenophototropha englobe d'autres cellules pour s'en nourrir (phagocytose) ; il mesure 1 µm."
+  ],
+  [
+   300.0,
+   "oxygénation imposée"
+  ],
+  [
+   302.0,
+   "Nouveau métabolisme — oxydation de l'hydrogène : une lignée de Drysnanix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; "
+  ],
+  [
+   302.0,
+   "Nouveau métabolisme — ferro-oxydation : une lignée de Drysnanix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire s"
+  ],
+  [
+   302.0,
+   "Nouveau métabolisme — sulfo-oxydation : une lignée de Drysnanix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire s"
+  ],
+  [
+   302.0,
+   "Nouveau métabolisme — respiration aérobie : Dodrason organoaerobia tire son énergie de la matière organique, en cédant ses électrons à l'oxygène (1.25 V par éle"
+  ],
+  [
+   314.0,
+   "Nouveau métabolisme — méthanotrophie : une lignée de Dodrason organoaerobia (respiration aérobie) acquiert ce métabolisme d'appoint ; il tire son énergie du mét"
+  ],
+  [
+   316.0,
+   "Nouveau métabolisme — oxydation du méthane par le fer : une lignée de Vovroumoderma organoaerobia (respiration aérobie) acquiert ce métabolisme d'appoint ; il t"
+  ]
+ ],
+ "oxy_t": [
+  [
+   20.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   40.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   60.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   80.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   100.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   120.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   140.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   160.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   180.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   200.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   220.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   240.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   260.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   280.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   300.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   320.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   340.0,
+   0.001,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   360.0,
+   0.001,
+   0.0,
+   12,
+   0,
+   0,
+   0.0
+  ],
+  [
+   380.0,
+   0.001,
+   0.0,
+   78,
+   0,
+   0,
+   0.0
+  ],
+  [
+   400.0,
+   0.001,
+   0.0,
+   78,
+   0,
+   0,
+   0.0
+  ],
+  [
+   420.0,
+   0.001,
+   0.0,
+   78,
+   0,
+   0,
+   0.0
+  ],
+  [
+   440.0,
+   0.001,
+   0.0,
+   78,
+   0,
+   0,
+   0.0
+  ],
+  [
+   460.0,
+   0.001,
+   0.0,
+   78,
+   0,
+   0,
+   0.0
+  ],
+  [
+   480.0,
+   0.001,
+   0.0,
+   78,
+   0,
+   0,
+   0.0
+  ],
+  [
+   500.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   520.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   540.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   560.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   580.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   600.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   620.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   640.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   660.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   680.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   700.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   720.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   740.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   760.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   780.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   800.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   820.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   840.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   860.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   880.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   900.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   920.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   940.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   960.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   980.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ],
+  [
+   1000.0,
+   0.001,
+   0.0,
+   147,
+   0,
+   0,
+   0.0
+  ]
+ ],
+ "tunnel_texts": [
+  "programme_colonie : 0.00 → 0.06 — col franchi",
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "programme_colonie : 0.00 → 0.03 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "transport_interne : 0.00 → 0.12 — col franchi",
+  "transport_interne : 0.00 → 0.06 — col franchi",
+  "programme_colonie : 0.00 → 0.12 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "transport_interne : 0.00 → 0.25 — col franchi",
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "programme_colonie : 0.00 → 0.02 — col franchi",
+  "transport_interne : 0.00 → 0.12 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "transport_interne : 0.00 → 0.25 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi"
+ ]
+}

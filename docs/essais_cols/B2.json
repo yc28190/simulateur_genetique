@@ -1,0 +1,443 @@
+{
+ "seed": 2,
+ "mode": "B",
+ "transitions": {
+  "pompe à protons lumineuse": 0.0,
+  "photosynthèse au fer": 0.0,
+  "fixation du carbone": 0.0,
+  "photosynthèse au soufre": 2.0,
+  "photosynthèse à l'hydrogène": 10.0,
+  "prédation": 42.0,
+  "ferri-réduction à l'hydrogène": 72.0,
+  "oxydation du sulfure par le fer": 72.0,
+  "fermentation": 74.0,
+  "multicellularité": 78.0,
+  "ferri-réduction": 88.0,
+  "méthanogenèse": 128.0,
+  "méthanogenèse à partir de matière organique": 130.0,
+  "oxydation du méthane par le fer": 258.0,
+  "oxydation de l'hydrogène": 302.0,
+  "méthanotrophie": 302.0,
+  "ferro-oxydation": 302.0,
+  "sulfo-oxydation": 302.0,
+  "respiration aérobie": 302.0,
+  "sulfato-réduction à l'hydrogène": 508.0,
+  "sulfato-réduction": 536.0
+ },
+ "kinds": {
+  "origine": 1,
+  "duplication": 9,
+  "ponctuelle": 4,
+  "trait": 7036,
+  "perte": 11,
+  "naissance": 3187,
+  "affinage": 5550,
+  "transfert": 1698,
+  "silence": 2,
+  "organe_nouveau": 39
+ },
+ "tunnels": 2025,
+ "n_lineages": 17537,
+ "seconds": 1491,
+ "max_mass": 6.9811120117860614e-12,
+ "max_cells": 37.58070247894057,
+ "body": "corps allongé (20 fois plus long que large), aplati",
+ "silent": 0,
+ "log": [
+  [
+   4.0,
+   "Nouveau métabolisme — photosynthèse au soufre : une lignée de Xeithvraeobacter ferrophototropha (photosynthèse au fer) acquiert ce métabolisme d'appoint ; il ca"
+  ],
+  [
+   12.0,
+   "Nouveau métabolisme — photosynthèse à l'hydrogène : une lignée de Paenbririx ferrophototropha (photosynthèse au fer) acquiert ce métabolisme d'appoint ; il capt"
+  ],
+  [
+   44.0,
+   "Prédation : Gralium hydrogenophototropha englobe d'autres cellules pour s'en nourrir (phagocytose) ; il mesure 1 µm."
+  ],
+  [
+   74.0,
+   "Nouveau métabolisme — ferri-réduction à l'hydrogène : une lignée de Shylia hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint "
+  ],
+  [
+   74.0,
+   "Nouveau métabolisme — oxydation du sulfure par le fer : une lignée de Shylia hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoin"
+  ],
+  [
+   76.0,
+   "Nouveau métabolisme — fermentation : une lignée de Veindreiria hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il ferment"
+  ],
+  [
+   80.0,
+   "Multicellularité : chez Thumaesa hydrogenophototropha, les cellules filles restent attachées après la division ; ses organismes comptent 147 cellules."
+  ],
+  [
+   90.0,
+   "Nouveau métabolisme — ferri-réduction : une lignée de Pikysobacter hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tir"
+  ],
+  [
+   130.0,
+   "Nouveau métabolisme — méthanogenèse : une lignée de Vulbirix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son "
+  ],
+  [
+   132.0,
+   "Nouveau métabolisme — méthanogenèse à partir de matière organique : une lignée de Vulbirix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabo"
+  ],
+  [
+   260.0,
+   "Nouveau métabolisme — oxydation du méthane par le fer : une lignée de Kriaroderma hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'a"
+  ],
+  [
+   300.0,
+   "oxygénation imposée"
+  ],
+  [
+   304.0,
+   "Nouveau métabolisme — oxydation de l'hydrogène : une lignée de Zembothus hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; "
+  ],
+  [
+   304.0,
+   "Nouveau métabolisme — méthanotrophie : une lignée de Zembothus hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire so"
+  ],
+  [
+   304.0,
+   "Nouveau métabolisme — ferro-oxydation : une lignée de Zembothus hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire s"
+  ],
+  [
+   304.0,
+   "Nouveau métabolisme — sulfo-oxydation : une lignée de Zembothus hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire s"
+  ],
+  [
+   304.0,
+   "Nouveau métabolisme — respiration aérobie : une lignée de Zembothus hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il ti"
+  ],
+  [
+   510.0,
+   "Nouveau métabolisme — sulfato-réduction à l'hydrogène : une lignée de Soseima hydrogenoaerobia (oxydation de l'hydrogène) acquiert ce métabolisme d'appoint ; il"
+  ],
+  [
+   538.0,
+   "Nouveau métabolisme — sulfato-réduction : une lignée de Gouxella hydrogenoaerobia (oxydation de l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son éne"
+  ]
+ ],
+ "oxy_t": [
+  [
+   20.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   40.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   60.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   80.0,
+   0.001,
+   0.0,
+   147
+  ],
+  [
+   100.0,
+   0.001,
+   0.0,
+   147
+  ],
+  [
+   120.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   140.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   160.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   180.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   200.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   220.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   240.0,
+   0.001,
+   0.0,
+   147
+  ],
+  [
+   260.0,
+   0.001,
+   0.0,
+   147
+  ],
+  [
+   280.0,
+   0.001,
+   0.0,
+   147
+  ],
+  [
+   300.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   320.0,
+   0.001,
+   0.0,
+   12
+  ],
+  [
+   340.0,
+   0.001,
+   0.0,
+   12
+  ],
+  [
+   360.0,
+   0.001,
+   0.0,
+   12
+  ],
+  [
+   380.0,
+   0.001,
+   0.0,
+   12
+  ],
+  [
+   400.0,
+   0.001,
+   0.0,
+   12
+  ],
+  [
+   420.0,
+   0.001,
+   0.0,
+   12
+  ],
+  [
+   440.0,
+   0.001,
+   0.0,
+   12
+  ],
+  [
+   460.0,
+   0.001,
+   0.0,
+   12
+  ],
+  [
+   480.0,
+   0.001,
+   0.0,
+   12
+  ],
+  [
+   500.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   520.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   540.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   560.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   580.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   600.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   620.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   640.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   660.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   680.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   700.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   720.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   740.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   760.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   780.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   800.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   820.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   840.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   860.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   880.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   900.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   920.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   940.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   960.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   980.0,
+   0.001,
+   0.09,
+   154
+  ],
+  [
+   1000.0,
+   0.001,
+   0.09,
+   154
+  ]
+ ],
+ "tunnel_texts": [
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "taille_cellule : 0.50 → 0.44 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "taille_cellule : 0.50 → 0.44 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "taille_cellule : 0.50 → 0.44 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi"
+ ]
+}

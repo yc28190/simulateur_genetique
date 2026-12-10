@@ -1,0 +1,407 @@
+{
+ "seed": 6,
+ "mode": "A",
+ "transitions": {
+  "pompe à protons lumineuse": 0.0,
+  "photosynthèse au fer": 0.0,
+  "fixation du carbone": 0.0,
+  "photosynthèse à l'hydrogène": 6.0,
+  "photosynthèse au soufre": 18.0,
+  "fermentation": 60.0,
+  "méthanogenèse": 66.0,
+  "méthanogenèse à partir de matière organique": 70.0,
+  "ferri-réduction à l'hydrogène": 120.0,
+  "oxydation du sulfure par le fer": 120.0,
+  "ferri-réduction": 136.0,
+  "sulfato-réduction à l'hydrogène": 290.0,
+  "sulfato-réduction": 338.0,
+  "prédation": 832.0
+ },
+ "kinds": {
+  "origine": 1,
+  "trait": 1016,
+  "ponctuelle": 8,
+  "organe_nouveau": 12,
+  "naissance": 2768,
+  "affinage": 2699,
+  "duplication": 4,
+  "transfert": 1206,
+  "perte": 31
+ },
+ "tunnels": 53,
+ "n_lineages": 7745,
+ "seconds": 1035,
+ "max_mass": 5.235987755982988e-16,
+ "max_cells": 1.0,
+ "body": "corps rond",
+ "silent": 0,
+ "log": [
+  [
+   2.0,
+   "Fixation du carbone : Foslyrium ferrophototropha fabrique sa propre matière organique à partir du CO2."
+  ],
+  [
+   8.0,
+   "Nouveau métabolisme — photosynthèse à l'hydrogène : une lignée de Moulvoomyces ferrophototropha (photosynthèse au fer) acquiert ce métabolisme d'appoint ; il ca"
+  ],
+  [
+   20.0,
+   "Nouveau métabolisme — photosynthèse au soufre : une lignée de Grouzoa hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il "
+  ],
+  [
+   62.0,
+   "Nouveau métabolisme — fermentation : une lignée de Gouroderma hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il fermente"
+  ],
+  [
+   68.0,
+   "Nouveau métabolisme — méthanogenèse : une lignée de Nondolomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire "
+  ],
+  [
+   72.0,
+   "Nouveau métabolisme — méthanogenèse à partir de matière organique : une lignée de Nondolomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce mé"
+  ],
+  [
+   122.0,
+   "Nouveau métabolisme — ferri-réduction à l'hydrogène : une lignée de Rithchaix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoi"
+  ],
+  [
+   122.0,
+   "Nouveau métabolisme — oxydation du sulfure par le fer : une lignée de Rithchaix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'app"
+  ],
+  [
+   138.0,
+   "Nouveau métabolisme — ferri-réduction : une lignée de Rithchaix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire s"
+  ],
+  [
+   292.0,
+   "Nouveau métabolisme — sulfato-réduction à l'hydrogène : une lignée de Minshyroderma hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d"
+  ],
+  [
+   340.0,
+   "Nouveau métabolisme — sulfato-réduction : une lignée de Krouschouops hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il t"
+  ],
+  [
+   834.0,
+   "Prédation : Teidriara hydrogenophototropha englobe d'autres cellules pour s'en nourrir (phagocytose) ; il mesure 1 µm."
+  ]
+ ],
+ "oxy_t": [
+  [
+   20.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   40.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   60.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   80.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   100.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   120.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   140.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   160.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   180.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   200.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   220.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   240.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   260.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   280.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   300.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   320.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   340.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   360.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   380.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   400.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   420.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   440.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   460.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   480.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   500.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   520.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   540.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   560.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   580.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   600.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   620.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   640.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   660.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   680.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   700.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   720.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   740.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   760.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   780.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   800.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   820.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   840.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   860.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   880.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   900.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   920.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   940.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   960.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   980.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   1000.0,
+   0.0,
+   0.0,
+   1
+  ]
+ ],
+ "tunnel_texts": [
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "naissance d'un organe : branchies au milieu sur les flancs — col franchi",
+  "programme_colonie : 0.00 → 0.50 — col franchi",
+  "transport_interne : 0.00 → 0.06 — col franchi",
+  "programme_colonie : 0.00 → 0.50 — col franchi",
+  "naissance d'un organe : branchies au milieu sur les flancs — col franchi",
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "transport_interne : 0.00 → 0.06 — col franchi",
+  "programme_colonie : 0.00 → 0.12 — col franchi",
+  "programme_colonie : 0.00 → 0.50 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "transport_interne : 0.00 → 0.06 — col franchi"
+ ]
+}

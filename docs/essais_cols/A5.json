@@ -1,0 +1,444 @@
+{
+ "seed": 5,
+ "mode": "A",
+ "transitions": {
+  "pompe à protons lumineuse": 0.0,
+  "photosynthèse au soufre": 0.0,
+  "oxydation du sulfure par le fer": 0.0,
+  "photosynthèse à l'hydrogène": 2.0,
+  "photosynthèse au fer": 2.0,
+  "fixation du carbone": 10.0,
+  "prédation": 44.0,
+  "photosynthèse oxygénique": 104.0,
+  "oxydation de l'hydrogène": 148.0,
+  "ferro-oxydation": 148.0,
+  "sulfo-oxydation": 148.0,
+  "respiration aérobie": 162.0,
+  "conquête des terres": 188.0,
+  "multicellularité": 204.0,
+  "méthanogenèse": 240.0,
+  "méthanogenèse à partir de matière organique": 240.0,
+  "méthanotrophie": 270.0,
+  "fermentation": 282.0,
+  "ferri-réduction à l'hydrogène": 316.0,
+  "oxydation du méthane par le fer": 316.0,
+  "ferri-réduction": 316.0,
+  "grandes cellules": 486.0
+ },
+ "kinds": {
+  "origine": 1,
+  "ponctuelle": 12,
+  "trait": 3592,
+  "naissance": 2187,
+  "affinage": 6333,
+  "transfert": 2713,
+  "duplication": 4,
+  "organe_nouveau": 136,
+  "perte": 116,
+  "organe": 28
+ },
+ "tunnels": 205,
+ "n_lineages": 15122,
+ "seconds": 2083,
+ "max_mass": 1.6796713076835927e-12,
+ "max_cells": 1.0,
+ "body": "corps allongé (20 fois plus long que large)",
+ "silent": 0,
+ "log": [
+  [
+   4.0,
+   "Nouveau métabolisme — photosynthèse à l'hydrogène : une lignée de Ousyococcus sulfophototropha (photosynthèse au soufre) acquiert ce métabolisme d'appoint ; il "
+  ],
+  [
+   4.0,
+   "Nouveau métabolisme — photosynthèse au fer : une lignée de Biaeisobacter sulfophototropha (photosynthèse au soufre) acquiert ce métabolisme d'appoint ; il capte"
+  ],
+  [
+   12.0,
+   "Fixation du carbone : Glonobacter sulfophototropha fabrique sa propre matière organique à partir du CO2."
+  ],
+  [
+   46.0,
+   "Prédation : Grathium ferrophototropha englobe d'autres cellules pour s'en nourrir (phagocytose) ; il mesure 1 µm."
+  ],
+  [
+   106.0,
+   "Nouveau métabolisme — photosynthèse oxygénique : une lignée de Kreithsheixix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoin"
+  ],
+  [
+   150.0,
+   "Nouveau métabolisme — oxydation de l'hydrogène : une lignée de Zaplousa hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; i"
+  ],
+  [
+   150.0,
+   "Nouveau métabolisme — ferro-oxydation : une lignée de Zaplousa hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire so"
+  ],
+  [
+   150.0,
+   "Nouveau métabolisme — sulfo-oxydation : une lignée de Zaplousa hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire so"
+  ],
+  [
+   164.0,
+   "Nouveau métabolisme — respiration aérobie : une lignée de Zaplousa hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tir"
+  ],
+  [
+   190.0,
+   "Premiers êtres vivants sur les terres émergées : Brergraesa hydrogenophototropha résiste à la dessiccation et aux UV."
+  ],
+  [
+   206.0,
+   "Multicellularité : chez Tresheomyces organoaerobia, les cellules filles restent attachées après la division ; ses organismes comptent 147 cellules."
+  ],
+  [
+   242.0,
+   "Nouveau métabolisme — méthanogenèse : une lignée de Loubenoderma organoaerobia (respiration aérobie) acquiert ce métabolisme d'appoint ; il tire son énergie de "
+  ],
+  [
+   242.0,
+   "Nouveau métabolisme — méthanogenèse à partir de matière organique : une lignée de Loubenoderma organoaerobia (respiration aérobie) acquiert ce métabolisme d'app"
+  ],
+  [
+   272.0,
+   "Nouveau métabolisme — méthanotrophie : une lignée de Loubenoderma organoaerobia (respiration aérobie) acquiert ce métabolisme d'appoint ; il tire son énergie du"
+  ],
+  [
+   284.0,
+   "Nouveau métabolisme — fermentation : une lignée de Vumunix terrestris (photosynthèse oxygénique) acquiert ce métabolisme d'appoint ; il fermente la matière orga"
+  ],
+  [
+   318.0,
+   "Nouveau métabolisme — ferri-réduction à l'hydrogène : une lignée de Xiasnilococcus organoaerobia (respiration aérobie) acquiert ce métabolisme d'appoint ; il ti"
+  ],
+  [
+   318.0,
+   "Nouveau métabolisme — oxydation du méthane par le fer : une lignée de Xiasnilococcus organoaerobia (respiration aérobie) acquiert ce métabolisme d'appoint ; il "
+  ],
+  [
+   318.0,
+   "Nouveau métabolisme — ferri-réduction : une lignée de Xiasnilococcus organoaerobia (respiration aérobie) acquiert ce métabolisme d'appoint ; il tire son énergie"
+  ],
+  [
+   488.0,
+   "Grandes cellules : Braembaeobacter organoaerobia a des cellules de 6 µm de rayon, 1540 fois plus volumineuses que la première cellule."
+  ]
+ ],
+ "oxy_t": [
+  [
+   20.0,
+   0.001,
+   0.0,
+   1
+  ],
+  [
+   40.0,
+   0.035,
+   0.0,
+   1
+  ],
+  [
+   60.0,
+   0.077,
+   0.0,
+   1
+  ],
+  [
+   80.0,
+   0.135,
+   0.0,
+   1
+  ],
+  [
+   100.0,
+   0.287,
+   0.0,
+   1
+  ],
+  [
+   120.0,
+   0.633,
+   0.0,
+   1
+  ],
+  [
+   140.0,
+   1.0,
+   0.0,
+   1
+  ],
+  [
+   160.0,
+   1.0,
+   0.0,
+   1
+  ],
+  [
+   180.0,
+   1.0,
+   0.0,
+   1
+  ],
+  [
+   200.0,
+   1.0,
+   0.0,
+   1
+  ],
+  [
+   220.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   240.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   260.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   280.0,
+   1.0,
+   0.0,
+   1
+  ],
+  [
+   300.0,
+   1.0,
+   0.0,
+   1
+  ],
+  [
+   320.0,
+   1.0,
+   0.0,
+   12
+  ],
+  [
+   340.0,
+   1.0,
+   0.0,
+   12
+  ],
+  [
+   360.0,
+   1.0,
+   0.0,
+   42
+  ],
+  [
+   380.0,
+   1.0,
+   0.049,
+   42
+  ],
+  [
+   400.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   420.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   440.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   460.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   480.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   500.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   520.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   540.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   560.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   580.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   600.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   620.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   640.0,
+   1.0,
+   0.049,
+   147
+  ],
+  [
+   660.0,
+   1.0,
+   0.049,
+   147
+  ],
+  [
+   680.0,
+   1.0,
+   0.049,
+   147
+  ],
+  [
+   700.0,
+   1.0,
+   0.049,
+   2401
+  ],
+  [
+   720.0,
+   1.0,
+   0.111,
+   2401
+  ],
+  [
+   740.0,
+   1.0,
+   0.111,
+   280
+  ],
+  [
+   760.0,
+   1.0,
+   0.111,
+   280
+  ],
+  [
+   780.0,
+   1.0,
+   0.111,
+   280
+  ],
+  [
+   800.0,
+   1.0,
+   0.111,
+   280
+  ],
+  [
+   820.0,
+   1.0,
+   0.111,
+   280
+  ],
+  [
+   840.0,
+   1.0,
+   0.049,
+   147
+  ],
+  [
+   860.0,
+   1.0,
+   0.049,
+   147
+  ],
+  [
+   880.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   900.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   920.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   940.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   960.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   980.0,
+   1.0,
+   0.0,
+   147
+  ],
+  [
+   1000.0,
+   1.0,
+   0.0,
+   147
+  ]
+ ],
+ "tunnel_texts": [
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "taille_cellule : 0.25 → 0.75 — col franchi",
+  "taille_cellule : 0.25 → 0.75 — col franchi",
+  "programme_colonie : 0.00 → 0.50 — col franchi",
+  "transport_interne : 0.00 → 0.06 — col franchi",
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "programme_colonie : 0.00 → 0.50 — col franchi",
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "transport_interne : 0.00 → 0.03 — col franchi"
+ ]
+}

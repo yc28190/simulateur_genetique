@@ -1,0 +1,405 @@
+{
+ "seed": 7,
+ "mode": "A",
+ "transitions": {
+  "pompe à protons lumineuse": 0.0,
+  "photosynthèse à l'hydrogène": 0.0,
+  "méthanogenèse": 0.0,
+  "photosynthèse au fer": 0.0,
+  "fixation du carbone": 0.0,
+  "photosynthèse au soufre": 14.0,
+  "méthanogenèse à partir de matière organique": 52.0,
+  "prédation": 52.0,
+  "ferri-réduction à l'hydrogène": 164.0,
+  "oxydation du sulfure par le fer": 164.0,
+  "ferri-réduction": 164.0,
+  "sulfato-réduction à l'hydrogène": 218.0,
+  "sulfato-réduction": 218.0,
+  "oxydation du méthane par le fer": 308.0,
+  "multicellularité": 396.0
+ },
+ "kinds": {
+  "origine": 1,
+  "perte": 128,
+  "ponctuelle": 9,
+  "duplication": 9,
+  "trait": 3948,
+  "naissance": 1829,
+  "affinage": 5737,
+  "transfert": 2804,
+  "organe_nouveau": 4,
+  "silence": 1
+ },
+ "tunnels": 650,
+ "n_lineages": 14470,
+ "seconds": 1978,
+ "max_mass": 7.698650268265308e-14,
+ "max_cells": 147.0333894396204,
+ "body": "corps allongé (20 fois plus long que large), aplati",
+ "silent": 0,
+ "log": [
+  [
+   2.0,
+   "Fixation du carbone : Dreiella hydrogenophototropha fabrique sa propre matière organique à partir du CO2."
+  ],
+  [
+   16.0,
+   "Nouveau métabolisme — photosynthèse au soufre : une lignée de Plaerus hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il "
+  ],
+  [
+   54.0,
+   "Nouveau métabolisme — méthanogenèse à partir de matière organique : une lignée de Thoustrouroderma hydrogenophototropha (photosynthèse à l'hydrogène) acquiert c"
+  ],
+  [
+   54.0,
+   "Prédation : Lenzouobacter hydrogenophototropha englobe d'autres cellules pour s'en nourrir (phagocytose) ; il mesure 1 µm."
+  ],
+  [
+   166.0,
+   "Nouveau métabolisme — ferri-réduction à l'hydrogène : une lignée de Fythella hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoin"
+  ],
+  [
+   166.0,
+   "Nouveau métabolisme — oxydation du sulfure par le fer : une lignée de Fythella hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appo"
+  ],
+  [
+   166.0,
+   "Nouveau métabolisme — ferri-réduction : une lignée de Fythella hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire so"
+  ],
+  [
+   220.0,
+   "Nouveau métabolisme — sulfato-réduction à l'hydrogène : une lignée de Chitrumoderma hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d"
+  ],
+  [
+   220.0,
+   "Nouveau métabolisme — sulfato-réduction : une lignée de Chitrumoderma hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il "
+  ],
+  [
+   310.0,
+   "Nouveau métabolisme — oxydation du méthane par le fer : une lignée de Miasvruna hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'app"
+  ],
+  [
+   398.0,
+   "Multicellularité : chez Chithia hydrogenophototropha, les cellules filles restent attachées après la division ; ses organismes comptent 147 cellules."
+  ]
+ ],
+ "oxy_t": [
+  [
+   20.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   40.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   60.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   80.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   100.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   120.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   140.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   160.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   180.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   200.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   220.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   240.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   260.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   280.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   300.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   320.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   340.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   360.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   380.0,
+   0.0,
+   0.0,
+   1
+  ],
+  [
+   400.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   420.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   440.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   460.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   480.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   500.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   520.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   540.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   560.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   580.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   600.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   620.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   640.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   660.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   680.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   700.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   720.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   740.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   760.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   780.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   800.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   820.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   840.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   860.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   880.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   900.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   920.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   940.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   960.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   980.0,
+   0.0,
+   0.0,
+   147
+  ],
+  [
+   1000.0,
+   0.0,
+   0.0,
+   147
+  ]
+ ],
+ "tunnel_texts": [
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "programme_colonie : 0.00 → 0.12 — col franchi",
+  "transport_interne : 0.00 → 0.03 — col franchi",
+  "programme_colonie : 0.00 → 0.50 — col franchi",
+  "taille_cellule : 0.06 → 0.44 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi",
+  "taille_cellule : 0.02 → 0.48 — col franchi",
+  "programme_colonie : 0.00 → 1.00 — col franchi",
+  "taille_cellule : 0.06 → 0.44 — col franchi",
+  "programme_colonie : 0.00 → 0.12 — col franchi",
+  "taille_cellule : 0.03 → 0.47 — col franchi",
+  "taille_cellule : 0.50 → 0.44 — col franchi",
+  "programme_colonie : 0.00 → 0.25 — col franchi"
+ ]
+}

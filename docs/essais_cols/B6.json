@@ -1,0 +1,585 @@
+{
+ "seed": 6,
+ "mode": "B",
+ "transitions": {
+  "pompe à protons lumineuse": 0.0,
+  "photosynthèse au fer": 0.0,
+  "fixation du carbone": 0.0,
+  "photosynthèse à l'hydrogène": 6.0,
+  "photosynthèse au soufre": 18.0,
+  "fermentation": 60.0,
+  "méthanogenèse": 66.0,
+  "méthanogenèse à partir de matière organique": 70.0,
+  "ferri-réduction à l'hydrogène": 120.0,
+  "oxydation du sulfure par le fer": 120.0,
+  "ferri-réduction": 136.0,
+  "sulfato-réduction à l'hydrogène": 290.0,
+  "oxydation de l'hydrogène": 302.0,
+  "ferro-oxydation": 302.0,
+  "sulfo-oxydation": 302.0,
+  "respiration aérobie": 302.0,
+  "méthanotrophie": 312.0,
+  "oxydation du méthane par le fer": 312.0,
+  "sulfato-réduction": 388.0
+ },
+ "kinds": {
+  "origine": 1,
+  "trait": 959,
+  "ponctuelle": 8,
+  "organe_nouveau": 6,
+  "naissance": 3633,
+  "affinage": 4483,
+  "duplication": 4,
+  "transfert": 1627
+ },
+ "tunnels": 27,
+ "n_lineages": 10721,
+ "seconds": 1014,
+ "max_mass": 5.235987755982988e-16,
+ "max_cells": 1.0,
+ "body": "corps rond",
+ "silent": 0,
+ "log": [
+  [
+   2.0,
+   "Fixation du carbone : Foslyrium ferrophototropha fabrique sa propre matière organique à partir du CO2."
+  ],
+  [
+   8.0,
+   "Nouveau métabolisme — photosynthèse à l'hydrogène : une lignée de Moulvoomyces ferrophototropha (photosynthèse au fer) acquiert ce métabolisme d'appoint ; il ca"
+  ],
+  [
+   20.0,
+   "Nouveau métabolisme — photosynthèse au soufre : une lignée de Grouzoa hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il "
+  ],
+  [
+   62.0,
+   "Nouveau métabolisme — fermentation : une lignée de Gouroderma hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il fermente"
+  ],
+  [
+   68.0,
+   "Nouveau métabolisme — méthanogenèse : une lignée de Nondolomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire "
+  ],
+  [
+   72.0,
+   "Nouveau métabolisme — méthanogenèse à partir de matière organique : une lignée de Nondolomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce mé"
+  ],
+  [
+   122.0,
+   "Nouveau métabolisme — ferri-réduction à l'hydrogène : une lignée de Rithchaix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoi"
+  ],
+  [
+   122.0,
+   "Nouveau métabolisme — oxydation du sulfure par le fer : une lignée de Rithchaix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'app"
+  ],
+  [
+   138.0,
+   "Nouveau métabolisme — ferri-réduction : une lignée de Rithchaix hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire s"
+  ],
+  [
+   292.0,
+   "Nouveau métabolisme — sulfato-réduction à l'hydrogène : une lignée de Minshyroderma hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d"
+  ],
+  [
+   300.0,
+   "oxygénation imposée"
+  ],
+  [
+   304.0,
+   "Nouveau métabolisme — oxydation de l'hydrogène : Goukruus hydrogenoaerobia tire son énergie de l'hydrogène, en cédant ses électrons à l'oxygène (1.23 V par élec"
+  ],
+  [
+   304.0,
+   "Nouveau métabolisme — ferro-oxydation : une lignée de Goukruus hydrogenoaerobia (oxydation de l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énerg"
+  ],
+  [
+   304.0,
+   "Nouveau métabolisme — sulfo-oxydation : une lignée de Goukruus hydrogenoaerobia (oxydation de l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énerg"
+  ],
+  [
+   304.0,
+   "Nouveau métabolisme — respiration aérobie : une lignée de Goukruus hydrogenoaerobia (oxydation de l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son é"
+  ],
+  [
+   314.0,
+   "Nouveau métabolisme — méthanotrophie : une lignée de Zitria hydrogenoaerobia (oxydation de l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énergie "
+  ],
+  [
+   314.0,
+   "Nouveau métabolisme — oxydation du méthane par le fer : une lignée de Zitria hydrogenoaerobia (oxydation de l'hydrogène) acquiert ce métabolisme d'appoint ; il "
+  ],
+  [
+   390.0,
+   "Nouveau métabolisme — sulfato-réduction : une lignée de Gririx hydrogenoaerobia (oxydation de l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énerg"
+  ]
+ ],
+ "oxy_t": [
+  [
+   20.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   40.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   60.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   80.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   100.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   120.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   140.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   160.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   180.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   200.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   220.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   240.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   260.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   280.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   300.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   320.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   340.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   360.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   380.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   400.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   420.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   440.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   460.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   480.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   500.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   520.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   540.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   560.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   580.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   600.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   620.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   640.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   660.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   680.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   700.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   720.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   740.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   760.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   780.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   800.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   820.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   840.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   860.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   880.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   900.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   920.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   940.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   960.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   980.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ],
+  [
+   1000.0,
+   0.0,
+   0.0,
+   1,
+   0,
+   0,
+   0.0
+  ]
+ ],
+ "tunnel_texts": [
+  "affinage de la protéine transporteur H2 (activité 0.00 → 0.00) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "affinage de la protéine phagocytose (activité 0.02 → 0.04) — col franchi",
+  "naissance d'un organe : branchies au milieu sur les flancs — col franchi"
+ ]
+}
