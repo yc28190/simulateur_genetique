@@ -111,13 +111,20 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
     | 37 | 0,94 | 3,5 | jamais de glaciation globale après 120 Ma : ~0 °C pendant 3 Ga, 11 °C et 20 % de glace à la fin ; CH4 biologique ~10⁻⁴ bar ; continents sous 6 à 10 km d'eau ; vie dès 121 Ma, 30 741 espèces, pas d'O2 (88 min de calcul) |
     | 89 | 0,90 | 0,6 | trop sèche : vie apparue à 287 Ma, éteinte à 303 Ma |
     | 30 | 0,92 | 2,0 | boule de neige répétée ; arrêtée à 298 Ma (épisodes de 1000 ans au pas mensuel) |
-    | 101, 100, 137 | 0,93, 0,94, 0,91 | 0,9, 1,0, 3,7 | coupées par un redémarrage de la machine ; 100 et 101 relancées par tranches (`outils/lancer_par_tranches.sh`) |
+    | 101 | 0,93 | 0,9 | 40 à 60 % de terres émergées (plus que la Terre), vie dès 27 Ma, mais glaciations à répétition puis boule de neige permanente dès 2,9 Ga (−55 °C à 4,6 Ga) alors que le CO2 baisse de 0,3 à 0,06 bar sous la glace (5,6 h de calcul, 69 épisodes rapides ; `sorties/terre_101`) |
+    | 100 | 0,94 | 1,0 | tempérée (13 à 15 °C sous ~1 bar de CO2) mais quasi bloquée vers 180 Ma : un épisode d'impact tous les ~2 Ma, chacun suivi mois après mois (~1 h de calcul par épisode) |
+    | 137 | 0,91 | 3,7 | gelée à 1 Ga ; abandonnée |
 
     Film, planche et courbes de la graine 37 : `docs/film/analogue_terre_37*`. Constats : (a) le Soleil
     jeune (72 % de la luminosité actuelle) impose 0,1 à 0,3 bar de CO2 dans le modèle de climat (voir
     `docs/modeles_physiques.md`, section 8, seuils mesurés) ; (b) l'eau totale décide des terres émergées :
     l'accrétion livre souvent 2 à 4 océans, et le manteau n'en garde que 0,3 à 0,6 ; (c) la durée du jour
-    atteint 29 h à 4,6 Ga (loi de freinage par la lune P^2,5 ∝ t, non documentée en détail, à revoir).
+    atteint 29 h à 4,6 Ga (loi de freinage par la lune P^2,5 ∝ t, non documentée en détail, à revoir) ;
+    (d) la graine 101 reste en boule de neige 1,7 Ga alors que le CO2 *baisse* sous la glace : l'altération du
+    plancher océanique continue à 20 % (`sea_open`) et dépasse le dégazage. Le Hir et al. (2008) discutent ce
+    puits pendant une Terre boule de neige ; à examiner (échange océan-atmosphère sous la banquise, dégazage
+    des dorsales dans l'océan isolé) ; (e) les épisodes rapides (un par impact au début de l'histoire)
+    dominent le coût des planètes vivantes : à rendre plus économes sans changer leurs résultats.
 13. **visionneuse interactive** (branche `cloud`, `simulateur/visionneuse.py`, `affinage.py`) : demandée
     pour remplacer le film figé. On y règle soi-même la vitesse (années par seconde), et un passage regardé au
     ralenti est recalculé avec un pas plus fin. L'utilisateur prenait l'exemple de la croûte qu'on regarde se
