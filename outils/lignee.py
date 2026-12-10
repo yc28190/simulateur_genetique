@@ -7,9 +7,8 @@ Entrée : un état sauvegardé par ``python -m outils.essai_cols ... --etat`` (b
 lignée au moment où elle s'est établie, parts de biomasse de chaque lignée tous les 5 pas).
 
 Sans ``--lignee``, on choisit, parmi les lignées qui portent au moins un organe, celle dont la part de la
-biomasse a été la plus grande à un moment ; on suit ensuite sa descendance tant que l'organe est gardé (à
-chaque génération, la fille qui a pesé le plus lourd). Le chemin complet va de la première cellule à cette
-dernière descendante.
+biomasse a été la plus grande à un moment ; on suit ensuite, parmi ses descendantes qui gardent l'organe,
+celle qui a survécu le plus longtemps. Le chemin complet va de la première cellule à cette descendante.
 
 Sorties, à côté de l'état (ou dans ``--sortie``) :
 
@@ -63,17 +62,22 @@ def choose_path(st, lid=None):
             lid = max(with_organ, key=lambda i: (peak.get(i, 0.0), -L.born[i]))
         else:                                               # aucun organe : la lignée la plus répandue
             lid = max(genomes, key=lambda i: peak.get(i, 0.0))
-    path = list(L.ancestry(lid))
+    # descendance qui garde l'organe : on suit la descendante qui a survécu le plus longtemps (à égalité, la plus
+    # répandue). Le chemin passe par les génomes intermédiaires des cols, qui ne sont jamais des souches.
     ch = children_map(L.parent)
-    cur = lid
-    keep_organ = genomes.get(lid, (None,))[0] is not None and genomes[lid][0].n_modules > 0
-    while True:
-        kids = [c for c in ch.get(cur, []) if c in genomes and (not keep_organ or genomes[c][0].n_modules > 0)]
-        kids = [c for c in kids if peak.get(c, 0.0) > 0]
-        if not kids:
-            break
-        cur = max(kids, key=lambda c: peak.get(c, 0.0))
-        path.append(cur)
+    clade, stack = [], [lid]
+    while stack:
+        x = stack.pop()
+        clade.append(x)
+        stack.extend(ch.get(x, []))
+    last_seen = {}
+    for ts, d in st["shares"]:
+        for k in d:
+            last_seen[k] = ts
+    has_organ = genomes.get(lid, (None,))[0] is not None and genomes[lid][0].n_modules > 0
+    cands = [c for c in clade if c in genomes and (not has_organ or genomes[c][0].n_modules > 0)]
+    end = max(cands, key=lambda c: (last_seen.get(c, L.born[c]), peak.get(c, 0.0))) if cands else lid
+    path = list(L.ancestry(end))
     return lid, path, peak
 
 
@@ -85,7 +89,7 @@ def phenotypes(bio, genomes, path):
     return idx, ph
 
 
-def key_stages(idx, ph, mo, max_n=6):
+def key_stages(idx, ph, mo, max_n=6, t=None):
     """Étapes à dessiner : première cellule, première colonie, naissance de l'organe, organe le plus développé,
     plus grande masse, fin du chemin."""
     n = len(idx)
@@ -104,6 +108,8 @@ def key_stages(idx, ph, mo, max_n=6):
     marks.append(int(np.argmax(ph["mass"])))
     marks.append(n - 1)
     marks = sorted(set(marks))
+    if t is not None:                                       # deux étapes à moins de 1 Ma : on garde la dernière
+        marks = [m for k, m in enumerate(marks) if k == len(marks) - 1 or t[marks[k + 1]] - t[m] >= 1.0]
     if len(marks) > max_n:
         keep = np.linspace(0, len(marks) - 1, max_n).round().astype(int)
         marks = [marks[k] for k in keep]
@@ -147,8 +153,14 @@ def figure(st, lid, path, peak, out_png, title):
     idx, ph = phenotypes(bio, genomes, path)
     mo = bio.morph(ph)
     t = np.array([L.born[i] / 1e6 for i in idx])
-    t_end = max(shares[-1][0] / 1e6 if shares else t[-1], t[-1])
-    marks = key_stages(idx, ph, mo)
+    last = path[-1]
+    gone = L.ended[last]
+    if gone is None:                                         # encore vivante : jusqu'au dernier relevé où elle compte
+        seen = [ts_ for ts_, d in shares if last in d]
+        gone = seen[-1] if seen and seen[-1] < shares[-1][0] else None
+    t_run = shares[-1][0] / 1e6 if shares else t[-1]
+    t_end = max(min(gone / 1e6, t_run) if gone is not None else t_run, t[-1])
+    marks = key_stages(idx, ph, mo, t=t)
 
     fig = plt.figure(figsize=(15, 15), constrained_layout=True)
     gs = fig.add_gridspec(6, max(len(marks), 1), height_ratios=[2.2, 1, 1, 1.3, 1, 1])
@@ -156,22 +168,41 @@ def figure(st, lid, path, peak, out_png, title):
         ax = fig.add_subplot(gs[0, c])
         _draw_organism(ax, body_dict(bio, ph, mo, m))
         w = bio._body_words(ph, m)
-        ax.set_title(f"{format_time(t[m])}\n{bio.organization(ph, m)}, {w['cellules']} cellule(s)\n"
-                     f"{w['taille']}, {w['masse']}", fontsize=9, loc="left")
+        n_c = float(ph["n_cells"][m])
+        org = bio.organization(ph, m)
+        if org == "unicellulaire" and n_c >= 2:
+            org = "grappe de cellules"
+        cells = "1 cellule" if n_c < 1.5 else f"≈ {n_c:.0f} cellules"
+        ax.set_title(f"{format_time(t[m])}\n{org}, {cells}\n{w['taille']}, {w['masse']}", fontsize=9, loc="left")
 
     def stairs(ax, y, **kw):
         ax.step(np.append(t, t_end), np.append(y, y[-1]), where="post", **kw)
 
-    def marks_on(ax):
+    o2 = None
+    if st.get("mode") == "B" and shares:
+        from outils.essai_cols import OXYGEN_STEP
+        dt = (shares[1][0] - shares[0][0]) / 5 if len(shares) > 1 else 2e6
+        o2 = (t[0] * 1e6 + OXYGEN_STEP * dt) / 1e6
+
+    def marks_on(ax, label=False):
         for m in marks:
             ax.axvline(t[m], color=AXIS, lw=0.8, zorder=0)
+        if o2 is not None:
+            ax.axvline(o2, color=SERIES[0], lw=0.8, ls="--", zorder=0)
+            if label:
+                ax.text(o2, ax.get_ylim()[1], " O2 imposé", va="top", ha="left", fontsize=8, color=INK2)
+        if gone is not None and gone / 1e6 < t_run:
+            ax.axvline(gone / 1e6, color=SERIES[7], lw=0.8, ls=":", zorder=0)
+            if label:
+                ax.text(gone / 1e6, ax.get_ylim()[1], " disparition", va="top", ha="left", fontsize=8,
+                        color=INK2)
 
     ax = fig.add_subplot(gs[1, :])
     stairs(ax, ph["mass"], color=SERIES[0])
     ax.set_yscale("log")
     ax.set_ylabel("kg")
     ax.set_title("Masse d'un organisme", loc="left")
-    marks_on(ax)
+    marks_on(ax, label=True)
     ax = fig.add_subplot(gs[2, :], sharex=ax)
     stairs(ax, ph["n_cells"], color=SERIES[1])
     ax.set_yscale("log")
@@ -183,14 +214,15 @@ def figure(st, lid, path, peak, out_png, title):
     ax = fig.add_subplot(gs[3, :], sharex=ax)
     react = ph["react"]
     used = [k for k in range(bc.n_reactions) if react[:, k].max() > 0.05]
-    used = sorted(used, key=lambda k: -react[:, k].max())[:8]
+    # par ordre d'acquisition (première fois que la voie dépasse la moitié de son maximum)
+    used = sorted(used, key=lambda k: int(np.argmax(react[:, k] >= 0.5 * react[:, k].max())))[:12]
     for c, k in enumerate(used):
         stairs(ax, react[:, k], color=SERIES[c % len(SERIES)], label=bc.reactions[k].name)
     ax.set_ylim(0, 1.05)
     ax.set_ylabel("activité")
     ax.set_title("Métabolismes (activité de la voie, 1 = enzymes optimales)", loc="left")
     if used:
-        ax.legend(loc="upper left", fontsize=8, ncol=2)
+        ax.legend(loc="upper left", fontsize=7.5, ncol=3)
     marks_on(ax)
 
     ax = fig.add_subplot(gs[4, :], sharex=ax)
@@ -233,7 +265,9 @@ def figure(st, lid, path, peak, out_png, title):
     ax.set_title("Part de la biomasse de la planète", loc="left")
     ax.legend(loc="upper left", fontsize=8)
     marks_on(ax)
-    fig.suptitle(title, x=0.01, ha="left", fontsize=13, fontweight="bold")
+    fig.suptitle(title + "\nEn haut : l'organisme à quelques étapes (profil, avant à droite ; chaque dessin à sa "
+                 "propre échelle, voir sa taille) ; traits gris : ces étapes", x=0.01, ha="left", fontsize=12,
+                 fontweight="bold")
     fig.savefig(out_png, dpi=110)
     plt.close(fig)
 
@@ -252,8 +286,10 @@ def main():
     base = os.path.splitext(os.path.basename(a.etat))[0]
     out = a.sortie or os.path.dirname(os.path.abspath(a.etat))
     os.makedirs(out, exist_ok=True)
-    title = (f"Planète {st.get('mode', '')}{st.get('seed', '')} — lignée {lid} ({sp}) : "
-             f"{L.text[lid][:90]}")
+    genomes = st["genomes"]
+    birth = next((i for i in path if i in genomes and genomes[i][0].n_modules > 0), lid)
+    title = (f"Planète {st.get('mode', '')}{st.get('seed', '')} — lignée {lid} ({sp}) ; "
+             f"{L.text[birth][:90]}")
     with open(os.path.join(out, f"lignee_{base}.md"), "w") as f:
         f.write(narrative(bio, path, st["genomes"], peak, title))
     figure(st, lid, path, peak, os.path.join(out, f"lignee_{base}.png"), title)

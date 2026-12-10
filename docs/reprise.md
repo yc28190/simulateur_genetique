@@ -169,6 +169,20 @@ Tableau produit par `python -m outils.resume_essais docs/essais_cols` :
   de la biomasse), les lignées dominantes sont unicellulaires (pour elles tout organe coûte), et les corps
   restent petits faute d'adhésine. Un œil exige en plus une protéine photoréceptrice (activité > 0,3), qui
   reste à ~0,002.
+* **Lignées à organe** (`python -m outils.lignee`, `docs/essais_cols/lignees/`). Les essais sont
+  reproductibles : relancés le 10 décembre avec enregistrement des génomes, B2 à B5 redonnent exactement les
+  mêmes nombres.
+  * B5 : la lignée part de la première cellule (photosynthèses sans oxygène), acquiert la photosynthèse
+    oxygénique (30 à 130 Ma), la respiration aérobie et plusieurs oxydations (130 à 190 Ma), la
+    méthanogenèse et la méthanotrophie (220 à 300 Ma), surtout par transferts horizontaux puis affinages.
+    Après l'oxygène imposé (300 Ma), elle forme des grappes de 2, puis 6, puis 12 cellules (302 à 338 Ma),
+    puis des branchies naissent sur le dos (342 Ma). Sa descendance à branchies tient environ 4 % de la
+    biomasse pendant 400 Ma, puis disparaît vers 800 Ma. Les branchies restent à un développement effectif
+    nul : un organe de quelques cellules ne peut pas être élaboré.
+  * B2 : deux cols franchis par tunnel dans l'ascendance : le programme de colonie (0 → 0,5) après une
+    ébauche de transport interne inutile seule (312 Ma), puis les branchies après un changement de forme
+    inutile seul (410 Ma) ; la descendance atteint 0,2 % de la biomasse et disparaît vers 490 Ma.
+  * B3 : branchies ; B4 : un œil à l'arrière du dos, sans photorécepteur actif.
 * **Gènes silencieux** : 0 à la fin des essais (perte rapide chez les microbes, Ne ≈ 10⁸ ; attendu).
 * Premiers essais, avant les corrections (flux au minimum, s contre la communauté) : aucune photosynthèse
   oxygénique sur A2 à A7 ; multicellularité entre 0 et 840 Ma.
@@ -220,16 +234,13 @@ Tableau produit par `python -m outils.resume_essais docs/essais_cols` :
    python -m outils.cout_complet analyser sorties/cout_s1/chronique_horodatee.txt
    ```
 
-2. **Retracer la lignée qui développe un organe**, avec sa représentation visuelle (demande de l'utilisateur
-   restée sans réponse : les calculs ont été tués par un redémarrage) :
+2. **Lignées à organe** : fait pour B2 à B5 (figures et récits dans `docs/essais_cols/lignees/`, voir § 7,
+   « Lignées à organe »). Pour d'autres planètes ou une durée plus longue :
 
    ```bash
    ETAT=1 outils/lancer_essais.sh B 500 sorties/essais 5 2 3 4
-   python -m outils.lignee sorties/essais/B5.pkl        # puis B2, B3, B4 ; choisir la plus parlante
+   python -m outils.lignee sorties/essais/B5.pkl
    ```
-
-   Sortie : `sorties/essais/lignee_B5.png` (dessins aux étapes clés, masse, cellules, métabolismes, organes,
-   part de la biomasse) et `lignee_B5.md` (le récit, mutation par mutation).
 
 3. **Organes** : prolonger des planètes oxygénées au-delà de 1 Ga (`--pas 1500`) pour voir si un organe
    devient fonctionnel ; examiner pourquoi les prédateurs pluricellulaires restent rares et si leur tirage
