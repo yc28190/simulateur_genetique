@@ -70,6 +70,8 @@ C_CRUST = 3.0e6              # capacité thermique de la croûte qui suit la sur
 CP_VAPOR = 2000.0            # [J/(kg K)]
 T_CRUST = 1600.0             # surface au moment où la croûte se forme (transition rhéologique) [K]
 MAX_YEARS_AFTER = 300.0      # au plus 300 Ma de plus après le dernier impact
+REC_MIN_MYR = 2e-4           # au plus une image tous les 200 ans
+REC_FRACTION = 0.08          # et au moins une tous les 8 % du temps écoulé depuis le début de la phase
 
 
 @dataclass
@@ -397,7 +399,25 @@ def simulate_birth(acc, bulk, star, t_acc_myr) -> BirthResult:
     b = Birth(acc, bulk, star, t_scale)
     t = T_DISK
     b.record(t)
-    last_rec = (t, b.T_s, 0.0)
+    # relevés pour le film et le rapport : à chaque changement net (température, part fondue, océan, vapeur), et
+    # au moins tous les 10 % du temps écoulé depuis le début de la phase en cours (impact, croûte, pluie) — une
+    # phase lente, comme la cristallisation près du solidus, reçoit ainsi autant d'images qu'elle dure
+    rec = {"t": t, "T": b.T_s, "melt": b.melt, "ocean": 0.0, "p": b.p_w(), "phase": (b.crust, False), "t0": t}
+
+    def maybe_record(force=False):
+        ocean = b.W_liq / (1000.0 * b.A)
+        phase = (b.crust, b.W_liq > 0)
+        if phase != rec["phase"]:
+            rec["phase"], rec["t0"] = phase, t
+            force = True
+        dt = t - rec["t"]
+        changed = (abs(b.T_s - rec["T"]) > 25.0 or abs(b.melt - rec["melt"]) > 0.02
+                   or abs(ocean - rec["ocean"]) > 60.0 or abs(np.log((b.p_w() + 1e3) / (rec["p"] + 1e3))) > 0.15)
+        due = dt > max(REC_MIN_MYR, REC_FRACTION * (t - rec["t0"]))
+        if force or ((changed or due) and dt > REC_MIN_MYR):
+            b.record(t)
+            rec.update(t=t, T=b.T_s, melt=b.melt, ocean=ocean, p=b.p_w())
+
     imps = list(b.impacts)
     n_giant = 0
     t_last_imp = imps[-1][0] if imps else T_DISK
@@ -414,11 +434,7 @@ def simulate_birth(acc, bulk, star, t_acc_myr) -> BirthResult:
                 break
             t = b.step(t, t_next)
             n_steps += 1
-            ocean = b.W_liq / (1000.0 * b.A)
-            if (t - last_rec[0] > 2.0 or abs(b.T_s - last_rec[1]) > 40.0 or abs(ocean - last_rec[2]) > 150.0) \
-                    and t - last_rec[0] > 0.0005:
-                b.record(t)
-                last_rec = (t, b.T_s, ocean)
+            maybe_record()
             if n_steps > 2_000_000:
                 break
         if imps and t >= imps[0][0] - 1e-12:
@@ -430,7 +446,8 @@ def simulate_birth(acc, bulk, star, t_acc_myr) -> BirthResult:
                 b.first_mo = False
                 b.event(ti, "formation", f"Océan de magma global : la surface est à {b.T_s:.0f} K sous une "
                                          f"atmosphère de vapeur d'eau.", 1)
-            last_rec = (ti, b.T_s, b.W_liq / (1000.0 * b.A))
+            rec.update(t=ti, T=b.T_s, melt=b.melt, ocean=b.W_liq / (1000.0 * b.A), p=b.p_w(), t0=ti,
+                       phase=(b.crust, b.W_liq > 0))
             continue
         if not imps and (b.done() or t >= t_cap or n_steps > 2_000_000):
             break

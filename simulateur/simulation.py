@@ -273,6 +273,7 @@ class Simulation:
                 "precip": np.full(g.shape, 255 if raining else 0, np.uint8),
                 "vegetation": zeros8, "biomass": zeros8,
                 "steam": float(st.p_steam_bar), "flash": float(st.flash), "teff": teff, "s_rel": s_rel,
+                "melt": float(st.melt) if not st.crust else 0.0,
             })
 
     # ================================================================== simulation

@@ -191,12 +191,14 @@ des vidéos de simulation en pixel art. La planète, vue de l'espace, tourne au 
 * un compteur d'années et, en titres, les grands moments tirés de la chronique.
 
 ```bash
-python -m simulateur.film sorties/planete_1                     # film.mp4, environ 1 min 30
-python -m simulateur.film sorties/planete_1 --duree 120 --fps 30
+python -m simulateur.film sorties/planete_1                     # film.mp4, environ 2 min 30
+python -m simulateur.film sorties/planete_1 --duree 150 --duree-naissance 60
 python -m simulateur.film sorties/planete_1 --image 650         # une image de la planète à 650 Ma
 ```
 
-Le rendu prend une à deux minutes. Il demande `ffmpeg` pour une vidéo MP4 ; sans `ffmpeg`, il écrit un GIF
+La naissance de la planète (impacts géants, océan de magma, croûte, pluie) a sa propre durée (45 s par
+défaut), répartie entre les étapes que la simulation a enregistrées ; la vie de la planète suit (100 s par
+défaut). Le temps continue d'avancer pendant les titres. Le rendu prend une à deux minutes. Il demande `ffmpeg` pour une vidéo MP4 ; sans `ffmpeg`, il écrit un GIF
 animé. Tout vient des champs simulés : rien n'est dessiné à la main. La fréquence des images se règle par
 `film_every_myr` dans la configuration (10 Ma par défaut).
 

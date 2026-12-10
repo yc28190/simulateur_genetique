@@ -6,7 +6,7 @@ elles sont écrites avec la chronique dans ``film.npz`` à côté du rapport. Le
 refaire la simulation :
 
     python -m simulateur.film sorties/planete_1                    # film.mp4 dans le même dossier
-    python -m simulateur.film sorties/planete_1 --duree 90 --fps 30
+    python -m simulateur.film sorties/planete_1 --duree 120 --duree-naissance 60
 
 Le rendu est fait sur une petite image (320 × 180 pixels), agrandie sans lissage : c'est ce qui donne l'aspect
 « pixel art ». Tout vient des champs simulés : relief et niveau de la mer (côtes, plateaux continentaux,
@@ -26,7 +26,8 @@ import numpy as np
 
 FIELDS = ("elevation", "ocean", "T", "ice", "precip", "vegetation", "biomass")
 # grandeurs d'une image entière (valeur par défaut pour les fichiers qui ne les ont pas)
-SCALARS = {"steam": 0.0, "flash": 0.0, "teff": 5772.0, "s_rel": 1.0}
+SCALARS = {"steam": 0.0, "flash": 0.0, "teff": 5772.0, "s_rel": 1.0, "melt": -1.0}
+RHEO_MELT = 0.4              # sous ~40 % de liquide, la surface du magma se couvre de croûte (transition rhéologique)
 
 
 # ===================================================================== sauvegarde des images de la simulation
@@ -256,6 +257,11 @@ def render_globe(gl: Globe, d: dict, spin: float, clock: float) -> np.ndarray:
     col[snow] = PAL["snow"]
     # magma : un océan de lave qui se couvre de croûte en refroidissant
     molten = np.clip((T - 1300.0) / 500.0, 0, 1)            # lave à nu au-dessus du solidus de surface
+    melt = float(d.get("melt", -1.0))
+    if melt >= 0.0 and molten.max() > 0:
+        # naissance : la part de surface encore liquide suit la part fondue du manteau ; sous la transition
+        # rhéologique, des radeaux de croûte couvrent peu à peu l'océan de magma
+        molten = np.minimum(molten, np.clip(melt / RHEO_MELT, 0.0, 1.0) * 0.98 + (0.02 if melt > 0 else 0.0))
     if molten.max() > 0:
         v = _sample(gl.noise_lava, lat, lon + 0.15 * clock)
         crust = v < (1.0 - molten) * 1.6 - 0.75
@@ -402,44 +408,72 @@ def captions(events, t_min, t_max, max_n=24):
 
 
 # ================================================================================================ montage
-def timeline(data: FilmData, duration: float, fps: int, hold: float, caps, birth_share=0.22):
-    """Liste des (temps simulé, sous-titre actif ou None) pour chaque image du film.
+def timeline(data: FilmData, fps: int, caps, birth_s=45.0, main_s=100.0, hold_s=0.7, cap_s=3.4,
+             max_delay_s=5.0):
+    """Montage : liste des (temps simulé, titre affiché ou None, avancement du titre) pour chaque image.
 
-    La naissance de la planète (impacts, océan de magma, pluie) se joue en quelques millions d'années mais
-    reçoit ``birth_share`` du film : son temps d'écran est réparti également entre ses images, que la
-    simulation enregistre d'autant plus serrées que tout change vite. Ensuite, le temps simulé avance plus
-    lentement au début (les premières centaines de Ma sont les plus agitées). À chaque grand moment, il
-    s'arrête ``hold`` secondes pendant que la planète continue de tourner."""
-    t0, t1 = float(data.t[0]), float(data.t[-1])
-    n_hold = len(caps) * hold
-    n_main = max(duration - n_hold, duration * 0.4)
+    * **Naissance** (impacts, océan de magma, croûte, pluie) : ``birth_s`` secondes, réparties également entre
+      les étapes que la simulation a enregistrées. Elle les enregistre à chaque changement net et à intervalles
+      réguliers (en échelle logarithmique) dans chaque phase : une phase lente qui dure longtemps reçoit
+      autant de temps d'écran qu'elle compte d'étapes.
+    * **Vie de la planète** : ``main_s`` secondes ; le temps simulé avance plus lentement au début (les
+      premières centaines de Ma sont les plus agitées).
+    * **Titres** : le temps continue d'avancer pendant qu'un titre est affiché (``cap_s`` secondes) ; il ne
+      s'arrête que ``hold_s`` secondes au moment de l'événement. Les titres proches s'enchaînent ; un titre
+      qui attendrait plus de ``max_delay_s`` secondes est abandonné."""
+    t = data.t
+    t0, t1 = float(t[0]), float(t[-1])
     tb = data.meta.get("birth_end")
-    knots_t, knots_u = [], []
-    if tb is not None and t0 < tb < t1:
-        tk = data.t[data.t <= tb]
+    knots_t, knots_s = [], []
+    if tb is not None and t0 < tb <= t1:
+        tk = list(t[t <= tb + 1e-9])
         if len(tk) >= 2:
-            knots_t += list(tk)
-            knots_u += list(np.linspace(0.0, birth_share, len(tk)))
+            knots_t = tk
+            knots_s = list(np.linspace(0.0, birth_s, len(tk)))
     start = knots_t[-1] if knots_t else t0
-    u0 = knots_u[-1] if knots_u else 0.0
-    grid = np.linspace(start, t1, 4000)
-    w = 1.0 + 3.0 * np.exp(-(grid - start) / 400.0)
-    cum = np.concatenate([[0], np.cumsum(0.5 * (w[1:] + w[:-1]) * np.diff(grid))])
-    cum = u0 + (1.0 - u0) * cum / cum[-1]
-    if knots_t:
-        grid, cum = np.concatenate([knots_t[:-1], grid]), np.concatenate([knots_u[:-1], cum])
+    s0 = knots_s[-1] if knots_s else 0.0
+    if t1 > start:
+        grid = np.linspace(start, t1, 4000)
+        w = 1.0 + 3.0 * np.exp(-(grid - start) / 400.0)
+        cum = np.concatenate([[0], np.cumsum(0.5 * (w[1:] + w[:-1]) * np.diff(grid))])
+        cum = s0 + main_s * cum / cum[-1]
+        knots_t = knots_t[:-1] + list(grid)
+        knots_s = knots_s[:-1] + list(cum)
+    knots_t, knots_s = np.array(knots_t), np.array(knots_s)
+    total = float(knots_s[-1])
+    n = int(total * fps)
+    times = [float(np.interp(k / fps, knots_s, knots_t)) for k in range(n + 1)]
+    # arrêts sur les événements, puis titres qui s'enchaînent
+    pending = sorted(caps, key=lambda c: c["t"])
+    out = []
+    shows = []                      # (début, fin, titre) en indices d'images de sortie
+    busy_until = -1
+    n_hold, n_cap, n_delay = int(hold_s * fps), int(cap_s * fps), int(max_delay_s * fps)
+    for tt in times:
+        while pending and pending[0]["t"] <= tt:
+            c = pending.pop(0)
+            here = len(out)
+            start_i = max(here, busy_until)
+            if start_i - here > n_delay:
+                continue
+            if start_i == here:     # l'événement est montré à son instant : le temps s'arrête un peu
+                out.extend([c["t"]] * n_hold)
+            elif start_i - here > fps:          # titre en retard sur l'image : on rappelle sa date
+                from .events import format_time
+                c = dict(c, sub=f"({format_time(c['t'])}) {c['sub']}")
+            shows.append((start_i, start_i + n_cap, c))
+            busy_until = start_i + n_cap
+        out.append(tt)
     frames = []
-    hold_at = sorted(caps, key=lambda c: c["t"])
-    ci = 0
-    n = int(n_main * fps)
-    for k in range(n + 1):
-        u = k / max(n, 1)
-        t = float(np.interp(u, cum, grid))
-        while ci < len(hold_at) and hold_at[ci]["t"] <= t:
-            for j in range(int(hold * fps)):
-                frames.append((hold_at[ci]["t"], hold_at[ci], j / (hold * fps)))
-            ci += 1
-        frames.append((t, None, 0.0))
+    si = 0
+    for i, tt in enumerate(out):
+        while si < len(shows) and shows[si][1] <= i:
+            si += 1
+        cap, ph = None, 0.0
+        if si < len(shows) and shows[si][0] <= i < shows[si][1]:
+            b0, b1, c = shows[si]
+            cap, ph = c, (i - b0) / max(b1 - b0, 1)
+        frames.append((tt, cap, ph))
     return frames
 
 
@@ -491,12 +525,12 @@ def compose(gl, data, t, spin, clock, cap, cap_phase, intro=None, scale=4, flash
     return im.resize((LOW_W * scale, LOW_H * scale), Image.NEAREST)
 
 
-def render(npz_path, out_path=None, duration=75.0, fps=30, hold=2.6, intro_s=4.0, end_s=4.0, scale=4,
+def render(npz_path, out_path=None, main_s=100.0, fps=30, birth_s=45.0, intro_s=4.0, end_s=4.0, scale=4,
            max_frames=None):
     data = FilmData(npz_path)
     gl = Globe(seed=7)
     caps = captions(data.events, float(data.t[0]), float(data.t[-1]))
-    frames = timeline(data, duration, fps, hold, caps)
+    frames = timeline(data, fps, caps, birth_s=birth_s, main_s=main_s)
     intro_rows = [("VOLCANS", True), ("DÉRIVE DES CONTINENTS", True), ("GLACIATIONS", True),
                   ("ASTÉROÏDES", True), ("MUTATIONS", True), ("AIDE DE MA PART", False)]
     n_in = int(intro_s * fps)
@@ -547,7 +581,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("dossier", help="dossier de sortie d'une simulation (qui contient film.npz), ou le fichier lui-même")
     p.add_argument("--sortie", default=None, help="fichier vidéo (défaut : film.mp4 dans le dossier)")
-    p.add_argument("--duree", type=float, default=75.0, help="durée visée hors titres de début et de fin (s)")
+    p.add_argument("--duree", type=float, default=100.0,
+                   help="durée de la vie de la planète, après sa naissance (s ; titres de début et de fin en plus)")
+    p.add_argument("--duree-naissance", type=float, default=45.0,
+                   help="durée de la naissance : impacts géants, océan de magma, croûte, pluie (s)")
     p.add_argument("--fps", type=int, default=30)
     p.add_argument("--image", type=float, default=None, metavar="MA",
                    help="n'écrit qu'une image (PNG) de la planète à cet âge, pour un aperçu")
@@ -560,7 +597,7 @@ def main():
         im.save(out)
         print(out)
         return
-    out, n = render(npz, a.sortie, a.duree, a.fps)
+    out, n = render(npz, a.sortie, main_s=a.duree, fps=a.fps, birth_s=a.duree_naissance)
     print(f"{out} ({n} images)")
 
 
