@@ -74,6 +74,7 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
 | `birth.py`, `mantle.py` | naissance pas à pas (océan de magma, croûte, pluie) ; convection et forces des plaques, marées |
 | `affinage.py`, `visionneuse.py` (+ `visionneuse.html`) | recalcul fin d'un passage ; visionneuse interactive dans le navigateur (`python -m simulateur.visionneuse DOSSIER`) |
 | `appli.py` (+ `accueil.html`), `direct.py` | appli web (`python -m simulateur.appli`) : liste, formulaire, simulation en direct au rythme de la lecture |
+| `portraits.py` | portraits en pixel art des espèces, d'après leur corps simulé (la vie visible) |
 
 ## 5. Historique
 
@@ -145,6 +146,15 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
       (`_setup_formation`, `_setup_after_birth`). La simulation fournit l'image de son état courant
       (`frame_now`, y compris pendant les épisodes).
     * Tests : `tests/test_appli.py`.
+15. **la vie visible** (branche `cloud`) : à la demande de l'utilisateur, « l'étape suivante » du rendu.
+    * Chaque image du film (`Simulation._frame_dict`) garde le résumé du vivant (`Biosphere.life_summary`) :
+      les six espèces dominantes (biomasse des souches réunie par espèce, corps, organes, métabolisme, date
+      d'apparition), la carte de l'espèce dominante par cellule et les grandes transitions. Ces données sont
+      enregistrées dans `film.npz` (`life`, `life_map`).
+    * Dans l'appli, un panneau « Êtres vivants » affiche les portraits (`portraits.py`), et un calque colore
+      les territoires sur le globe. La couleur suit l'espèce, pas son rang (`visionneuse.ColorBook`), et les
+      trois couleurs ont été validées pour les daltoniens.
+    * Tests : `tests/test_vie_visible.py`.
 
 Demandes successives de l'utilisateur (résumées) :
 

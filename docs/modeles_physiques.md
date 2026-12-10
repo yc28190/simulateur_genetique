@@ -1046,6 +1046,16 @@ On peut ainsi remonter l'**ascendance** de n'importe quel organisme jusqu'à la 
 donne celle des organismes les plus complexes et du plus abondant, avec leurs étapes majeures : une
 fonction qui change de plus de 0,1, ou un plan du corps qui change.
 
+**Ce que montre le rendu du vivant** (`Biosphere.life_summary`, `portraits.py`).
+* **Dominance.** Une espèce domine par sa biomasse, celle de toutes ses souches réunies et pondérée par l'aire
+  des cellules de la grille. Le rendu montre les six premières espèces.
+* **Territoire.** Une cellule de la grille appartient à l'espèce dont la biomasse y est la plus forte parmi ces
+  six. Elle est vide si la biomasse locale est inférieure au millionième du maximum.
+* **Portrait.** Il est tiré du phénotype de la souche la plus abondante de l'espèce : rayon et nombre des
+  cellules, allongement, aplatissement, phagocytose, nage, organes (type, place, taille, développement).
+  C'est un dessin schématique ; seules les proportions et les organes viennent de la simulation. La couleur
+  du cytoplasme indique la famille du métabolisme.
+
 ## 17. Fin de la planète
 
 * **Engloutissement.** Il a lieu quand le rayon de la géante rouge dépasse le périhélie. Avant cela, les

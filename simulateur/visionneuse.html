@@ -49,7 +49,8 @@
   .boite h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--texte2); margin: 0 0 8px; }
   #etat dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
   #etat dt { color: var(--texte2); } #etat dd { margin: 0; }
-  #chronique { max-height: 360px; overflow-y: auto; }
+  #chronique { max-height: 300px; overflow-y: auto; position: relative; }
+  #vie { max-height: 430px; overflow-y: auto; }
   .ev { padding: 4px 6px; border-left: 3px solid transparent; cursor: pointer; font-size: 12.5px; color: var(--texte2); }
   .ev.passe { color: var(--texte); } .ev.imp1 { border-left-color: var(--or); }
   .ev.courant { background: #1d2340; } .ev .d { color: var(--or); font-size: 11px; }
@@ -59,6 +60,14 @@
   .petit { font-size: 11px; color: var(--texte2); }
   kbd { border: 1px solid var(--bord); border-radius: 3px; padding: 0 4px; font-size: 11px; }
   a { color: var(--bleu); } .retour { text-decoration: none; font-size: 13px; }
+  .espece { display: grid; grid-template-columns: 96px 1fr; gap: 8px; padding: 5px 0; border-top: 1px solid var(--bord);
+            font-size: 12.5px; line-height: 1.3; }
+  .espece:first-of-type { border-top: none; }
+  .espece img { width: 96px; height: 64px; image-rendering: pixelated; background: #0f1324; border: 1px solid var(--bord); }
+  .espece .nom { font-style: italic; font-weight: 600; }
+  .espece .pastille { display: inline-block; width: 10px; height: 10px; border: 1px solid #000; margin-right: 5px; vertical-align: -1px; }
+  .espece .barre { height: 5px; margin-top: 4px; } .espece .barre > div { background: var(--texte2); }
+  .etapes { margin: 8px 0 0; padding-left: 16px; font-size: 12px; color: var(--texte2); } .etapes b { color: var(--or); font-weight: 500; }
   .badge { font-size: 11px; padding: 2px 7px; border-radius: 10px; border: 1px solid var(--bord); color: var(--texte2); }
   .badge.direct { color: #ff8a7a; border-color: #ff8a7a; }
   .direct-only { display: none; } body.direct .direct-only { display: revert; } body.direct .relecture-only { display: none; }
@@ -85,6 +94,7 @@
       <input type="range" id="vitesse" min="0" max="9.5" step="0.01" aria-label="vitesse de défilement">
       <button id="vite" title="Deux fois plus vite (↑)">×2</button>
       <span class="mono" id="vitesse-lue"></span>
+      <label title="Colorer le globe selon l'espèce qui domine chaque région"><input type="checkbox" id="territoires" checked> territoires des espèces</label>
       <label class="relecture-only"><input type="checkbox" id="auto" checked> calcul fin automatique au ralenti</label>
       <button class="relecture-only" id="affiner" title="Recalculer plus finement les 30 prochaines secondes de lecture">Calculer finement ce passage</button>
       <button class="direct-only" id="aller-direct" title="Rejoindre l'instant que le calcul vient d'atteindre">⏭ au direct</button>
@@ -102,6 +112,7 @@
       <dt>glace</dt><dd id="e-glace"></dd>
       <dt>données</dt><dd id="e-reso"></dd>
     </dl></div>
+    <div class="boite" id="box-vie"><h2 id="vie-titre">Êtres vivants</h2><div id="vie"><span class="petit">pas encore de vie</span></div></div>
     <div class="boite direct-only" id="box-direct"><h2>Calcul en direct</h2><dl id="direct-dl" style="display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0">
       <dt>état</dt><dd id="d-etat"></dd>
       <dt>phase</dt><dd id="d-phase"></dd>
@@ -308,7 +319,12 @@ function majChronique(saut) {
   if (k === indexCourant && !saut) return;
   const ancien = indexCourant; indexCourant = k;
   M.evenements.forEach((e, i) => { e._el.classList.toggle("passe", i <= k); e._el.classList.toggle("courant", i === k); });
-  if (k >= 0) M.evenements[k]._el.scrollIntoView({block: "nearest"});
+  if (k >= 0) {                                   // on fait défiler la seule chronique, pas la page
+    const box = $("chronique"), el = M.evenements[k]._el;
+    const haut = el.offsetTop - box.offsetTop;
+    if (haut < box.scrollTop || haut + el.offsetHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = Math.max(0, haut - box.clientHeight + el.offsetHeight + 8);
+  }
   if (!saut && lecture) {                               // titres des événements que la lecture vient de passer
     for (let i = Math.max(ancien + 1, 0); i <= k; i++) {
       const e = M.evenements[i];
@@ -365,6 +381,55 @@ $("arreter").onclick = async () => {
   await api("/api/direct/arreter", {method: "POST", body: "{}"});
 };
 
+// ---------------------------------------------------------------- êtres vivants
+let vieT = null, vieEnVol = false, vieCle = "";
+async function majVie() {
+  if (vieEnVol || (vieT !== null && Math.abs(t - vieT) < 1e-12)) return;
+  vieEnVol = true;
+  const tt = t;
+  try {
+    const v = await (await api(`/api/vie?t=${tt}`)).json();
+    vieT = tt;
+    const box = $("vie");
+    if (v.absent) {
+      box.innerHTML = '<span class="petit">Ce film a été enregistré avant « la vie visible » : relancer la simulation pour voir ses espèces.</span>';
+      vieCle = "absent"; return;
+    }
+    if (!v.vie) {
+      if (vieCle !== "rien") { box.innerHTML = '<span class="petit">pas encore de vie</span>'; $("vie-titre").textContent = "Êtres vivants"; vieCle = "rien"; }
+      return;
+    }
+    $("vie-titre").textContent = `Êtres vivants — ${v.n_especes.toLocaleString("fr-FR")} espèce${v.n_especes > 1 ? "s" : ""}`;
+    const cle = v.especes.map((e) => e.id + ":" + Math.round(e.part * 100) + ":" + e.couleur).join(",") + "|" + v.transitions.length;
+    if (cle === vieCle) return;
+    vieCle = cle;
+    box.innerHTML = "";
+    for (const e of v.especes) {
+      const d = document.createElement("div"); d.className = "espece";
+      const pct = e.part >= 0.01 ? Math.round(100 * e.part) + " %" : "< 1 %";
+      const pastille = `<span class="pastille" style="background:${e.couleur || v.autres}"></span>`;
+      d.innerHTML = `<img alt="" src="${e.portrait}">
+        <div><div class="nom">${pastille}${e.nom}</div>
+        <div class="petit">${e.organisation}, ${e.taille}${e.cellules > 1 ? ", " + Math.round(e.cellules).toLocaleString("fr-FR") + " cellules" : ""}${e.n_organes ? ", " + e.n_organes + " organe" + (e.n_organes > 1 ? "s" : "") : ""} · ${e.metabolisme}</div>
+        <div class="petit">${pct} de la biomasse · apparue ${fmtDate(e.nee)}</div>
+        <div class="barre"><div style="width:${Math.max(1, Math.round(100 * e.part))}%"></div></div></div>`;
+      box.appendChild(d);
+    }
+    if (v.especes.some((e) => !e.couleur)) {
+      const n = document.createElement("div"); n.className = "petit"; n.style.marginTop = "6px";
+      n.innerHTML = `Sur le globe : les trois premières espèces en couleur, les autres en <span class="pastille" style="background:${v.autres}"></span>gris.`;
+      box.appendChild(n);
+    }
+    if (v.transitions.length) {
+      const ul = document.createElement("ul"); ul.className = "etapes";
+      ul.innerHTML = v.transitions.slice(-8).map((x) => `<li><b>${fmtDate(x.t)}</b> ${x.nom}</li>`).join("");
+      const h = document.createElement("div"); h.className = "petit"; h.style.marginTop = "8px"; h.textContent = "Grandes étapes de la vie";
+      box.append(h, ul);
+    }
+  } catch (e) { /* on réessaiera */ } finally { vieEnVol = false; }
+}
+setInterval(majVie, 600);
+
 // ---------------------------------------------------------------- boucle d'affichage
 let tPrec = performance.now();
 function boucle(maintenant) {
@@ -413,7 +478,8 @@ async function demanderImage() {
   if (enVol) return;
   enVol = true;
   const tt = t;
-  const url = `/api/image?t=${tt}&spin=${horloge * 2 * Math.PI / 24}&clock=${horloge}&flash=${flashMaintenant()}`;
+  const url = `/api/image?t=${tt}&spin=${horloge * 2 * Math.PI / 24}&clock=${horloge}&flash=${flashMaintenant()}` +
+              ($("territoires").checked ? "&vie=1" : "");
   try {
     const r = await api(url);
     if (r.status === 204) { enVol = false; return; }       // direct : pas encore d'image

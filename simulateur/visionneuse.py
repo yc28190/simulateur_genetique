@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import io
 import itertools
+import json
 import multiprocessing as mp
 import os
 import threading
@@ -47,6 +48,66 @@ def format_events(evs, t_min, t_max):
                         zoom=e.get("zoom", False), titre=c["title"] if c else None,
                         sous_titre=c["sub"] if c else None))
     return out
+
+
+# couleurs des territoires des trois espèces dominantes sur le globe (orange, turquoise, violet : distinctes deux
+# à deux, y compris pour les daltoniens, sur fond sombre ; pas de bleu, celui des océans) ; les autres : gris
+LIFE_COLORS = ["#e76624", "#00a888", "#9887ef"]
+LIFE_OTHER = "#c8ccd8"
+
+
+class ColorBook:
+    """Couleur de chaque espèce, gardée tant qu'elle reste parmi les trois premières (la couleur suit l'espèce,
+    pas son rang)."""
+
+    def __init__(self):
+        self.of: dict[int, int] = {}
+
+    def colors(self, ids):
+        top = list(ids[:len(LIFE_COLORS)])
+        taken, out = set(), {}
+        for i in top:                                      # on garde la couleur déjà donnée, si elle est libre
+            c = self.of.get(i)
+            if c is not None and c not in taken:
+                out[i] = c
+                taken.add(c)
+        for i in top:
+            if i not in out:
+                c = next(k for k in range(len(LIFE_COLORS)) if k not in taken)
+                out[i] = c
+                taken.add(c)
+                self.of[i] = c
+        return {i: LIFE_COLORS[out[i]] if i in out else None for i in ids}
+
+
+def life_payload(summary, book: ColorBook, t, d_param):
+    """Le vivant pour la page : espèces avec couleur, portrait, et grandes étapes déjà passées."""
+    import hashlib
+    if summary is None:
+        return {"vie": False}
+    ids = [e["id"] for e in summary["especes"]]
+    cols = book.colors(ids)
+    out = []
+    for e in summary["especes"]:
+        key = hashlib.sha1(json.dumps({k: e[k] for k in sorted(e) if k not in ("part", "souches")},
+                                      sort_keys=True, default=str).encode()).hexdigest()[:12]
+        q = urllib.parse.urlencode({"d": d_param, "t": f"{t:.9g}", "id": e["id"], "h": key})
+        out.append(dict({k: v for k, v in e.items() if k != "organes"}, couleur=cols[e["id"]],
+                        n_organes=len(e.get("organes") or []), portrait=f"/api/portrait?{q}"))
+    trans = sorted(((v, k) for k, v in (summary.get("transitions") or {}).items() if v <= t + 1e-9))
+    return {"vie": True, "especes": out, "n_especes": summary.get("n_especes", len(out)),
+            "transitions": [dict(t=v, nom=k) for v, k in trans], "autres": LIFE_OTHER}
+
+
+def life_lut(summary, book: ColorBook):
+    """Couleur (RVB) de chaque rang de la carte des territoires : les trois premières espèces en couleur, les
+    autres en gris."""
+    if summary is None:
+        return None
+    ids = [e["id"] for e in summary["especes"]]
+    cols = book.colors(ids)
+    rgb = lambda h: [int(h.lstrip("#")[k:k + 2], 16) for k in (0, 2, 4)]
+    return [rgb("#000000")] + [rgb(cols[i] or LIFE_OTHER) for i in ids]
 
 
 def render_png(globe, d, t, spin, clock, flash, headers):
@@ -130,6 +191,7 @@ class Visionneuse:
         self.jobs: dict[int, Travail] = {}
         self.ids = itertools.count(1)
         self._caps = None
+        self.colors = ColorBook()
         threading.Thread(target=self._listen, daemon=True).start()
 
     # ------------------------------------------------------------------ données
@@ -145,13 +207,24 @@ class Visionneuse:
                     zooms=[dict(t0=z.span[0], t1=z.span[1], pas=z.frame_myr, kind=z.kind)
                            for z in self.chrono.zooms])
 
-    def image(self, t, spin, clock, flash):
+    def life_at(self, t):
+        with self.lock:
+            src, _ = self.chrono.source(t)
+            return src.life_at(t)
+
+    def has_life_data(self):
+        return self.chrono.base.life is not None
+
+    def image(self, t, spin, clock, flash, vie=False):
         """Image de travail (320 × 180) en PNG, et l'état de la planète à cet instant."""
         with self.lock:
             src, gap = self.chrono.source(t)
             d = src.at(t)
             zoom = src is not self.chrono.base
             base_gap = self.chrono.base.bracket(t)[1]
+            if vie:
+                summ, lmap = src.life_at(t)
+                d["life_map"], d["life_lut"] = lmap, life_lut(summ, self.colors)
         return render_png(self.globe, d, t, spin, clock, flash,
                           {"X-Ecart-Ma": f"{gap:.6g}", "X-Ecart-Base-Ma": f"{base_gap:.6g}",
                            "X-Zoom": "1" if zoom else "0"})

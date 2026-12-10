@@ -170,6 +170,14 @@ def _sample(field, lat, lon):
     return ((f[i0, j0] * (1 - dj) + f[i0, j1] * dj) * (1 - di) + (f[i1, j0] * (1 - dj) + f[i1, j1] * dj) * di)
 
 
+def _sample_nearest(field, lat, lon):
+    """Valeur de la cellule (nlat, nlon) qui contient chaque point (pour un champ de catégories)."""
+    ny, nx = field.shape
+    i = np.clip(((lat + np.pi / 2) / np.pi * ny).astype(int), 0, ny - 1)
+    j = ((lon % (2 * np.pi)) / (2 * np.pi) * nx).astype(int) % nx
+    return np.asarray(field)[i, j]
+
+
 def _mix(a, b, w):
     w = np.asarray(w, dtype=np.float64)
     if w.ndim == 1:
@@ -178,14 +186,32 @@ def _mix(a, b, w):
 
 
 def frames_to_arrays(frames) -> dict:
-    """Liste d'images (dictionnaires de ``Simulation._film_frame``) → tableaux empilés, comme dans film.npz."""
+    """Liste d'images (dictionnaires de ``Simulation._frame_dict``) → tableaux empilés, comme dans film.npz.
+    Le vivant (``life`` : espèces dominantes ; ``life_map`` : rang de l'espèce dominante par cellule) est
+    gardé tel quel, sans interpolation."""
     data = {"t": np.array([f["t"] for f in frames], dtype=np.float64),
             "sea": np.array([f["sea"] for f in frames], dtype=np.float64)}
     for k in SCALARS:
         data[k] = np.array([float(f.get(k, SCALARS[k])) for f in frames])
     for k in FIELDS:
         data[k] = np.stack([f[k] for f in frames])
+    shape = np.shape(frames[0]["elevation"])
+    data["life_map"] = np.stack([np.asarray(f["life_map"], np.uint8) if f.get("life_map") is not None
+                                 else np.zeros(shape, np.uint8) for f in frames])
+    data["life"] = json.dumps([f.get("life") for f in frames], ensure_ascii=False, default=_json_default)
     return data
+
+
+def _json_default(x):
+    if isinstance(x, (np.integer,)):
+        return int(x)
+    if isinstance(x, (np.floating,)):
+        return float(x)
+    if isinstance(x, np.bool_):
+        return bool(x)
+    if isinstance(x, np.ndarray):
+        return x.tolist()
+    raise TypeError(type(x))
 
 
 class FilmData:
@@ -200,6 +226,23 @@ class FilmData:
         self.events = json.loads(str(z["events"])) if path is not None else list(events or [])
         self.meta = json.loads(str(z["meta"])) if path is not None else dict(meta or {})
         self.s = {k: (np.asarray(z[k]) if k in files else np.full(len(self.t), v)) for k, v in SCALARS.items()}
+        # le vivant, si le film l'a enregistré (simulations faites après l'ajout de « la vie visible »)
+        self.life = None
+        if "life" in files:
+            raw = z["life"]
+            self.life = json.loads(str(raw)) if not isinstance(raw, list) else raw
+        self.life_map = np.asarray(z["life_map"]) if "life_map" in files else None
+
+    def life_at(self, t_myr):
+        """(espèces dominantes, carte de leurs territoires) de l'image la plus proche de ``t_myr`` ;
+        (None, None) sans vie ou si le film ne l'a pas enregistré."""
+        if self.life is None:
+            return None, None
+        k, _ = self.bracket(t_myr)
+        if k + 1 < len(self.t) and abs(self.t[k + 1] - t_myr) < abs(t_myr - self.t[k]):
+            k += 1
+        summ = self.life[k]
+        return summ, (self.life_map[k] if summ is not None and self.life_map is not None else None)
 
     def bracket(self, t_myr):
         """Indice de l'image juste avant ``t_myr`` et écart [Ma] avec la suivante (résolution locale) ; l'écart
@@ -290,6 +333,17 @@ def render_globe(gl: Globe, d: dict, spin: float, clock: float) -> np.ndarray:
         m = molten > 0.02
         col[m] = _mix(col[m], lava_col[m], np.clip(molten[m] * 3, 0, 1))
         emissive = np.where(m & ~crust, np.clip(molten * 1.5, 0, 1), 0.0)
+    # territoires des espèces dominantes (visionneuse, « la vie visible ») : rang de l'espèce dominante par
+    # cellule, couleur de l'espèce (``life_lut``), tramé pour laisser voir le terrain
+    lut = d.get("life_lut")
+    if lut is not None and d.get("life_map") is not None:
+        rank = _sample_nearest(d["life_map"], lat, lon).astype(int)
+        ok = (rank > 0) & (rank < len(lut)) & ~snow                # pas sur la glace : elle reste lisible
+        strong = ok & (rank <= 3) & (gl.bayer < 0.7)               # les trois premières espèces
+        weak = ok & (rank > 3) & (gl.bayer < 0.35)                 # les autres, plus discrètes
+        lut = np.asarray(lut, dtype=np.float64)
+        col[strong] = _mix(col[strong], lut[rank[strong]], 0.55)
+        col[weak] = _mix(col[weak], lut[rank[weak]], 0.35)
     # nuages : là où il pleut, avec un bruit qui dérive
     cl = _sample(gl.noise_cloud, lat, lon + 0.35 * clock)
     cloud = (rain * 0.9 + 0.45 * cl) > (0.95 + 0.12 * gl.bayer)

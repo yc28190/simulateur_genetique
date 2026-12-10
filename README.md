@@ -228,6 +228,16 @@ python -m simulateur.appli                    # ouvre http://localhost:8765 (sim
   * Le bouton « arrêter et enregistrer » écrit le dossier (rapport, film, état) : on peut la relire, ou la
     reprendre en direct plus tard.
 * **Relecture** d'une simulation terminée, avec recalcul fin des passages vus au ralenti (ci-dessous).
+* **La vie visible.** Dès que la vie apparaît, en direct comme en relecture :
+  * **Le panneau « Êtres vivants »** présente les six espèces qui dominent la biomasse, chacune avec son
+    portrait en pixel art. Ce portrait est dessiné d'après son corps simulé : cellule (taille, forme, noyau,
+    pseudopodes, flagelle), colonie, ou organisme pluricellulaire avec ses organes. On y lit aussi
+    l'organisation, la taille, le métabolisme, la part de la biomasse et la date d'apparition. Le panneau
+    liste en dessous les grandes étapes de la vie déjà franchies.
+  * **La case « territoires des espèces »** colore le globe selon l'espèce qui domine chaque région. Les
+    trois premières sont en orange, turquoise et violet, couleurs distinctes deux à deux même pour les
+    daltoniens ; les autres sont en gris discret. La glace reste visible.
+  * Une simulation lancée avant cet ajout n'a pas ces données : il faut la relancer pour voir ses espèces.
 
 Une simulation en direct dépend des vitesses choisies pendant qu'on la regarde, puisque le pas en découle.
 Elle n'est donc pas reproductible par sa seule graine, contrairement à une simulation lancée en ligne de

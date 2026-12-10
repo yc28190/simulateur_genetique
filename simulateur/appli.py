@@ -26,7 +26,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .config import PRESETS, SimConfig, make_config
 from .direct import LiveRun
 from .film import Globe
-from .visionneuse import Visionneuse, format_events, render_png
+from .portraits import draw as draw_portrait
+from .visionneuse import ColorBook, Visionneuse, format_events, life_lut, life_payload, render_png
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {"/": "accueil.html", "/index.html": "accueil.html", "/voir": "visionneuse.html"}
@@ -59,6 +60,31 @@ class Appli:
         self.replays: dict[str, Visionneuse] = {}
         self.lives: dict[str, LiveRun] = {}
         self.lock = threading.RLock()
+        self.portraits: dict[str, bytes] = {}
+
+    # ------------------------------------------------------------------ le vivant
+    def colors_of(self, r):
+        book = getattr(r, "colors", None)
+        if book is None:
+            book = r.colors = ColorBook()
+        return book
+
+    def life(self, r, t, d_param):
+        """Espèces dominantes à l'instant ``t`` (avec couleur et portrait) pour le panneau « Êtres vivants »."""
+        if isinstance(r, Visionneuse) and not r.has_life_data():
+            return {"vie": False, "absent": True}
+        summ, _ = r.life_at(t)
+        return life_payload(summ, self.colors_of(r), t, d_param)
+
+    def portrait(self, r, t, sid, key):
+        if key in self.portraits:
+            return self.portraits[key]
+        summ, _ = r.life_at(t)
+        e = next((e for e in (summ or {}).get("especes", []) if e["id"] == sid), None)
+        if e is None:
+            return None
+        png = self.portraits[key] = draw_portrait(e)
+        return png
 
     # ------------------------------------------------------------------ dossiers
     def path(self, d: str) -> str:
@@ -164,10 +190,13 @@ class Appli:
                     naissance_fin=live.meta.get("naissance_fin"), evenements=format_events(evs, 0.0, float(t_max)),
                     impacts=impacts, affinable=False, points_reprise=[], zooms=[], pas_min_geologie=None)
 
-    def live_image(self, live: LiveRun, t, spin, clock, flash):
+    def live_image(self, live: LiveRun, t, spin, clock, flash, vie=False):
         d, gap = live.at(t)
         if d is None:
             return None, {}
+        if vie:
+            summ, lmap = live.life_at(t)
+            d["life_map"], d["life_lut"] = lmap, life_lut(summ, self.colors_of(live))
         return render_png(self.globe, d, t, spin, clock, flash,
                           {"X-Ecart-Ma": f"{gap:.6g}", "X-Ecart-Base-Ma": f"{gap:.6g}", "X-Zoom": "0"})
 
@@ -182,7 +211,8 @@ def make_handler(app: Appli):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            if "Cache-Control" not in (headers or {}):
+                self.send_header("Cache-Control", "no-store")
             for k, val in (headers or {}).items():
                 self.send_header(k, val)
             self.end_headers()
@@ -209,12 +239,22 @@ def make_handler(app: Appli):
                 elif u.path == "/api/image":
                     r = app.get(q.get("d"))
                     args = (float(q.get("t", 0)), float(q.get("spin", 0)), float(q.get("clock", 0)),
-                            float(q.get("flash", 0)))
+                            float(q.get("flash", 0)), q.get("vie") == "1")
                     png, info = app.live_image(r, *args) if isinstance(r, LiveRun) else r.image(*args)
                     if png is None:
                         self._send(204, b"", "image/png")
                     else:
                         self._send(200, png, "image/png", info)
+                elif u.path == "/api/vie":
+                    r = app.get(q.get("d"))
+                    self._json(app.life(r, float(q.get("t", 0)), q.get("d")))
+                elif u.path == "/api/portrait":
+                    r = app.get(q.get("d"))
+                    png = app.portrait(r, float(q.get("t", 0)), int(q.get("id", -1)), q.get("h", ""))
+                    if png is None:
+                        self._send(404, b"introuvable", "text/plain")
+                    else:
+                        self._send(200, png, "image/png", {"Cache-Control": "max-age=86400"})
                 elif u.path == "/api/travaux":
                     r = app.get(q.get("d"))
                     self._json([] if isinstance(r, LiveRun) else r.jobs_list())

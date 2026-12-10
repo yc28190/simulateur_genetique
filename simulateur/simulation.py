@@ -306,7 +306,7 @@ class Simulation:
                 "precip": np.full(g.shape, 255 if raining else 0, np.uint8),
                 "vegetation": zeros8, "biomass": zeros8,
                 "steam": float(st.p_steam_bar), "flash": float(st.flash), "teff": teff, "s_rel": s_rel,
-                "melt": float(st.melt) if not st.crust else 0.0,
+                "melt": float(st.melt) if not st.crust else 0.0, "life": None, "life_map": zeros8,
             })
         return film
 
@@ -1225,7 +1225,9 @@ class Simulation:
         g = self.grid
         u8 = lambda x: np.clip(np.rint(np.asarray(x, dtype=np.float64) * 255.0), 0, 255).astype(np.uint8)
         bm = bio.biomass_map() if alive else np.zeros(g.shape)
+        life, life_map = bio.life_summary() if alive else (None, None)
         return {
+            "life": life, "life_map": life_map if life_map is not None else np.zeros(g.shape, np.uint8),
             "t": float(t), "sea": float(sea),
             "elevation": np.asarray(elevation, dtype=np.float16),
             "ocean": np.asarray(ocean_mask, dtype=bool).copy(),

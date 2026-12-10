@@ -2061,6 +2061,49 @@ class Biosphere:
             return np.zeros(self.grid.shape)
         return self.B.sum(axis=0).reshape(self.grid.shape)
 
+    def life_summary(self, n=6, min_share=1e-3):
+        """Les espèces qui dominent (par biomasse), et où : pour le rendu (film, visionneuse, direct).
+
+        Renvoie (résumé, carte) : le résumé décrit au plus ``n`` espèces (biomasse des souches réunie par
+        espèce) avec ce qu'il faut pour les dessiner (cellules, forme, organes) ; la carte donne, pour chaque
+        cellule de la grille, le rang (1 à n) de l'espèce dominante parmi elles, 0 sans vie notable.
+        ``(None, None)`` sans vie."""
+        if not self.alive or self.B.shape[0] == 0:
+            return None, None
+        ph = self.phenotypes()
+        mo = self.morph(ph)
+        per_strain = (self.B * self.weights[None, :]).sum(axis=1)
+        sids = np.asarray(self.strain_species)
+        uniq, inv = np.unique(sids, return_inverse=True)
+        per_sp = np.bincount(inv, weights=per_strain, minlength=len(uniq))
+        total = float(per_sp.sum())
+        if total <= 0:
+            return None, None
+        order = [u for u in np.argsort(-per_sp)[:n] if per_sp[u] >= min_share * total]
+        entries, Bsp = [], []
+        for u in order:
+            members = np.flatnonzero(inv == u)
+            i = int(members[np.argmax(per_strain[members])])          # souche représentative
+            sp = self.species[int(uniq[u])]
+            words = self._body_words(ph, i)
+            entries.append({
+                "id": int(uniq[u]), "nom": sp.name, "metabolisme": sp.guild, "organisation": self.organization(ph, i),
+                "part": float(per_sp[u] / total), "nee": float(sp.born), "souches": int(len(members)),
+                "cellules": float(ph["n_cells"][i]), "rayon_cellule": float(ph["cell_radius"][i]),
+                "allongement": float(mo["elong"][i]), "plat": float(mo["height"][i] / max(mo["width"][i], 1e-30)),
+                "phago": float(ph["phago"][i]), "masse": float(ph["mass"][i]), "L": float(mo["L"][i]),
+                "hauteur": float(mo["height"][i]), "largeur": float(mo["width"][i]),
+                "nage": float(mo["v_water"][i]), "cils": float(mo["v_cilia"][i]), "terre": float(mo["v_land"][i]),
+                "taille": words["taille"], "corps": words["corps"], "organes": self.organs(ph, i)})
+            Bsp.append(self.B[members].sum(axis=0))
+        Bsp = np.asarray(Bsp)
+        here = self.B.sum(axis=0)
+        dom = (np.argmax(Bsp, axis=0) + 1).astype(np.uint8)
+        dom[here <= 1e-6 * max(float(here.max()), 1e-30)] = 0
+        summary = {"especes": entries, "n_especes": int(len(uniq)), "biomasse": total,
+                   "transitions": {k: float(v) for k, v in self.transitions.items()}}
+        return summary, dom.reshape(self.grid.shape)
+
     def phylogeny(self):
         """Liste des espèces (pour l'arbre phylogénétique)."""
         return sorted(self.species.values(), key=lambda s: s.born)

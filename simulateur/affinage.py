@@ -194,6 +194,9 @@ def save_zoom(z: Zoom, run_dir) -> str:
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, f"zoom_{z.t0:011.4f}_{z.t1:011.4f}_{z.frame_myr:.2e}.npz")
     arrays = {"t": z.data.t, "sea": z.data.sea, **z.data.f, **z.data.s}
+    if z.data.life is not None:
+        arrays["life"] = json.dumps(z.data.life, ensure_ascii=False)
+        arrays["life_map"] = z.data.life_map
     np.savez_compressed(path, events=json.dumps(z.events, ensure_ascii=False),
                         meta=json.dumps(dict(t0=z.t0, t1=z.t1, frame_myr=z.frame_myr, kind=z.kind)), **arrays)
     z.path = path
