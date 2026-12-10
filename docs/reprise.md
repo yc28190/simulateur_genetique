@@ -1,0 +1,248 @@
+# Reprise du travail : état du projet, décisions, résultats et suite
+
+Cette note permet de reprendre le projet sur une autre machine (ou avec une nouvelle session de Claude Code)
+sans rien perdre. Elle résume ce qui a été demandé, ce qui a été fait et pourquoi, les résultats des essais,
+les mesures de coût, et ce qui reste à faire. Elle date du 10 décembre 2026 (branche
+`claude/jolly-shannon-vu5xq7`, après le commit 529ef17).
+
+Documents à lire ensuite, dans l'ordre :
+
+1. `README.md` : ce que fait le simulateur et comment le lancer ;
+2. `docs/modeles_physiques.md` : chaque modèle, ses équations et ses limites (sections 13 à 16 et 18 pour la
+   vie et l'évolution) ;
+3. `outils/README.md` : les outils d'expérience (essais multi-planètes, lignées, coût, organes).
+
+## 1. Le projet
+
+Un « simulateur de réalité » d'une planète entière, de l'accrétion à la destruction : géologie, climat,
+océans, atmosphère, chimie prébiotique, apparition de la vie, évolution génétique, organismes et organes.
+Tout repose sur la physique et la chimie, **sans raccourci inspiré de la Terre** : rien n'est scénarisé, chaque
+graine donne une planète différente, et une innovation biologique n'arrive que si les gènes, l'écologie et le
+hasard la rendent possible.
+
+Principes fixés par l'utilisateur :
+
+* **la justesse du calcul passe avant le temps de calcul** ;
+* objectif de durée : **24 à 48 h de calcul pour une planète entière** en préréglage `complet` ;
+* pas de raccourci terrestre : quand un passage est bloqué, on cherche le mécanisme réel (population
+  efficace, tunnel stochastique, activités secondaires...) plutôt qu'une règle ad hoc ;
+* biochimie carbone-eau seulement pour l'instant (voir § 6).
+
+## 2. Conventions
+
+* L'utilisateur écrit et lit en **français** : réponses, docstrings, commentaires et documentation en
+  français ; identifiants (variables, fonctions, classes) en anglais.
+* Messages de commit en français, descriptifs (voir `git log`).
+* Les tests sont dans `tests/` (pytest) ; la documentation des modèles dans `docs/modeles_physiques.md` doit
+  suivre chaque changement de modèle, limites comprises (section 18).
+* Chaque processus de calcul utilise un cœur : lancer avec `OMP_NUM_THREADS=1` quand plusieurs tournent en
+  parallèle (les outils le font).
+
+## 3. Lancer
+
+```bash
+pip install -r requirements.txt pytest
+python -m simulateur --seed 1 --preset rapide             # aperçu
+python -m simulateur --seed 1 --preset complet --duree-max 600 --no-animation
+python -m simulateur --continuer sorties/planete_1 --duree-max 600
+python -m pytest -q                                       # tous les tests
+python -m pytest -q tests/test_popgen.py                  # génétique des populations (rapide)
+```
+
+## 4. Architecture (`simulateur/`)
+
+| module | rôle |
+|---|---|
+| `star.py`, `accretion.py`, `formation.py` | étoile, accrétion N-corps, océan de magma |
+| `interior.py`, `tectonics.py`, `volcanism.py` | manteau, noyau, dynamo ; plaques ; volcans, sources hydrothermales |
+| `climate.py`, `ocean.py`, `atmosphere.py`, `impacts.py` | climat 2D, courants, cycles C-O-CH4-H, impacts |
+| `prebiotic.py` | chimie prébiotique aléatoire, réseaux autocatalytiques, vésicules |
+| `biochem.py` | biochimie propre à chaque planète : réactions redox universelles, protéines tirées au hasard, activité des gènes (rayon d'activité, activités secondaires), flux des voies (enzymes en série) |
+| `genetics.py` | génome (traits 16 bits, gènes 128 bits exprimés ou silencieux, organes), décodage du phénotype, plan du corps |
+| `mutations.py` | énumération des mutations possibles d'un génome et de leurs taux |
+| `popgen.py` | taille efficace Ne, fixation (Kimura), dérive, tunnel stochastique, tirage des premières mutations d'un col |
+| `biosphere.py` | écologie (ressources, compétition, prédation, dispersion), évaluation et fixation des mutations, cols, transitions, bestiaire |
+| `morphology.py` | forme du corps et organes : physique de la nage, de la marche, de la vue, de la saisie, coûts |
+| `lineage.py`, `individuals.py`, `names.py` | registre des lignées, individus suivis, noms d'espèces |
+| `simulation.py`, `realtime.py` | boucle principale, horloge adaptative, épisodes rapides |
+| `config.py` | préréglages (`rapide`, `standard`, `fin`, `complet`) |
+| `report.py`, `viz.py`, `events.py` | rapport HTML, figures, chronique |
+
+## 5. Historique
+
+Étapes réalisées, dans l'ordre (voir `git log`) :
+
+1. simulateur de planète complet (accrétion à destruction), abiogenèse, oxygénation ;
+2. phase en temps réel après l'apparition de la vie, puis **horloge adaptative** unique (du jour au Ma) ;
+3. **biochimie planétaire** et génome de taille variable (étape 2) ;
+4. **organisation du vivant**, lignées et individus (étape 3) ;
+5. préréglage **`complet`** (24 à 48 h visés) ;
+6. **organes positionnés** et forme du corps calculés par la physique ;
+7. correction « photosystème b » : chaque photosystème suffit seul à une photosynthèse sans oxygène ;
+8. **cols évolutifs** (le travail le plus récent, § 7).
+
+Demandes successives de l'utilisateur (résumées) :
+
+* passer à l'étape 3 ; viser 24 à 48 h pour une simulation complète, quitte à calculer plus finement ;
+* question : le modèle peut-il produire de vrais multicellulaires avec organes (yeux, membres, dents) ? →
+  organes ajoutés, avec une forme définie (un bras de 1 cm derrière le genou ne doit servir à rien) ;
+* question : d'autres biochimies (soufre, silicium, méthane liquide) ? → reportée (§ 6) ;
+* test de 5 h sur une planète pour voir de plus grosses créatures (interrompu par la demande suivante) ;
+* **remplacer les raccourcis terrestres par un mécanisme général de franchissement des cols** (§ 7) ;
+* questions sur les capacités de calcul, la carte graphique (§ 10) et la reprise en local (cette note).
+
+## 6. Sujets mis de côté par l'utilisateur
+
+* **Organes au-delà du modèle actuel** (développement embryonnaire, anatomie interne) : épinglé, à reprendre.
+* **Biochimies non carbonées** (soufre, silicium, méthane liquide) : reportées. Le modèle actuel ne les
+  permet pas : réactions, solvant et protéines sont ceux d'une chimie carbone-eau.
+
+## 7. Le travail en cours : franchir les cols évolutifs
+
+### La demande
+
+La simulation empêchait des passages qu'un monde réel permettrait par hasard, avec assez d'individus et de
+temps (réunir deux gènes inutiles un à un, comme le second photosystème et le transporteur pour l'eau ;
+faire naître une bouche, une adhésine ou un œil). Causes relevées par l'utilisateur : Kimura avec l'effectif
+total (10²⁵) au lieu d'une taille efficace ; ni réserve de variants légèrement nuisibles ni double mutation ;
+lignées rares (< 0,5 %) ni mutées ni gardées ; pas de gène silencieux presque gratuit ; pas d'activité
+secondaire des protéines. Demandé : Ne réaliste et justifiée, tunnel stochastique général (gènes, traits,
+organes), gènes silencieux et activités secondaires, avis sur la correction « photosystème b », coût mesuré
+compatible avec 24 à 48 h, essais montrant des passages possibles mais non automatiques et variables d'une
+planète à l'autre, documentation, tests, commit.
+
+### Ce qui est fait (commits 6198eb6 à 7bfba97)
+
+* **Ne** (`popgen.effective_size`) : Ne ≈ 5 × 10⁸ × (M / 10⁻¹⁵ kg)^(−0,27), plafonnée par N (loi ajustée sur
+  Lynch et Conery 2003, Lynch 2007). N fournit les mutants et π ≈ 2s ; Ne fixe la dérive (f(Ne s) si
+  Ne s ≤ 1).
+* **Tunnel stochastique** (Iwasa, Michor et Nowak 2004 ; Weissman et al. 2009) : R = N μ₁ μ₂ π₂ T,
+  T = 1 / max(|s₁|, √(μ₂ π₂), 1/Ne), validé contre Wright-Fisher. Pour toutes les sortes de mutations. Un col
+  exige que la seconde mutation, seule, ne soit pas sélectionnée et que la paire montre une épistasie positive
+  visible.
+* **Gènes silencieux** (coût 10⁻⁶/V contre 3 × 10⁻⁴/√V pour un gène exprimé ; séquence qui dérive librement,
+  réexpression possible) et **activités secondaires** faibles (au-delà du rayon d'activité d'une protéine).
+* **Lignées rares** : tirage des lignées évaluées pondéré par leur production de mutants, chacune comptée avec
+  l'inverse de sa probabilité (sans biais).
+* Trois défauts trouvés et corrigés en cours de route :
+  1. l'avantage s était mesuré contre la croissance moyenne de la communauté ; il l'est maintenant contre le
+     **parent** (s = g_mutant / g_parent − 1), car un mutant doit remplacer son parent ;
+  2. le flux d'une voie était le **minimum** des enzymes : deux enzymes à égalité formaient un plateau
+     (photosynthèse oxygénique bloquée à 0,25) ; il suit maintenant les **enzymes en série** de Kacser et
+     Burns (n / Σ 1/aᵢ) ;
+  3. le tirage des premières mutations d'un col sous-échantillonnait les mutations rares suivies d'une seconde
+     très avantageuse ; il est maintenant **défensif** (moitié selon μ₁T, moitié uniforme ; Hesterberg 1995),
+     sans biais (test `test_tirage_defensif_des_premieres_mutations_sans_biais`).
+* **Photosystème b** : la correction reste physiquement justifiée (des centres réactionnels de type I seul ou
+  de type II seul fonctionnent chez les héliobactéries, les bactéries vertes sulfureuses, les bactéries
+  pourpres) ; la retirer créerait un col artificiel.
+* Tests : `tests/test_popgen.py` (8 tests).
+
+### Résultats des essais (monde d'essai fixe, 1 Ga, `docs/essais_cols/`)
+
+Série A sans oxygène, série B avec oxygène imposé à 300 Ma ; même graine = même planète jusqu'à 300 Ma.
+Tableau produit par `python -m outils.resume_essais docs/essais_cols` :
+
+| planète | O2 photo (Ma) | ≥16 cellules (Ma) | adhésine max | cellules max | lignées à organe | cols franchis |
+|---|---|---|---|---|---|---|
+| A2 | — | 78 | 0,16 | 1412 | 25 | 3889 |
+| A3 | — | 64 | 0 | 147 | 22 | 1423 |
+| A4 | — | 0 | 0 | 147 | 123 | 366 |
+| A5 | 104 | 204 | 0,11 | 2401 | 136 | 205 |
+| A6 | — | — | 0 | 1 | 12 | 53 |
+| A7 | — | 396 | 0 | 147 | 4 | 650 |
+| B2 | — | 78 | 0,09 | 154 | 39 | 2025 |
+| B3 | — | 64 | 0,03 | 171 | 62 | 2620 |
+| B4 | — | 0 | 0 | 147 | 9 | 325 |
+| B5 | 104 | 204 | 0,05 | 147 | 21 | 305 |
+| B6 | — | — | 0 | 1 | 6 | 27 |
+
+* **Photosynthèse oxygénique** : sur 1 planète sur 6 (A5, à 104 Ma), jamais ailleurs en 1 Ga → possible,
+  pas automatique, variable.
+* **Adhésine** : activité faible (0,03 à 0,16) sur 5 planètes sur 11 ; colonies de 1400 à 2400 cellules sur
+  A2 et A5. Sans adhésine, les grappes plafonnent à ~147 cellules (2^7,2).
+* **Organes** : des organes naissent sur toutes les planètes (bouches, yeux, branchies, appendices), mais
+  aucun n'atteint un stade fonctionnel en 1 Ga (développement effectif 0 parmi les souches de plus de 0,5 %).
+  Diagnostic (`python -m outils.diag_organes`, état B5 à 1 Ga) : pour un prédateur de 23 cellules, une bouche
+  d'une demi-longueur de corps est **avantageuse même sans développement** (s ≈ +4 à +10 %) ; ce n'est donc
+  pas un col. Le frein est ailleurs : les prédateurs pluricellulaires sont rares (1 à 3 lignées, moins de 2 %
+  de la biomasse), les lignées dominantes sont unicellulaires (pour elles tout organe coûte), et les corps
+  restent petits faute d'adhésine. Un œil exige en plus une protéine photoréceptrice (activité > 0,3), qui
+  reste à ~0,002.
+* **Gènes silencieux** : 0 à la fin des essais (perte rapide chez les microbes, Ne ≈ 10⁸ ; attendu).
+* Premiers essais, avant les corrections (flux au minimum, s contre la communauté) : aucune photosynthèse
+  oxygénique sur A2 à A7 ; multicellularité entre 0 et 840 Ma.
+
+### Coût mesuré
+
+* **Biosphère seule, pas stable de 2,5 Ma, réglages `complet`** (`python -m outils.banc_cout`, graine 2,
+  200 pas, 4 calculs simultanés sur 4 cœurs à 2,3 GHz) : médiane des pas 101 à 200 de **5,8 s avant les cols
+  (c4bbe01) et 9,0 s après (edb5d98)**, soit 1,55 fois plus ; 1,8 fois plus sur le total (1148 s contre 2091 s).
+* **Pas des épisodes** (mois par mois) dans une vraie planète : 0,7 à 1,4 s avant, 1,3 à 2,4 s après.
+* **Planète `complet` graine 1** (`python -m outils.cout_complet analyser`), même charge : en 3,2 h, l'ancienne
+  version atteint 451 Ma, la nouvelle 171 Ma. Sur les 150 premiers Ma (pas de 1 Ma, impacts fréquents,
+  nombreux épisodes) : 4165 s contre 10 832 s (2,6 fois). L'ancienne version tombe ensuite à ~11 s par Ma
+  (pas de 2,5 Ma après 300 Ma). Les deux calculs ont été tués par un redémarrage du conteneur : **la phase
+  tardive (après 300 Ma) de la nouvelle version n'a pas été mesurée**.
+* **Estimation** : le README annonçait 15 à 25 h avant les cols. Avec une biosphère 1,6 à 1,8 fois plus chère
+  et une phase initiale 2,6 fois plus chère, une planète entière demanderait de l'ordre de **25 à 40 h** sur une
+  machine non chargée. À confirmer par une mesure complète en local (§ 9, point 1).
+
+### Profil d'un pas stable (nouvelle version, 10 pas, 81 s)
+
+* évaluation des mutations : 67 % (dont tunnel 33 %) — `_mutate_neighbors`, `_tunnels`, `enumerate_moves`,
+  `_fitness` ; beaucoup de petites opérations pilotées par Python (24 millions d'appels de fonction) ;
+* écologie (`_equilibrate` : compétition, prédation, dispersion) : 29 % ; grands tableaux lignées × cellules ;
+* reste : 4 %.
+
+## 8. Limites connues et pistes
+
+* Ne est une loi empirique en fonction de la masse, pas le résultat des balayages simulés.
+* Le tunnel ne traite que les **paires** : un col de trois ou quatre pas dont aucun n'aide seul ne passe que
+  par dérive ou par une séquence nouvelle (naissance de gène, transfert), alors qu'une population microbienne
+  réelle (10²³ individus par cellule de grille) le franchirait vite.
+* Pas d'effet de dose : l'activité d'une fonction est le maximum sur les gènes, pas la somme ; le scénario
+  innovation-amplification-divergence n'est donc pas représenté.
+* Des gènes inutiles persistent par interférence clonale (leur perte, s ≈ +8 × 10⁻⁴, perd la course contre de
+  plus grands gains) : noté, non corrigé.
+* Échantillonnage : l'espérance est juste, mais un passage très probable mal tiré peut attendre plusieurs pas.
+* 160 à 300 lignées suivies au plus, élagage sous 10⁻⁹ de la biomasse.
+* Les prédateurs pluricellulaires rares sont rarement évalués comme parents : à examiner (voir § 9, point 3).
+
+## 9. Ce qui reste à faire (par ordre de priorité)
+
+1. **Mesurer le coût réel d'une planète `complet`**, au moins jusqu'à 1 Ga, sur une machine qui ne redémarre
+   pas, puis mettre à jour le tableau des durées du README (préréglage `complet`, colonne « avec la vie ») et
+   le § « Coût mesuré » ci-dessus :
+
+   ```bash
+   python -m outils.cout_complet lancer --seed 1 --minutes 900 --out sorties/cout_s1
+   python -m outils.cout_complet analyser sorties/cout_s1/chronique_horodatee.txt
+   ```
+
+2. **Retracer la lignée qui développe un organe**, avec sa représentation visuelle (demande de l'utilisateur
+   restée sans réponse : les calculs ont été tués par un redémarrage) :
+
+   ```bash
+   ETAT=1 outils/lancer_essais.sh B 500 sorties/essais 5 2 3 4
+   python -m outils.lignee sorties/essais/B5.pkl        # puis B2, B3, B4 ; choisir la plus parlante
+   ```
+
+   Sortie : `sorties/essais/lignee_B5.png` (dessins aux étapes clés, masse, cellules, métabolismes, organes,
+   part de la biomasse) et `lignee_B5.md` (le récit, mutation par mutation).
+
+3. **Organes** : prolonger des planètes oxygénées au-delà de 1 Ga (`--pas 1500`) pour voir si un organe
+   devient fonctionnel ; examiner pourquoi les prédateurs pluricellulaires restent rares et si leur tirage
+   comme parents (`Biosphere._sample_parents`) leur laisse assez de chances, sans introduire de biais.
+4. **Accélérer sans changer les résultats** : évaluer les mutations de toutes les lignées d'une manche par
+   gros lots, répartir les lignées entre les cœurs, puis, en option, porter l'écologie sur carte graphique
+   (CuPy, NVIDIA) en gardant Kimura et le tunnel en double précision. Gain attendu de l'ordre de 2 à 4 fois sur
+   4 à 8 cœurs, à mesurer. Le portage de la seule écologie sur carte graphique ne donnerait que ~1,3 fois.
+5. Lancer toute la suite de tests après chaque changement, documenter (`docs/modeles_physiques.md`), commiter.
+
+## 10. Environnement de calcul
+
+Le travail a été fait dans un conteneur en ligne : 4 cœurs Intel Xeon à 2,3 GHz, 15 Go de mémoire, pas de
+carte graphique. Ce conteneur a redémarré deux fois pendant des calculs longs (mesures de coût, prolongations,
+traçage de lignée perdus) : les calculs de plusieurs heures sont à faire sur une machine locale. Un essai de
+1 Ga en taille `essai` prend 17 à 35 min par cœur ; une planète `complet`, 25 à 40 h estimées.

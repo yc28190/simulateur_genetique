@@ -682,6 +682,19 @@ parent : c'est la dérive génétique. Elle est tirée en proportion de son taux
 Aucun passage n'est automatique : des innovations qui demandent plusieurs pas nuisibles d'affilée, ou une
 séquence entièrement nouvelle, restent rares.
 
+**Essais** (`outils/essai_cols.py`, résultats dans `docs/essais_cols/`, commentés dans `docs/reprise.md`).
+Onze planètes ont évolué pendant 1 Ga dans le même environnement fixe (océan à 300 K, sources
+hydrothermales ; six sans oxygène, cinq avec 21 % d'O2 imposés à 300 Ma). Seules leur biochimie et le hasard
+diffèrent :
+
+* la photosynthèse oxygénique apparaît sur une planète sur six (à 104 Ma), jamais sur les autres ;
+* une adhésine faible (activité 0,03 à 0,16) apparaît sur cinq planètes sur onze ; deux d'entre elles
+  forment des colonies de 1400 à 2400 cellules ;
+* des organes naissent sur toutes (bouches, yeux, branchies, appendices), sans atteindre de stade fonctionnel
+  en 1 Ga. Pour un prédateur de quelques dizaines de cellules, une bouche assez grande est pourtant
+  avantageuse d'emblée (s ≈ +4 à +10 %, `outils/diag_organes.py`) : ce qui freine les organes est la rareté
+  des prédateurs pluricellulaires et la petite taille des corps, plutôt qu'un col.
+
 ## 16. Organisation du vivant, individus et lignées (`genetics.body_plan`, `biosphere.py`, `individuals.py`, `lineage.py`)
 
 ### Le corps d'un organisme

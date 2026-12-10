@@ -102,7 +102,7 @@ processeur, figures et rapport compris :
 | `rapide` | 32 × 64 | 10 Ma | 1 à 3 minutes | 1 à 2 heures |
 | `standard` (par défaut) | 48 × 96 | 5 Ma | 5 à 10 minutes | plusieurs heures |
 | `fin` | 64 × 128 | 2,5 Ma | 30 minutes à 1 heure | non mesuré |
-| `complet` | 48 × 96 | 2,5 Ma | environ 1 heure (estimation) | 15 à 25 heures (estimation, voir ci-dessous) |
+| `complet` | 48 × 96 | 2,5 Ma | environ 1 heure (estimation) | 25 à 40 heures (estimation, voir ci-dessous) |
 
 Quand la vie apparaît, l'essentiel du calcul va à la biosphère. Sur la graine 1 en `rapide`, 25 minutes de
 calcul ont mené la planète de sa formation à 2,6 Ga. Le préréglage `complet` dépense davantage pour plus de
@@ -112,8 +112,14 @@ sélectifs enchaînés par pas. Il se lance par tranches, avec `--duree-max` pui
 
 Mesures sur la graine 1 en `complet` (une machine à 4 cœurs) : 1 heure pour les 190 premiers Ma, où les
 impacts fréquents déclenchent sans cesse des épisodes mois par mois, puis 45 minutes de 193 à 476 Ma. Au-delà,
-un pas stable de 2,5 Ma coûte environ 11 s, et les épisodes deviennent rares : une planète entière demande
+un pas stable de 2,5 Ma coûte environ 11 s, et les épisodes deviennent rares : une planète entière demandait
 environ 15 à 25 heures, davantage si la vie se diversifie beaucoup.
+
+Depuis le franchissement des cols évolutifs (taille efficace, tunnel stochastique), la biosphère coûte plus
+cher : 1,6 à 1,8 fois plus par pas stable (banc `python -m outils.banc_cout`), 2,6 fois plus pendant les
+150 premiers Ma, riches en impacts et en épisodes. Une planète entière demanderait donc de l'ordre de 25 à
+40 heures ; la phase tardive n'a pas encore été mesurée (voir `docs/reprise.md`, et
+`python -m outils.cout_complet` pour la mesurer).
 
 ### Suspendre et reprendre
 
