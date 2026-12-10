@@ -93,6 +93,24 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
     des ruptures, chauffage de marée d'un manteau de Maxwell ; croûte felsique suivie sur les plaques (les
     continents se définissent par leur composition). Remplace les mouvements imposés et les ruptures tirées au
     sort (branche `cloud`).
+12. **analogue de la Terre** (branche `cloud`) : options `--moon`, `--day`, `--final-orbit` et
+    `--eccentricity` (conditions initiales imposées après l'accrétion, la graine garde ses collisions), puis
+    six planètes de masse terrestre à 1 M☉, 1 UA, e = 0,017, 23,4°, lune de 1,23 %, jour initial de 5 h,
+    préréglage `rapide`, jusqu'à 4,6 Ga (`sorties/terre_<graine>`) :
+
+    | graine | M (M⊕) | eau (océans) | résultat |
+    |---|---|---|---|
+    | 1 | 1,15 | 4,0 | monde-océan sans terre ; boule de neige de 2,2 à 4,2 Ga ; jamais de vie |
+    | 37 | 0,94 | 3,5 | jamais de glaciation globale après 120 Ma : ~0 °C pendant 3 Ga, 11 °C et 20 % de glace à la fin ; CH4 biologique ~10⁻⁴ bar ; continents sous 6 à 10 km d'eau ; vie dès 121 Ma, 30 741 espèces, pas d'O2 (88 min de calcul) |
+    | 89 | 0,90 | 0,6 | trop sèche : vie apparue à 287 Ma, éteinte à 303 Ma |
+    | 30 | 0,92 | 2,0 | boule de neige répétée ; arrêtée à 298 Ma (épisodes de 1000 ans au pas mensuel) |
+    | 101, 100, 137 | 0,93, 0,94, 0,91 | 0,9, 1,0, 3,7 | en cours au moment de la note |
+
+    Film, planche et courbes de la graine 37 : `docs/film/analogue_terre_37*`. Constats : (a) le Soleil
+    jeune (72 % de la luminosité actuelle) impose 0,1 à 0,3 bar de CO2 dans le modèle de climat (voir
+    `docs/modeles_physiques.md`, section 8, seuils mesurés) ; (b) l'eau totale décide des terres émergées :
+    l'accrétion livre souvent 2 à 4 océans, et le manteau n'en garde que 0,3 à 0,6 ; (c) la durée du jour
+    atteint 29 h à 4,6 Ga (loi de freinage par la lune P^2,5 ∝ t, non documentée en détail, à revoir).
 
 Demandes successives de l'utilisateur (résumées) :
 

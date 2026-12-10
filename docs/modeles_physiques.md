@@ -312,6 +312,17 @@ Q (1 − α_p) − OLR(T) + D ∇²T + H_océan = 0
     banquise, l'océan reste liquide : la chaleur interne limite l'épaisseur de glace à h = k ΔT / q.
     L'océan ne gèle jusqu'au fond que s'il est moins profond que h.
 * **Calibration.** Avec 280 ppm de CO2, une planète de type terrestre atteint 15 °C.
+* **Seuils de glaciation mesurés** (grille 24 × 48, continents de l'essai `test_physique`, départ à 288 K,
+  1 bar d'azote) :
+  * Soleil actuel : 17,6 °C à 280 ppm, 7,9 °C à 100 ppm, −0,2 °C à 30 ppm, sans glaciation globale.
+  * Soleil d'il y a 700 Ma (94 %) : −4 °C et un tiers de glace à 280 ppm ; glaciation globale à 100 ppm.
+    Le modèle CCSM3 (Yang, Peltier et Hu 2012) place ce seuil entre 70 et 100 ppm.
+  * Soleil jeune (72 à 80 %) : il faut 0,1 à 0,3 bar de CO2 pour rester tempéré ; en dessous, le climat
+    bascule d'un coup en boule de neige. Les modèles 3D de l'Archéen (par exemple Charnay et al. 2013, Wolf
+    et Toon 2013) obtiennent des climats tempérés avec moins de CO2, en partie grâce à la dynamique des
+    cellules de Hadley et à des états partiellement englacés stables ; un modèle de bilan d'énergie diffusif
+    tend à exagérer cette bistabilité (limite, section 18). Le méthane biologique (~10⁻⁴ bar) abaisse le
+    seuil.
 * **Transport de chaleur.** Le coefficient D ≈ 0,45 · P^0,8 · (Ω⊕/Ω)^0,6 W m⁻² K⁻¹ augmente avec la pression
   et diminue avec la vitesse de rotation. Une planète en rotation lente ou synchrone a donc des températures
   plus uniformes. Les courants océaniques transportent aussi de la chaleur, par advection amont.
@@ -1009,7 +1020,12 @@ fonction qui change de plus de 0,1, ou un plan du corps qui change.
 * **Échelles.** Les cellules mesurent plusieurs centaines de kilomètres et les pas de temps de un à dix
   millions d'années. Les processus plus fins sont paramétrés.
 * **Climat.** C'est un équilibre annuel, sans météo ni nuages explicites. L'atmosphère est grise et non
-  radiative-convective.
+  radiative-convective. Le transport diffusif de la chaleur rend la bascule vers la boule de neige plus
+  abrupte que dans les modèles 3D : sous le Soleil jeune, il faut 0,1 à 0,3 bar de CO2 pour rester tempéré
+  (section 8). Les planètes de type terrestre y passent donc plus souvent par des glaciations globales.
+* **Rotation.** Le freinage par la lune suit une loi empirique (P^2,5 croît linéairement avec le temps, à un
+  rythme proportionnel à la masse de la lune), sans orbite lunaire ni dissipation dans les océans : une
+  journée initiale de 5 h atteint ~29 h à 4,6 Ga, contre 24 h pour la Terre.
 * **Océan.** Il est barotrope, à une couche, sans circulation thermohaline explicite.
 * **Tectonique.** Les plaques sont rigides et mues par l'équilibre de leurs forces, mais la convection du
   manteau n'est représentée que par un champ de température de grande échelle sous la lithosphère, et non par
