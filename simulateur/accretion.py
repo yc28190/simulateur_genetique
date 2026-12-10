@@ -330,12 +330,20 @@ def run_accretion(cfg, star_mass: float, star_lum_zams: float, rng: np.random.Ge
     siblings.sort(key=lambda s: -s[0])
 
     wf = water[k] if cfg.water_mass_fraction is None else cfg.water_mass_fraction
+    # conditions initiales imposées par l'utilisateur : elles remplacent le résultat de l'accrétion APRÈS les
+    # tirages aléatoires, pour que la même graine donne la même planète (masse, composition, impacts)
+    if cfg.moon_mass_ratio is not None:
+        moon = float(max(cfg.moon_mass_ratio, 0.0))
+    if cfg.day_length_h is not None:
+        spin_h = float(cfg.day_length_h)
+    a_hero = float(a_f[k]) if cfg.final_orbit_au is None else float(cfg.final_orbit_au)
+    e_hero = float(min(e_f[k], 0.6)) if cfg.eccentricity is None else float(cfg.eccentricity)
     res = AccretionResult(
         mass_earth=float(m_earth[k]),
         core_mass_fraction=float(cmf[k]),
         water_mass_fraction=float(wf),
-        a_au=float(a_f[k]),
-        eccentricity=float(min(e_f[k], 0.6)),
+        a_au=a_hero,
+        eccentricity=e_hero,
         inclination=float(i_f[k]),
         duration_myr=float(duration_myr),
         spin_period_h=float(spin_h),

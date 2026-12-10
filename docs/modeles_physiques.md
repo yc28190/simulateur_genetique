@@ -88,6 +88,14 @@ Le modèle est semi-analytique et calibré sur le Soleil.
   masse × exp(−(ln(a/a_visée)/0,35)²). Sa composition (fraction de fer,
   d'eau) est la moyenne pondérée des embryons absorbés. Le dernier impact géant fixe sa rotation, son
   obliquité et sa lune éventuelle.
+* **Conditions imposées par l'utilisateur.** Les options `--water`, `--obliquity`, `--moon` (masse relative de
+  la lune), `--day` (durée du jour juste après le dernier impact géant), `--final-orbit` (demi-grand axe final)
+  et `--eccentricity` remplacent la valeur correspondante issue de l'accrétion. Le remplacement a lieu après
+  les tirages aléatoires (sauf pour l'obliquité, qui n'est alors pas tirée) : une même graine garde ses
+  collisions, sa masse et sa composition. Ce sont des conditions initiales, pas des contraintes : la durée du
+  jour, l'excentricité et l'orbite évoluent ensuite selon les marées et l'étoile (sections 5 et 2). Elles
+  servent à poser une expérience, par exemple un analogue de la Terre (1 M☉, 1 UA, e = 0,017, 23,4°, une lune
+  de 1,23 % de la masse, un jour initial de 5 h).
 
 ## 4. Formation et naissance de la planète (`formation.py`, `birth.py`)
 

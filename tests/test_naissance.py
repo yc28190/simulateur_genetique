@@ -85,3 +85,26 @@ def test_planete_seche_fige_vite():
     # sans couverture de vapeur ni de CO₂, le magma rayonne librement : il fige en moins de 10 000 ans
     assert r.magma_ocean_myr < 0.01 and not r.ocean_formed
     assert r.water_surface_kg == 0.0
+
+
+def test_conditions_initiales_imposees():
+    """--moon, --day, --final-orbit et --eccentricity remplacent le résultat de l'accrétion sans changer la
+    planète tirée par la graine (masse, composition)."""
+    from simulateur.accretion import run_accretion
+    from simulateur.config import RandomStreams, make_config
+    from simulateur.star import Star
+
+    def accrete(**over):
+        cfg = make_config("rapide", seed=3, verbose=False, n_embryos=12, accretion_sim_years=200.0, **over)
+        rs = RandomStreams(cfg.seed)
+        star = Star(cfg.star_mass, rs["star"])
+        return run_accretion(cfg, cfg.star_mass, star.state(star.t_zams + 1.0).luminosity, rs["accretion"])
+
+    libre = accrete()
+    impose = accrete(moon_mass_ratio=0.0123, day_length_h=5.0, final_orbit_au=1.0, eccentricity=0.017)
+    assert impose.mass_earth == libre.mass_earth
+    assert impose.core_mass_fraction == libre.core_mass_fraction
+    assert impose.water_mass_fraction == libre.water_mass_fraction
+    assert impose.moon_mass_ratio == 0.0123
+    assert impose.spin_period_h == 5.0
+    assert impose.a_au == 1.0 and impose.eccentricity == 0.017

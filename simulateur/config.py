@@ -40,6 +40,10 @@ class SimConfig:
     # Surcharges optionnelles (None = émergent / aléatoire)
     obliquity_deg: Optional[float] = None
     water_mass_fraction: Optional[float] = None
+    moon_mass_ratio: Optional[float] = None    # masse de la lune / masse de la planète (0 = pas de lune)
+    day_length_h: Optional[float] = None       # durée du jour juste après le dernier impact géant [h]
+    final_orbit_au: Optional[float] = None     # demi-grand axe final de la planète [UA]
+    eccentricity: Optional[float] = None       # excentricité orbitale finale
 
     # Climat
     climate_iterations: int = 120

@@ -38,6 +38,12 @@ def build_parser():
     p.add_argument("--max-time", type=float, default=None, help="durée maximale (millions d'années)")
     p.add_argument("--water", type=float, default=None, help="fraction massique d'eau imposée (ex. 0.0005)")
     p.add_argument("--obliquity", type=float, default=None, help="obliquité imposée (degrés)")
+    p.add_argument("--moon", type=float, default=None,
+                   help="lune imposée : masse relative à la planète (Terre : 0.0123 ; 0 = pas de lune)")
+    p.add_argument("--day", type=float, default=None,
+                   help="durée du jour imposée juste après le dernier impact géant (heures)")
+    p.add_argument("--final-orbit", type=float, default=None, help="demi-grand axe final imposé (UA)")
+    p.add_argument("--eccentricity", type=float, default=None, help="excentricité orbitale imposée")
     p.add_argument("--embryos", type=int, default=None, help="nombre d'embryons planétaires")
     p.add_argument("--grid", type=str, default=None, help="résolution de la grille, ex. 48x96")
     p.add_argument("--out", type=str, default=None, help="dossier de sortie (défaut : sorties/planete_<graine>)")
@@ -108,6 +114,8 @@ def main(argv=None):
     else:
         over = dict(seed=args.seed, star_mass=args.star_mass, orbit_au=args.orbit, max_time_myr=args.max_time,
                     water_mass_fraction=args.water, obliquity_deg=args.obliquity, n_embryos=args.embryos,
+                    moon_mass_ratio=args.moon, day_length_h=args.day, final_orbit_au=args.final_orbit,
+                    eccentricity=args.eccentricity,
                     verbose=not args.quiet, max_minutes=args.duree_max, max_steps=args.pas_max)
         if args.grid:
             try:

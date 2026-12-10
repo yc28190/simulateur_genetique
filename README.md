@@ -85,6 +85,10 @@ python -m simulateur --seed 42 --preset rapide
 | `--max-time T` | durée maximale simulée, en millions d'années (14 000 par défaut) |
 | `--water F` | impose la fraction massique d'eau (par exemple 0.0005) |
 | `--obliquity D` | impose l'inclinaison de l'axe, en degrés |
+| `--moon F` | impose une lune de masse relative F (Terre : 0.0123 ; 0 = pas de lune) |
+| `--day H` | impose la durée du jour juste après le dernier impact géant, en heures |
+| `--final-orbit A` | impose le demi-grand axe final de la planète, en UA |
+| `--eccentricity E` | impose l'excentricité orbitale |
 | `--embryos N` | nombre d'embryons planétaires au départ de l'accrétion |
 | `--grid 48x96` | résolution de la grille de surface |
 | `--out DOSSIER` | dossier de sortie (par défaut `sorties/planete_<graine>`) |
