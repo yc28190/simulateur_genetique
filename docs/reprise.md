@@ -104,7 +104,7 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
     | 37 | 0,94 | 3,5 | jamais de glaciation globale après 120 Ma : ~0 °C pendant 3 Ga, 11 °C et 20 % de glace à la fin ; CH4 biologique ~10⁻⁴ bar ; continents sous 6 à 10 km d'eau ; vie dès 121 Ma, 30 741 espèces, pas d'O2 (88 min de calcul) |
     | 89 | 0,90 | 0,6 | trop sèche : vie apparue à 287 Ma, éteinte à 303 Ma |
     | 30 | 0,92 | 2,0 | boule de neige répétée ; arrêtée à 298 Ma (épisodes de 1000 ans au pas mensuel) |
-    | 101, 100, 137 | 0,93, 0,94, 0,91 | 0,9, 1,0, 3,7 | en cours au moment de la note |
+    | 101, 100, 137 | 0,93, 0,94, 0,91 | 0,9, 1,0, 3,7 | coupées par un redémarrage de la machine ; 100 et 101 relancées par tranches (`outils/lancer_par_tranches.sh`) |
 
     Film, planche et courbes de la graine 37 : `docs/film/analogue_terre_37*`. Constats : (a) le Soleil
     jeune (72 % de la luminosité actuelle) impose 0,1 à 0,3 bar de CO2 dans le modèle de climat (voir
@@ -286,5 +286,7 @@ Tableau produit par `python -m outils.resume_essais docs/essais_cols` :
 
 Le travail a été fait dans un conteneur en ligne : 4 cœurs Intel Xeon à 2,3 GHz, 15 Go de mémoire, pas de
 carte graphique. Ce conteneur a redémarré deux fois pendant des calculs longs (mesures de coût, prolongations,
-traçage de lignée perdus) : les calculs de plusieurs heures sont à faire sur une machine locale. Un essai de
+traçage de lignée perdus), puis une troisième fois pendant les analogues de la Terre : les calculs de
+plusieurs heures sont à faire sur une machine locale, ou par tranches avec `outils/lancer_par_tranches.sh`
+(état sauvegardé toutes les N minutes, écriture atomique ; relancer la même commande reprend). Un essai de
 1 Ga en taille `essai` prend 17 à 35 min par cœur ; une planète `complet`, 25 à 40 h estimées.

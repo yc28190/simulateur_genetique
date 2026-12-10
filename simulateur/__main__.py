@@ -69,8 +69,12 @@ def _save_state(sim, out):
     sim.log = None
     sim.chron.log = None
     try:
-        with open(p, "wb") as f:
+        # écriture dans un fichier temporaire puis renommage atomique : un arrêt brutal de la machine pendant
+        # l'écriture laisse intact l'état sauvegardé précédent
+        tmp = p + ".tmp"
+        with open(tmp, "wb") as f:
             pickle.dump(sim, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, p)
     finally:
         sim.log = log
         sim.chron.log = log

@@ -10,6 +10,7 @@
 | `python -m outils.resume_essais sorties/essais` | tableau récapitulatif (photosynthèse oxygénique, multicellularité, adhésine, organes, cols) |
 | `python -m outils.lignee sorties/essais/B5.pkl` | évolution d'une lignée qui porte un organe, de la première cellule à ses descendants : figure et récit |
 | `python -m outils.diag_organes sorties/essais/B5.pkl` | avantage sélectif qu'aurait chaque organe pour les lignées pluricellulaires et prédatrices |
+| `outils/lancer_par_tranches.sh sorties/terre_100 20 --seed 100 --preset rapide` | une planète par tranches de 20 min avec sauvegarde de l'état : après un redémarrage de la machine, relancer la même commande reprend à la dernière tranche |
 | `python -m outils.banc_cout --graine 2` | coût d'un pas stable de la biosphère seule (réglages `complet`) |
 | `python -m outils.cout_complet lancer --seed 1 --minutes 900` puis `analyser` | temps de calcul d'une vraie planète `complet`, par tranche de temps simulé, et extrapolation |
 
