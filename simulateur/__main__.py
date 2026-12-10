@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import pickle
 import sys
 import time
 
@@ -53,6 +52,9 @@ def build_parser():
                    help="suspend la simulation après N pas (reprise avec --continuer)")
     p.add_argument("--continuer", type=str, default=None, metavar="DOSSIER",
                    help="reprend la simulation suspendue sauvegardée dans DOSSIER")
+    p.add_argument("--points-reprise", type=float, default=None, metavar="MA",
+                   help="écrit un point de reprise tous les MA millions d'années (dossier reprises/) : la "
+                        "visionneuse y repart pour recalculer finement un passage")
     p.add_argument("--no-animation", action="store_true", help="ne pas produire le GIF animé")
     p.add_argument("--quiet", action="store_true", help="n'affiche que le résumé")
     return p
@@ -65,19 +67,7 @@ def _save_state(sim, out):
         if os.path.exists(p):
             os.remove(p)
         return None
-    log = sim.log
-    sim.log = None
-    sim.chron.log = None
-    try:
-        # écriture dans un fichier temporaire puis renommage atomique : un arrêt brutal de la machine pendant
-        # l'écriture laisse intact l'état sauvegardé précédent
-        tmp = p + ".tmp"
-        with open(tmp, "wb") as f:
-            pickle.dump(sim, f, protocol=pickle.HIGHEST_PROTOCOL)
-        os.replace(tmp, p)
-    finally:
-        sim.log = log
-        sim.chron.log = log
+    sim.dump(p)          # écriture atomique : un arrêt brutal pendant l'écriture laisse l'état précédent intact
     return p
 
 
@@ -104,8 +94,8 @@ def main(argv=None):
         if not os.path.exists(p):
             print(f"Aucune simulation suspendue dans {args.continuer} (fichier etat.pkl absent).", file=sys.stderr)
             return 2
-        with open(p, "rb") as f:
-            sim = pickle.load(f)
+        from .simulation import load_state
+        sim = load_state(p)
         if not args.quiet:
             sim.log = print
             sim.chron.log = print
@@ -119,7 +109,7 @@ def main(argv=None):
         over = dict(seed=args.seed, star_mass=args.star_mass, orbit_au=args.orbit, max_time_myr=args.max_time,
                     water_mass_fraction=args.water, obliquity_deg=args.obliquity, n_embryos=args.embryos,
                     moon_mass_ratio=args.moon, day_length_h=args.day, final_orbit_au=args.final_orbit,
-                    eccentricity=args.eccentricity,
+                    eccentricity=args.eccentricity, checkpoint_every_myr=args.points_reprise,
                     verbose=not args.quiet, max_minutes=args.duree_max, max_steps=args.pas_max)
         if args.grid:
             try:

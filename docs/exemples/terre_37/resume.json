@@ -1,0 +1,2353 @@
+{
+  "résumé": {
+    "planète": "Stamde",
+    "graine": 37,
+    "étoile": "Étoile de 1.00 M☉ : contraction jusqu'à 40 Myr, séquence principale 11.2 Gyr, géante rouge vers 12.57 Gyr, naine blanche à 12.70 Gyr.",
+    "masse (M⊕)": 0.936,
+    "rayon (km)": 6289,
+    "gravité (m/s²)": 9.43,
+    "orbite initiale (UA)": 1.0,
+    "excentricité": 0.017,
+    "journée initiale (h)": 5.0,
+    "obliquité initiale (°)": 23.4,
+    "lune (masse relative)": 0.0123,
+    "noyau (fraction de masse)": 0.31,
+    "eau initiale (océans terrestres)": 3.492,
+    "fin de l'accrétion (Ma)": 39.9,
+    "fin de la simulation": "4.60 Ga",
+    "destin": "La simulation s'arrête à 4.60 Ga : Stamde existe toujours.",
+    "durée de calcul (s)": 5261.2,
+    "température moyenne min/max (°C)": [
+      -22.1,
+      110.5
+    ],
+    "durée avec océans liquides (Ga)": 4.56,
+    "apparition de la vie": "121 Ma",
+    "espèces apparues": 30741,
+    "mutants tirés / établis": "71642824 / 252110",
+    "diversité maximale (espèces simultanées)": 102,
+    "grandes transitions": {
+      "pompe à protons lumineuse": "121 Ma",
+      "photosynthèse à l'hydrogène": "121 Ma",
+      "méthanogenèse": "121 Ma",
+      "méthanogenèse à partir de matière organique": "125 Ma",
+      "photosynthèse au fer": "125 Ma",
+      "ferri-réduction à l'hydrogène": "127 Ma",
+      "ferri-réduction": "127 Ma",
+      "multicellularité": "127 Ma",
+      "oxydation du méthane par le fer": "127 Ma",
+      "oxydation du sulfure par le fer": "129 Ma",
+      "photosynthèse au soufre": "129 Ma",
+      "fixation du carbone": "131 Ma",
+      "sulfato-réduction à l'hydrogène": "133 Ma",
+      "sulfato-réduction": "133 Ma",
+      "fermentation": "279 Ma",
+      "prédation": "281 Ma"
+    },
+    "horloge : pas par régime": "géologique, sans vie : 37 pas ; stable : 539 pas ; populations : 2578 pas ; individus : 1 pas",
+    "horloge : pas le plus court / le plus long": "1 jour / 10 Ma",
+    "épisodes rapides": 30,
+    "durée totale des épisodes (années)": 1902.8,
+    "générations par an (moyenne pendant les épisodes)": 4323.1
+  },
+  "configuration": {
+    "seed": 37,
+    "nlat": 32,
+    "nlon": 64,
+    "dt_myr": 10.0,
+    "dt_early_myr": 2.0,
+    "max_time_myr": 4600.0,
+    "star_mass": 1.0,
+    "orbit_au": 1.0,
+    "n_embryos": 24,
+    "accretion_inflation": 130.0,
+    "accretion_sim_years": 700.0,
+    "disk_mass_earth": null,
+    "obliquity_deg": 23.4,
+    "water_mass_fraction": null,
+    "moon_mass_ratio": 0.0123,
+    "day_length_h": 5.0,
+    "final_orbit_au": 1.0,
+    "eccentricity": 0.017,
+    "climate_iterations": 80,
+    "currents_every": 4,
+    "prebiotic_reactors": 3,
+    "prebiotic_steps": 10,
+    "max_strains": 160,
+    "bio_substep_myr": 1.0,
+    "mutants_per_myr": 20,
+    "mut_parents": 10,
+    "mut_cells": 6,
+    "stable_rounds": 20,
+    "max_minutes": null,
+    "max_steps": null,
+    "snapshot_every_myr": 500.0,
+    "film_every_myr": 10.0,
+    "output_dir": "sorties/terre_37",
+    "verbose": true
+  },
+  "événements": [
+    {
+      "time": 0.0,
+      "category": "étoile",
+      "message": "Naissance de l'étoile. Étoile de 1.00 M☉ : contraction jusqu'à 40 Myr, séquence principale 11.2 Gyr, géante rouge vers 12.57 Gyr, naine blanche à 12.70 Gyr.",
+      "importance": 1
+    },
+    {
+      "time": 0.3,
+      "category": "formation",
+      "message": "Le disque protoplanétaire contient 3.7 masses terrestres de roches ; 24 embryons planétaires s'y forment (2 riches en eau, venus d'au-delà de la ligne des glaces).",
+      "importance": 2
+    },
+    {
+      "time": 3.330582973075144,
+      "category": "formation",
+      "message": "Océan de magma global : la surface est à 2677 K sous une atmosphère de vapeur d'eau.",
+      "importance": 1
+    },
+    {
+      "time": 4.494674507965394,
+      "category": "formation",
+      "message": "La surface se fige : une croûte se forme après 1,2 million d'années d'océan de magma (manteau à 1850 K, 146 bar de vapeur).",
+      "importance": 1
+    },
+    {
+      "time": 4.496784060727039,
+      "category": "océan",
+      "message": "Premiers océans : la vapeur d'eau se condense ; des pluies torrentielles forment un océan chaud (294 °C).",
+      "importance": 1
+    },
+    {
+      "time": 5.185520766441184,
+      "category": "impact",
+      "message": "Impact géant : un embryon de 0.11 M⊕ percute la planète (0.26 M⊕) à 8.2 km/s ; 100 % du manteau fond, l'océan s'évapore.",
+      "importance": 1
+    },
+    {
+      "time": 6.159822250976728,
+      "category": "impact",
+      "message": "Impact géant : un embryon de 0.12 M⊕ percute la planète (0.16 M⊕) à 5.9 km/s ; 100 % du manteau fond.",
+      "importance": 1
+    },
+    {
+      "time": 6.863229354797919,
+      "category": "impact",
+      "message": "Impact géant : un embryon de 0.18 M⊕ percute la planète (0.39 M⊕) à 7.3 km/s ; 100 % du manteau fond.",
+      "importance": 1
+    },
+    {
+      "time": 8.388951954198152,
+      "category": "formation",
+      "message": "La surface se fige : une croûte se forme après 3,2 millions d'années d'océan de magma (manteau à 1850 K, 602 bar de vapeur).",
+      "importance": 2
+    },
+    {
+      "time": 12.49507761554904,
+      "category": "impact",
+      "message": "Impact géant : un embryon de 0.28 M⊕ percute la planète (0.57 M⊕) à 8.4 km/s ; 100 % du manteau fond, l'océan s'évapore.",
+      "importance": 1
+    },
+    {
+      "time": 14.128853823934948,
+      "category": "formation",
+      "message": "La surface se fige : une croûte se forme après 1,6 million d'années d'océan de magma (manteau à 1850 K, 822 bar de vapeur).",
+      "importance": 2
+    },
+    {
+      "time": 39.640202396983405,
+      "category": "étoile",
+      "message": "L'étoile atteint la séquence principale : la fusion de l'hydrogène s'allume dans son cœur ; sa contraction s'arrête et elle devient stable pour des milliards d'années.",
+      "importance": 1
+    },
+    {
+      "time": 42.89952827810727,
+      "category": "formation",
+      "message": "Le dernier impact géant éjecte un disque de débris qui s'agglomère en une lune de 1.2 % de la masse de la planète : elle stabilisera l'axe de rotation.",
+      "importance": 1
+    },
+    {
+      "time": 42.89952827810727,
+      "category": "formation",
+      "message": "7 autre(s) planète(s) rocheuse(s) dans le système : 0.94 M⊕ à 0.66 UA, 0.54 M⊕ à 1.38 UA, 0.39 M⊕ à 0.49 UA, 0.31 M⊕ à 0.53 UA.",
+      "importance": 3
+    },
+    {
+      "time": 42.89952827810727,
+      "category": "formation",
+      "message": "Différenciation : un noyau de fer de 31 % de la masse se sépare du manteau (rayon 3500 km).",
+      "importance": 2
+    },
+    {
+      "time": 42.899528278107276,
+      "category": "impact",
+      "message": "Impact géant : un embryon de 0.09 M⊕ percute la planète (0.85 M⊕) à 9.1 km/s ; 74 % du manteau fond, l'océan s'évapore.",
+      "importance": 1
+    },
+    {
+      "time": 42.899529278107266,
+      "category": "formation",
+      "message": "Fin de l'accrétion (18 collisions) : Stamde pèse 0.94 M⊕, orbite à 1.00 UA (e = 0.017), journée de 5.0 h, obliquité 23°, eau = 0.089 % de la masse.",
+      "importance": 1
+    },
+    {
+      "time": 44.72427734628425,
+      "category": "formation",
+      "message": "La surface se fige : une croûte se forme après 1,8 million d'années d'océan de magma (manteau à 1850 K, 838 bar de vapeur).",
+      "importance": 2
+    },
+    {
+      "time": 44.73574200280047,
+      "category": "atmosphère",
+      "message": "Pendant la naissance de la planète, 0.48 océan(s) terrestre(s) d'eau se sont échappés dans l'espace.",
+      "importance": 2
+    },
+    {
+      "time": 44.73574200280047,
+      "category": "formation",
+      "message": "La planète est formée : rayon 6289 km, gravité 9.43 m/s², manteau à 1850 K ; la géologie, le climat et la chimie prennent le relais.",
+      "importance": 2
+    },
+    {
+      "time": 46.73574200280047,
+      "category": "intérieur",
+      "message": "La convection du noyau de fer allume une dynamo : un champ magnétique protège l'atmosphère du vent stellaire.",
+      "importance": 1
+    },
+    {
+      "time": 46.73574200280047,
+      "category": "climat",
+      "message": "Océan chaud sous une atmosphère épaisse de CO2 (110 °C).",
+      "importance": 2
+    },
+    {
+      "time": 50.73574200280047,
+      "category": "impact",
+      "message": "Un astéroïde de 91 km percute la planète (cratère de 463 km, 1.6e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 54.73574200280047,
+      "category": "impact",
+      "message": "Un astéroïde de 42 km percute la planète (cratère de 239 km, 3.4e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 54.73574200280047,
+      "category": "impact",
+      "message": "Un astéroïde de 51 km percute la planète (cratère de 285 km, 6.7e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 54.73574200280047,
+      "category": "impact",
+      "message": "Un astéroïde de 51 km percute la planète (cratère de 285 km, 5.1e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 54.73574200280047,
+      "category": "climat",
+      "message": "L'altération des roches a retiré le CO2 : le climat devient tempéré (39 °C).",
+      "importance": 2
+    },
+    {
+      "time": 58.73574200280047,
+      "category": "impact",
+      "message": "Un astéroïde de 60 km percute la planète (cratère de 323 km, 1.0e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 58.73574200280047,
+      "category": "impact",
+      "message": "Une comète de 44 km percute la planète (cratère de 249 km, 2.0e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 60.73574200280047,
+      "category": "impact",
+      "message": "Une comète de 69 km percute la planète (cratère de 364 km, 1.2e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 60.73574200280047,
+      "category": "impact",
+      "message": "Un astéroïde de 47 km percute la planète (cratère de 263 km, 6.4e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 62.73574200280047,
+      "category": "impact",
+      "message": "Un astéroïde de 51 km percute la planète (cratère de 283 km, 3.9e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 66.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 45 km percute la planète (cratère de 253 km, 3.1e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 68.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 51 km percute la planète (cratère de 285 km, 9.1e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 68.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 42 km percute la planète (cratère de 240 km, 4.1e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 72.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 41 km percute la planète (cratère de 236 km, 3.2e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 72.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 41 km percute la planète (cratère de 237 km, 2.3e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 72.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 100 km percute la planète (cratère de 500 km, 1.9e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 74.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 54 km percute la planète (cratère de 297 km, 9.3e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 74.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 41 km percute la planète (cratère de 234 km, 4.5e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 76.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 44 km percute la planète (cratère de 248 km, 5.9e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 78.73574200280046,
+      "category": "tectonique",
+      "message": "Les premiers continents (croûte granitique légère) émergent au-dessus des arcs volcaniques.",
+      "importance": 1
+    },
+    {
+      "time": 80.73574200280046,
+      "category": "chimie",
+      "message": "Premières vésicules : des molécules amphiphiles s'assemblent en petites bulles dans une source hydrothermale sous-marine.",
+      "importance": 2
+    },
+    {
+      "time": 82.73574200280046,
+      "category": "impact",
+      "message": "Une comète de 85 km percute la planète (cratère de 437 km, 1.3e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 82.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 54 km percute la planète (cratère de 298 km, 6.7e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 82.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 172 km percute la planète (cratère de 793 km, 1.7e+27 J).",
+      "importance": 1
+    },
+    {
+      "time": 82.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 49 km percute la planète (cratère de 273 km, 6.4e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 86.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 60 km percute la planète (cratère de 323 km, 1.4e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 88.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 83 km percute la planète (cratère de 428 km, 3.6e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 88.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 64 km percute la planète (cratère de 344 km, 7.4e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 100.73574200280046,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 100.73574200280046,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 100.73574200280046,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-8°, 183°) : 1.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 104.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 115 km percute la planète (cratère de 564 km, 3.2e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 106.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 46 km percute la planète (cratère de 258 km, 4.6e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 110.73574200280046,
+      "category": "impact",
+      "message": "Une comète de 62 km percute la planète (cratère de 333 km, 5.1e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 110.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 69 km percute la planète (cratère de 367 km, 2.0e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 116.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 77 km percute la planète (cratère de 402 km, 9.4e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 120.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 43 km percute la planète (cratère de 247 km, 2.0e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 120.73574200280046,
+      "category": "impact",
+      "message": "Un astéroïde de 47 km percute la planète (cratère de 262 km, 3.1e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 120.73574200280046,
+      "category": "vie",
+      "message": "APPARITION DE LA VIE dans une source hydrothermale sous-marine (8°, 329°, 54 °C) : un réseau autocatalytique de 6 réactions (polymères ABBB, BBAA, BABA…) s'enferme dans une vésicule et se divise. Premier être vivant : Vaelococcus assimilans.",
+      "importance": 1
+    },
+    {
+      "time": 120.73574200280046,
+      "category": "vie",
+      "message": "Premières heures, cellule par cellule : Au bout de 18 h, la population compte 4209 cellules de 1 génotypes, issues de 4390 divisions ; 0 mutations sont apparues. On passe au suivi par populations.",
+      "importance": 2
+    },
+    {
+      "time": 120.73574200280046,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 1, apparition de la vie) : la planète est suivie jour après jour.",
+      "importance": 2
+    },
+    {
+      "time": 120.73574575553832,
+      "category": "évolution",
+      "message": "[épisode 1, an 4, novembre] Nouveau métabolisme — pompe à protons lumineuse : une lignée de Theithoderma terrestris (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il pompe des protons avec la lumière (énergie sans fixation du carbone).",
+      "importance": 1
+    },
+    {
+      "time": 120.73574575553832,
+      "category": "évolution",
+      "message": "[épisode 1, an 4, novembre] Nouveau métabolisme — photosynthèse à l'hydrogène : Theithoderma terrestris capte la lumière et prend ses électrons à l'hydrogène.",
+      "importance": 1
+    },
+    {
+      "time": 120.73574608887165,
+      "category": "évolution",
+      "message": "[épisode 1, an 5, mars] Nouveau métabolisme — méthanogenèse : une lignée de Sexxoococcus terrestris (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énergie de l'hydrogène, en cédant ses électrons au CO2 (réduit en méthane) (0.17 V par électron).",
+      "importance": 1
+    },
+    {
+      "time": 120.73581225553832,
+      "category": "horloge",
+      "message": "Fin de l'épisode 1 après 70.3 ans (la situation est redevenue stable) : 157 pas, de 1 jour à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 122.73581225553832,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 22 km) : 69 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 124.73581225553832,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 37 km) : 89 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 124.73581225553832,
+      "category": "évolution",
+      "message": "Nouveau métabolisme — méthanogenèse à partir de matière organique : une lignée de Rythium hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énergie de la matière organique, en cédant ses électrons au CO2 (réduit en méthane) (0.19 V par électron).",
+      "importance": 1
+    },
+    {
+      "time": 124.73581225553832,
+      "category": "évolution",
+      "message": "Nouveau métabolisme — photosynthèse au fer : une lignée de Stylfuia hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il capte la lumière et prend ses électrons au fer ferreux.",
+      "importance": 1
+    },
+    {
+      "time": 124.73581225553832,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 2, innovation : nouveau métabolisme — méthanogenèse à partir de matière organique) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 124.73587558887165,
+      "category": "horloge",
+      "message": "Fin de l'épisode 2 après 63.3 ans (la situation est redevenue stable) : 84 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 126.73587558887165,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 26 km) : 86 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 126.73587558887165,
+      "category": "évolution",
+      "message": "Nouveau métabolisme — ferri-réduction à l'hydrogène : une lignée de Saskeiomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énergie de l'hydrogène, en cédant ses électrons au fer ferrique (0.41 V par électron).",
+      "importance": 1
+    },
+    {
+      "time": 126.73587558887165,
+      "category": "évolution",
+      "message": "Nouveau métabolisme — ferri-réduction : une lignée de Saskeiomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énergie de la matière organique, en cédant ses électrons au fer ferrique (0.43 V par électron).",
+      "importance": 1
+    },
+    {
+      "time": 126.73587558887165,
+      "category": "évolution",
+      "message": "Multicellularité : chez Saskeiomyces hydrogenophototropha, les cellules filles restent attachées après la division ; ses organismes comptent 147 cellules.",
+      "importance": 1
+    },
+    {
+      "time": 126.73587558887165,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 3, innovation : nouveau métabolisme — ferri-réduction à l'hydrogène) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 126.73587883887166,
+      "category": "évolution",
+      "message": "[épisode 3, an 4, mai] Nouveau métabolisme — oxydation du méthane par le fer : une lignée de Saskeiomyces hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énergie du méthane, en cédant ses électrons au fer ferrique (0.24 V par électron).",
+      "importance": 1
+    },
+    {
+      "time": 126.73593800553832,
+      "category": "horloge",
+      "message": "Fin de l'épisode 3 après 62.4 ans (la situation est redevenue stable) : 73 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 128.73593800553832,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 18 km) : 53 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 128.73593800553832,
+      "category": "évolution",
+      "message": "Nouveau métabolisme — oxydation du sulfure par le fer : une lignée de Glaenococcus hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énergie du sulfure, en cédant ses électrons au fer ferrique (0.22 V par électron).",
+      "importance": 1
+    },
+    {
+      "time": 128.73593800553832,
+      "category": "évolution",
+      "message": "Nouveau métabolisme — photosynthèse au soufre : une lignée de Glaenococcus hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il capte la lumière et prend ses électrons au sulfure.",
+      "importance": 1
+    },
+    {
+      "time": 128.73593800553832,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 4, innovation : nouveau métabolisme — oxydation du sulfure par le fer) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 128.736000422205,
+      "category": "horloge",
+      "message": "Fin de l'épisode 4 après 62.4 ans (la situation est redevenue stable) : 73 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 130.736000422205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 35 km) : 85 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 130.736000422205,
+      "category": "évolution",
+      "message": "Fixation du carbone : Tuthshysus hydrogenophototropha fabrique sa propre matière organique à partir du CO2.",
+      "importance": 1
+    },
+    {
+      "time": 130.736000422205,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 5, impact d'un bolide de 17 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 130.73606475553834,
+      "category": "horloge",
+      "message": "Fin de l'épisode 5 après 64.3 ans (la situation est redevenue stable) : 85 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 132.73606475553834,
+      "category": "impact",
+      "message": "Un astéroïde de 42 km percute la planète (cratère de 240 km, 3.3e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 132.73606475553834,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 42 km) : 90 % de la biomasse périt, 4 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 132.73606475553834,
+      "category": "impact",
+      "message": "Un astéroïde de 57 km percute la planète (cratère de 311 km, 6.4e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 132.73606475553834,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 57 km) : 89 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 132.73606475553834,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 30 km) : 87 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 132.73606475553834,
+      "category": "évolution",
+      "message": "Nouveau métabolisme — sulfato-réduction à l'hydrogène : une lignée de Krenobacter hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énergie de l'hydrogène, en cédant ses électrons au sulfate (0.19 V par électron).",
+      "importance": 1
+    },
+    {
+      "time": 132.73606475553834,
+      "category": "évolution",
+      "message": "Nouveau métabolisme — sulfato-réduction : une lignée de Krenobacter hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il tire son énergie de la matière organique, en cédant ses électrons au sulfate (0.21 V par électron).",
+      "importance": 1
+    },
+    {
+      "time": 132.73606475553834,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 6, innovation : nouveau métabolisme — sulfato-réduction à l'hydrogène) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 132.736128672205,
+      "category": "horloge",
+      "message": "Fin de l'épisode 6 après 63.9 ans (la situation est redevenue stable) : 80 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 134.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 26 km) : 68 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 134.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 16 km) : 18 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 134.736128672205,
+      "category": "impact",
+      "message": "Un astéroïde de 65 km percute la planète (cratère de 350 km, 5.8e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 134.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 65 km) : 89 % de la biomasse périt, 3 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 138.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 17 km) : 49 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 140.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 28 km) : 86 % de la biomasse périt, 2 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 146.736128672205,
+      "category": "impact",
+      "message": "Un astéroïde de 46 km percute la planète (cratère de 257 km, 5.9e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 146.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 46 km) : 91 % de la biomasse périt, 10 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 150.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 37 km) : 91 % de la biomasse périt, 16 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 150.736128672205,
+      "category": "impact",
+      "message": "Un astéroïde de 58 km percute la planète (cratère de 313 km, 1.1e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 150.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 58 km) : 90 % de la biomasse périt, 8 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 154.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 23 km) : 73 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 156.736128672205,
+      "category": "impact",
+      "message": "Un astéroïde de 54 km percute la planète (cratère de 295 km, 5.1e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 156.736128672205,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 54 km) : 91 % de la biomasse périt, 14 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 160.736128672205,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 160.736128672205,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 160.736128672205,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 7, impact d'un bolide de 21 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 160.73619175553836,
+      "category": "horloge",
+      "message": "Fin de l'épisode 7 après 63.1 ans (la situation est redevenue stable) : 81 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 162.73619175553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 28 km) : 86 % de la biomasse périt, 3 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 162.73619175553836,
+      "category": "impact",
+      "message": "Un astéroïde de 47 km percute la planète (cratère de 265 km, 2.2e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 162.73619175553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 47 km) : 89 % de la biomasse périt, 5 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 164.73619175553836,
+      "category": "impact",
+      "message": "Un astéroïde de 44 km percute la planète (cratère de 248 km, 5.2e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 164.73619175553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 44 km) : 90 % de la biomasse périt, 11 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 168.73619175553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 31 km) : 90 % de la biomasse périt, 10 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 168.73619175553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 29 km) : 85 % de la biomasse périt, 2 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 172.73619175553836,
+      "category": "impact",
+      "message": "Un astéroïde de 44 km percute la planète (cratère de 248 km, 3.5e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 172.73619175553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 44 km) : 90 % de la biomasse périt, 15 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 174.73619175553836,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 8, impact d'un bolide de 21 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 174.73625825553836,
+      "category": "horloge",
+      "message": "Fin de l'épisode 8 après 66.5 ans (la situation est redevenue stable) : 99 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 176.73625825553836,
+      "category": "impact",
+      "message": "Un astéroïde de 68 km percute la planète (cratère de 359 km, 1.2e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 176.73625825553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 68 km) : 89 % de la biomasse périt, 3 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 184.73625825553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 36 km) : 88 % de la biomasse périt, 3 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 194.73625825553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 18 km) : 40 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 204.73625825553836,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 34 km) : 78 % de la biomasse périt, 2 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 208.73625825553836,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 9, impact d'un bolide de 20 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 208.73632242220503,
+      "category": "horloge",
+      "message": "Fin de l'épisode 9 après 64.2 ans (la situation est redevenue stable) : 94 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 210.73632242220503,
+      "category": "impact",
+      "message": "Un astéroïde de 41 km percute la planète (cratère de 233 km, 2.2e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 210.73632242220503,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 41 km) : 90 % de la biomasse périt, 7 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 210.73632242220503,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 40 km) : 87 % de la biomasse périt, 2 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 212.73632242220503,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 37 km) : 90 % de la biomasse périt, 6 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 218.73632242220503,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 22 km) : 79 % de la biomasse périt, 2 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 224.73632242220503,
+      "category": "impact",
+      "message": "Un astéroïde de 73 km percute la planète (cratère de 382 km, 2.7e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 224.73632242220503,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 73 km) : 90 % de la biomasse périt, 12 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 224.73632242220503,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 10, impact d'un bolide de 73 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 224.73638592220505,
+      "category": "horloge",
+      "message": "Fin de l'épisode 10 après 63.5 ans (la situation est redevenue stable) : 100 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 226.73638592220505,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 226.73638592220505,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 226.73638592220505,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (14°, 307°) : 1.6e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 228.73638592220505,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 35 km) : 91 % de la biomasse périt, 10 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 230.73638592220505,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 39 km) : 90 % de la biomasse périt, 9 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 238.73638592220505,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 11, impact d'un bolide de 18 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 238.7364485055384,
+      "category": "horloge",
+      "message": "Fin de l'épisode 11 après 62.6 ans (la situation est redevenue stable) : 86 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 242.7364485055384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 31 km) : 89 % de la biomasse périt, 4 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 246.7364485055384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 32 km) : 91 % de la biomasse périt, 16 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 252.7364485055384,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 12, impact d'un bolide de 26 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 252.7365150055384,
+      "category": "horloge",
+      "message": "Fin de l'épisode 12 après 66.5 ans (la situation est redevenue stable) : 111 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 258.7365150055384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (20°, 200°) : 3.9e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 266.7365150055384,
+      "category": "impact",
+      "message": "Un astéroïde de 67 km percute la planète (cratère de 357 km, 7.3e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 266.7365150055384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 67 km) : 91 % de la biomasse périt, 14 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 266.7365150055384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 28 km) : 86 % de la biomasse périt, 3 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 266.7365150055384,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 13, impact d'un bolide de 28 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 266.7365796722051,
+      "category": "horloge",
+      "message": "Fin de l'épisode 13 après 64.7 ans (la situation est redevenue stable) : 89 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 268.7365796722051,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 19 km) : 39 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 274.7365796722051,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 25 km) : 70 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 276.7365796722051,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 23 km) : 80 % de la biomasse périt, 5 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 276.7365796722051,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 14, impact d'un bolide de 18 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 276.7366419222051,
+      "category": "horloge",
+      "message": "Fin de l'épisode 14 après 62.2 ans (la situation est redevenue stable) : 71 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 278.7366419222051,
+      "category": "évolution",
+      "message": "Nouveau métabolisme — fermentation : une lignée de Tryxmetha hydrogenophototropha (photosynthèse à l'hydrogène) acquiert ce métabolisme d'appoint ; il fermente la matière organique (en méthane et CO2).",
+      "importance": 1
+    },
+    {
+      "time": 278.7366419222051,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 15, innovation : nouveau métabolisme — fermentation) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 278.7367063388717,
+      "category": "horloge",
+      "message": "Fin de l'épisode 15 après 64.4 ans (la situation est redevenue stable) : 86 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 280.7367063388717,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 13 km) : 11 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 280.7367063388717,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 15 km) : 14 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 280.7367063388717,
+      "category": "évolution",
+      "message": "Prédation : Thamkiococcus hydrogenophototropha englobe d'autres cellules pour s'en nourrir (phagocytose) ; il mesure 12 µm.",
+      "importance": 1
+    },
+    {
+      "time": 280.7367063388717,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 16, innovation : prédation) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 280.7367707555384,
+      "category": "horloge",
+      "message": "Fin de l'épisode 16 après 64.4 ans (la situation est redevenue stable) : 86 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 294.7367707555384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 12 km) : 21 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 298.7367707555384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 36 km) : 90 % de la biomasse périt, 29 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 298.7367707555384,
+      "category": "impact",
+      "message": "Une comète de 63 km percute la planète (cratère de 340 km, 1.2e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 298.7367707555384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 63 km) : 90 % de la biomasse périt, 13 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 302.7367707555384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 39 km) : 90 % de la biomasse périt, 21 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 310.7367707555384,
+      "category": "impact",
+      "message": "Un astéroïde de 146 km percute la planète (cratère de 691 km, 9.2e+26 J).",
+      "importance": 2
+    },
+    {
+      "time": 310.7367707555384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 146 km) : 90 % de la biomasse périt, 22 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 316.7367707555384,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 17, impact d'un bolide de 20 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 316.7368340888717,
+      "category": "horloge",
+      "message": "Fin de l'épisode 17 après 63.3 ans (la situation est redevenue stable) : 84 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 338.7368340888717,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 18, impact d'un bolide de 23 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 338.7368987555384,
+      "category": "horloge",
+      "message": "Fin de l'épisode 18 après 64.7 ans (la situation est redevenue stable) : 77 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 342.7368987555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (8°, 307°) : 2.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 354.7368987555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (37°, 104°) : 3.2e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 364.7368987555384,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 19, changement climatique brutal) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 364.7369543388717,
+      "category": "horloge",
+      "message": "Fin de l'épisode 19 après 55.6 ans (la situation est redevenue stable) : 45 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 374.7369543388717,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 374.7369543388717,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 14 km) : 20 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 374.7369543388717,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (20°, 93°) : 3.3e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 384.7369543388717,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 414.7369543388717,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 30 km) : 89 % de la biomasse périt, 9 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 414.7369543388717,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 20, impact d'un bolide de 30 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 414.7370110055384,
+      "category": "horloge",
+      "message": "Fin de l'épisode 20 après 56.7 ans (la situation est redevenue stable) : 48 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 424.7370110055384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 17 km) : 56 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 424.7370110055384,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 21, impact d'un bolide de 17 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 424.73706900553844,
+      "category": "horloge",
+      "message": "Fin de l'épisode 21 après 58.0 ans (la situation est redevenue stable) : 64 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 434.73706900553844,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (3°, 352°) : 3.6e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 444.73706900553844,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 444.73706900553844,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 444.73706900553844,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (3°, 312°) : 1.2e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 464.73706900553844,
+      "category": "impact",
+      "message": "Un astéroïde de 41 km percute la planète (cratère de 237 km, 2.0e+25 J).",
+      "importance": 2
+    },
+    {
+      "time": 464.73706900553844,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 41 km) : 90 % de la biomasse périt, 11 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 484.73706900553844,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 30 km) : 86 % de la biomasse périt, 3 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 484.73706900553844,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 22, impact d'un bolide de 30 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 484.73713108887176,
+      "category": "horloge",
+      "message": "Fin de l'épisode 22 après 62.1 ans (la situation est redevenue stable) : 80 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 494.73713108887176,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 17 km) : 17 % de la biomasse périt, 2 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 504.73713108887176,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 504.73713108887176,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 544.7371310888718,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (8°, 318°) : 2.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 554.7371310888718,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 23, changement climatique brutal) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 554.7371932555385,
+      "category": "horloge",
+      "message": "Fin de l'épisode 23 après 62.2 ans (la situation est redevenue stable) : 92 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 564.7371932555385,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 564.7371932555385,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 634.7371932555385,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 644.7371932555385,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 644.7371932555385,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (48°, 346°) : 1.5e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 694.7371932555385,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 694.7371932555385,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 24, changement climatique brutal) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 694.7372559222051,
+      "category": "horloge",
+      "message": "Fin de l'épisode 24 après 62.7 ans (la situation est redevenue stable) : 76 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 714.7372559222051,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 744.7372559222051,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (25°, 278°) : 1.3e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 774.7372559222051,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 774.7372559222051,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 844.7372559222051,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 844.7372559222051,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-42°, 233°) : 1.2e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 864.7372559222051,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 904.7372559222051,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 924.7372559222051,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 964.7372559222051,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 964.7372559222051,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sur les terres (48°, 155°) : 1.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 1014.7372559222051,
+      "category": "intérieur",
+      "message": "Régime géodynamique : mobile.",
+      "importance": 1
+    },
+    {
+      "time": 1074.7372559222051,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1074.7372559222051,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (48°, 194°) : 1.7e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 1084.7372559222051,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1134.7372559222051,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 25, changement climatique brutal) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 1134.737262422205,
+      "category": "volcanisme",
+      "message": "[épisode 25, an 7, août] Éruption explosive d'indice 7 (comparable au Tambora) : un voile d'aérosols soufrés assombrit le ciel pendant quelques années.",
+      "importance": 2
+    },
+    {
+      "time": 1134.7373322555384,
+      "category": "horloge",
+      "message": "Fin de l'épisode 25 après 76.3 ans (la situation est redevenue stable) : 150 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 1184.7373322555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1184.7373322555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-37°, 70°) : 2.2e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 1194.7373322555384,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1204.7373322555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (31°, 323°) : 3.3e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 1244.7373322555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1254.7373322555384,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1284.7373322555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-31°, 70°) : 2.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 1334.7373322555384,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1334.7373322555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1334.7373322555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-14°, 110°) : 3.8e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 1374.7373322555384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 19 km) : 64 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 1374.7373322555384,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 26, impact d'un bolide de 19 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 1374.7374002555384,
+      "category": "horloge",
+      "message": "Fin de l'épisode 26 après 68.0 ans (la situation est redevenue stable) : 82 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 1394.7374002555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (25°, 205°) : 2.4e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 1414.7374002555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1424.7374002555384,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1474.7374002555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1534.7374002555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1534.7374002555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-31°, 59°) : 2.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 1564.7374002555384,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1604.7374002555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1624.7374002555384,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1634.7374002555384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 17 km) : 22 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 1654.7374002555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (65°, 250°) : 2.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 1674.7374002555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (42°, 160°) : 3.3e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 1694.7374002555384,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1694.7374002555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1694.7374002555384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 16 km) : 38 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 1754.7374002555384,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1754.7374002555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1754.7374002555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-8°, 340°) : 9.8e+05 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 1784.7374002555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-14°, 211°) : 3.7e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 1794.7374002555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (76°, 172°) : 3.4e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 1814.7374002555384,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 1814.7374002555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1854.7374002555384,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (8°, 25°) : 2.8e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 1884.7374002555384,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1934.7374002555384,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 19 km) : 51 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 1934.7374002555384,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 27, impact d'un bolide de 19 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 1934.7374643388719,
+      "category": "horloge",
+      "message": "Fin de l'épisode 27 après 64.1 ans (la situation est redevenue stable) : 82 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 1964.7374643388719,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 1964.7374643388719,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (8°, 20°) : 2.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 2034.7374643388719,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2074.737464338872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-37°, 93°) : 2.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 2104.737464338872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2114.737464338872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (20°, 20°) : 3.4e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 2154.737464338872,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2164.737464338872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2174.737464338872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (14°, 20°) : 2.9e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 2224.737464338872,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2224.737464338872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2234.737464338872,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 36 km) : 89 % de la biomasse périt, 17 espèce(s) disparaissent.",
+      "importance": 2
+    },
+    {
+      "time": 2234.737464338872,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 28, impact d'un bolide de 36 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 2234.737528005539,
+      "category": "horloge",
+      "message": "Fin de l'épisode 28 après 63.7 ans (la situation est redevenue stable) : 88 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 2254.737528005539,
+      "category": "extinction",
+      "message": "Hiver d'impact (bolide de 13 km) : 8 % de la biomasse périt, 1 espèce(s) disparaissent.",
+      "importance": 3
+    },
+    {
+      "time": 2284.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2284.737528005539,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-82°, 65°) : 6.7e+05 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 2294.737528005539,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2364.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2414.737528005539,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (37°, 194°) : 2.7e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 2424.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2434.737528005539,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-31°, 233°) : 3.9e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 2454.737528005539,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2484.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2534.737528005539,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2534.737528005539,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (37°, 335°) : 1.2e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 2554.737528005539,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (3°, 188°) : 3.3e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 2564.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2594.737528005539,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2634.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2634.737528005539,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-87°, 318°) : 2.2e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 2654.737528005539,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2664.737528005539,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-14°, 250°) : 3.4e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 2704.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2744.737528005539,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2744.737528005539,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (87°, 76°) : 1.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 2764.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2814.737528005539,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2824.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2874.737528005539,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2874.737528005539,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (53°, 262°) : 1.3e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 2934.737528005539,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 2934.737528005539,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 2974.737528005539,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 29, impact d'un bolide de 18 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 2974.737590422206,
+      "category": "horloge",
+      "message": "Fin de l'épisode 29 après 62.4 ans (la situation est redevenue stable) : 85 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 3024.737590422206,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3024.737590422206,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-14°, 76°) : 2.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 3034.737590422206,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 3154.737590422206,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3154.737590422206,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (25°, 132°) : 2.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 3214.737590422206,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3214.737590422206,
+      "category": "horloge",
+      "message": "Le temps ralentit (épisode 30, impact d'un bolide de 17 km) : la planète est suivie mois après mois.",
+      "importance": 2
+    },
+    {
+      "time": 3214.7376448388723,
+      "category": "horloge",
+      "message": "Fin de l'épisode 30 après 54.4 ans (la situation est redevenue stable) : 71 pas, de 1 mois à 10 ans. Le temps accélère de nouveau.",
+      "importance": 2
+    },
+    {
+      "time": 3244.7376448388723,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 3284.7376448388723,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3284.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (14°, 104°) : 2.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 3304.7376448388723,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 3374.7376448388723,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 3374.7376448388723,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3384.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (14°, 98°) : 1.5e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 3554.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (14°, 20°) : 9.8e+05 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 3584.7376448388723,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3654.7376448388723,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3654.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (42°, 256°) : 2.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 3674.7376448388723,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 3684.7376448388723,
+      "category": "intérieur",
+      "message": "Le centre du noyau commence à cristalliser : naissance de la graine solide (la chaleur latente relance la dynamo).",
+      "importance": 2
+    },
+    {
+      "time": 3704.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (37°, 329°) : 3.4e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 3734.7376448388723,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3774.7376448388723,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 3784.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (48°, 256°) : 2.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 3804.7376448388723,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3864.7376448388723,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 3864.7376448388723,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3894.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (14°, 31°) : 2.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 3934.7376448388723,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 3974.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-3°, 65°) : 3.2e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 3994.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (59°, 53°) : 3.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 4024.7376448388723,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 4034.7376448388723,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 4034.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (8°, 318°) : 3.5e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 4034.7376448388723,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (70°, 256°) : 2.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 4104.737644838872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 4134.737644838872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (25°, 290°) : 7.4e+05 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 4204.737644838872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 4244.737644838872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (48°, 307°) : 2.1e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 4274.737644838872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 4314.737644838872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (87°, 222°) : 3.6e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 4334.737644838872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (-14°, 194°) : 3.3e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 2
+    },
+    {
+      "time": 4344.737644838872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 4344.737644838872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (87°, 217°) : 2.5e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 4414.737644838872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 4454.737644838872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (82°, 222°) : 2.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 4474.737644838872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 4484.737644838872,
+      "category": "tectonique",
+      "message": "Collision continentale : deux plaques se soudent et une chaîne de montagnes s'élève.",
+      "importance": 3
+    },
+    {
+      "time": 4534.737644838872,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 4554.737644838872,
+      "category": "volcanisme",
+      "message": "Grande province magmatique sous la mer (65°, 233°) : 2.0e+06 km³ de lave en quelques millions d'années, avec d'énormes émissions de CO2.",
+      "importance": 3
+    },
+    {
+      "time": 4600.0,
+      "category": "tectonique",
+      "message": "Un rift déchire une plaque continentale : un nouvel océan commence à s'ouvrir.",
+      "importance": 3
+    },
+    {
+      "time": 4600.0,
+      "category": "fin",
+      "message": "La simulation s'arrête à 4.60 Ga : Stamde existe toujours.",
+      "importance": 1
+    }
+  ]
+}

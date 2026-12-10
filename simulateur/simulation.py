@@ -21,6 +21,10 @@ l'étoile.
 
 from __future__ import annotations
 
+import copy
+import gzip
+import os
+import pickle
 import signal
 import threading
 import time
@@ -108,6 +112,14 @@ class SimulationResult:
     birth_end: float | None = None                     # fin de la naissance de la planète (birth.py) [Ma]
 
 
+def load_state(path) -> "Simulation":
+    """Relit un état écrit par ``Simulation.dump`` (compressé ou non)."""
+    with open(path, "rb") as f:
+        magic = f.read(2)
+    with (gzip.open(path, "rb") if magic == b"\x1f\x8b" else open(path, "rb")) as f:
+        return pickle.load(f)
+
+
 class Simulation:
     def __init__(self, cfg: SimConfig, log=None):
         self.cfg = cfg
@@ -192,6 +204,9 @@ class Simulation:
         self.bulk = bulk
         # naissance pas à pas : impacts géants datés, océan de magma, atmosphère de vapeur, pluie (birth.py) ;
         # elle remplace l'estimation de la durée de l'océan de magma et le partage de l'eau faits par form_planet
+        # entrées de la naissance, gardées telles quelles : la visionneuse peut la recalculer plus finement
+        # (affinage.py), à l'identique puisqu'elle ne tire aucun nombre aléatoire
+        self._birth_inputs = (copy.deepcopy(bulk), float(t_acc))
         birth = simulate_birth(acc, bulk, star, t_acc)
         self.birth = birth
         bulk.water_surface_kg = birth.water_surface_kg
@@ -261,10 +276,14 @@ class Simulation:
         surface, océan global, nuages de la condensation), aux instants calculés par birth.py."""
         if not float(getattr(self.cfg, "film_every_myr", 0.0) or 0.0):
             return
+        self.__dict__.setdefault("film", []).extend(self.birth_frames(birth.states))
+
+    def birth_frames(self, states) -> list:
+        """Images du film tirées des relevés de birth.py (champs uniformes : la naissance est un modèle global)."""
         g = self.grid
-        film = self.__dict__.setdefault("film", [])
+        film = []
         zeros8 = np.zeros(g.shape, np.uint8)
-        for st in birth.states:
+        for st in states:
             teff, s_rel = self._star_light(st.t)
             raining = st.crust and st.p_steam_bar > 1.0 and st.T_surface < 650.0
             film.append({
@@ -276,6 +295,7 @@ class Simulation:
                 "steam": float(st.p_steam_bar), "flash": float(st.flash), "teff": teff, "s_rel": s_rel,
                 "melt": float(st.melt) if not st.crust else 0.0,
             })
+        return film
 
     # ================================================================== simulation
     def run(self) -> SimulationResult:
@@ -331,12 +351,17 @@ class Simulation:
         while True:
             # ---------------------------------------------------------- arrêt demandé
             why = None
+            hook = getattr(self, "on_step", None)      # suivi par la visionneuse (affinage.py) ; vrai = arrêter
+            if hook is not None and hook(self, t):
+                self._stop = True
             if self._stop:
                 why = "interrompue par l'utilisateur"
             elif cfg.max_minutes is not None and time.time() - wall0 > 60.0 * cfg.max_minutes:
                 why = f"{cfg.max_minutes:g} minutes de calcul écoulées"
             elif cfg.max_steps is not None and steps_this_run >= cfg.max_steps:
                 why = f"{cfg.max_steps} pas effectués"
+            elif getattr(cfg, "pause_at_myr", None) is not None and t >= cfg.pause_at_myr - 1e-9:
+                why = f"arrêt demandé à {format_time(cfg.pause_at_myr)}"
             if why is not None:
                 self._paused = True
                 self.fate = (f"Simulation suspendue à {format_time(t)} ({why}) : elle peut être reprise là où elle "
@@ -383,6 +408,14 @@ class Simulation:
             if dt <= 1e-6:
                 self.fate = (f"La simulation s'arrête à {format_time(t)} : {self.planet_name} existe toujours.")
                 self._add(t, "fin", self.fate, 1)
+                break
+            pb = getattr(cfg, "pause_before_myr", None)
+            if pb is not None and t + dt > pb + 1e-9:
+                # arrêt au dernier pas qui ne dépasse pas ``pause_before_myr`` (visionneuse : la reprise de
+                # l'histoire s'arrête juste avant le passage à recalculer)
+                self._paused = True
+                self.fate = (f"Simulation suspendue à {format_time(t)} (arrêt demandé avant "
+                             f"{format_time(pb)}) : elle peut être reprise là où elle s'est arrêtée.")
                 break
             t_new = t + dt
             s = star.state(t_new)
@@ -717,6 +750,7 @@ class Simulation:
                          spreading_rel=spreading_rel, bio_fluxes=bio_fluxes)
                 self._start_episode(h, start_cause)
             save()
+            self._maybe_checkpoint(t)
 
             # ------------------------------------------------------- fin de l'histoire
             if s.phase == 5 and t > star.t_wd + 300.0:
@@ -738,6 +772,45 @@ class Simulation:
             except (NameError, UnboundLocalError, AttributeError, TypeError):
                 pass
         return self._result(t, wall0)
+
+    # ============================================================ points de reprise
+    def dump(self, path, compress=False):
+        """Écrit l'état complet de la simulation (pickle, compressé par gzip si ``compress``), de façon atomique
+        (fichier temporaire puis renommage) ; ``Simulation.run()`` sur l'objet relu par ``load_state`` reprend
+        exactement là où il en était."""
+        log, clog = self.log, self.chron.log
+        hook = self.__dict__.pop("on_step", None)
+        self.log = None
+        self.chron.log = None
+        try:
+            tmp = path + ".tmp"
+            with (gzip.open(tmp, "wb", compresslevel=1) if compress else open(tmp, "wb")) as f:
+                pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, path)
+        finally:
+            self.log, self.chron.log = log, clog
+            if hook is not None:
+                self.on_step = hook
+
+    def _maybe_checkpoint(self, t):
+        """Point de reprise tous les ``checkpoint_every_myr`` Ma (dossier ``reprises/`` de la sortie) : la
+        visionneuse y repart pour recalculer un passage avec un pas plus fin sans refaire toute l'histoire."""
+        every = float(getattr(self.cfg, "checkpoint_every_myr", 0.0) or 0.0)
+        out = getattr(self.cfg, "output_dir", None)
+        if every <= 0 or not out or self.episode is not None:
+            return
+        last = getattr(self, "_last_checkpoint", None)
+        if last is not None and t < last + every - 1e-9:
+            return
+        self._last_checkpoint = t
+        d = os.path.join(out, "reprises")
+        os.makedirs(d, exist_ok=True)
+        # sans les images du film déjà faites (elles sont dans film.npz) : le point de reprise reste léger
+        film, self.film = getattr(self, "film", []), []
+        try:
+            self.dump(os.path.join(d, f"t{t:011.4f}.pkl.gz"), compress=True)
+        finally:
+            self.film = film
 
     # ============================================================ horloge adaptative
     def _start_episode(self, h, cause):
@@ -766,9 +839,12 @@ class Simulation:
         species = self.bio.phylogeny() if self.bio is not None else []
         genealogies = []
         if self.bio is not None:
-            if self.bio.alive and self.bio.genomes and not getattr(self, "_final_bio_done", False):
+            # les biographies de fin ne s'écrivent qu'à la vraie fin : une suspension ne doit rien changer à
+            # l'état, pour qu'une simulation suspendue puis reprise suive exactement la même histoire
+            if (self.bio.alive and self.bio.genomes and not self._paused
+                    and not getattr(self, "_final_bio_done", False)):
                 self.bio.final_biographies(t)
-                self._final_bio_done = not self._paused
+                self._final_bio_done = True
             genealogies = self._genealogies()
         summary = self._summary(t, runtime)
         self._say(f"=== Fin : {format_time(t)} simulés en {runtime:.0f} s ===")

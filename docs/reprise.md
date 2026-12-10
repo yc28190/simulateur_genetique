@@ -45,6 +45,8 @@ pip install -r requirements.txt pytest
 python -m simulateur --seed 1 --preset rapide             # aperçu
 python -m simulateur --seed 1 --preset complet --duree-max 600 --no-animation
 python -m simulateur --continuer sorties/planete_1 --duree-max 600
+python -m simulateur --seed 1 --preset rapide --points-reprise 100   # prête pour les calculs fins
+python -m simulateur.visionneuse sorties/planete_1        # visionneuse interactive (navigateur)
 python -m pytest -q                                       # tous les tests
 python -m pytest -q tests/test_popgen.py                  # génétique des populations (rapide)
 ```
@@ -67,6 +69,9 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
 | `simulation.py`, `realtime.py` | boucle principale, horloge adaptative, épisodes rapides |
 | `config.py` | préréglages (`rapide`, `standard`, `fin`, `complet`) |
 | `report.py`, `viz.py`, `events.py` | rapport HTML, figures, chronique |
+| `film.py` | film en pixel art (`python -m simulateur.film DOSSIER`) ; rendu du globe partagé avec la visionneuse |
+| `birth.py`, `mantle.py` | naissance pas à pas (océan de magma, croûte, pluie) ; convection et forces des plaques, marées |
+| `affinage.py`, `visionneuse.py` (+ `visionneuse.html`) | recalcul fin d'un passage ; visionneuse interactive dans le navigateur (`python -m simulateur.visionneuse DOSSIER`) |
 
 ## 5. Historique
 
@@ -111,6 +116,18 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
     `docs/modeles_physiques.md`, section 8, seuils mesurés) ; (b) l'eau totale décide des terres émergées :
     l'accrétion livre souvent 2 à 4 océans, et le manteau n'en garde que 0,3 à 0,6 ; (c) la durée du jour
     atteint 29 h à 4,6 Ga (loi de freinage par la lune P^2,5 ∝ t, non documentée en détail, à revoir).
+13. **visionneuse interactive** (branche `cloud`, `simulateur/visionneuse.py`, `affinage.py`) : demandée
+    pour remplacer le film figé. On y règle soi-même la vitesse (années par seconde), et un passage regardé au
+    ralenti est recalculé avec un pas plus fin. L'utilisateur prenait l'exemple de la croûte qu'on regarde se
+    former à 10 000 ans par seconde ou moins.
+    * Naissance : refaite à l'identique, en plus fin.
+    * Vie géologique : refaite depuis un point de reprise (`--points-reprise`), puis au pas fin, au plus court
+      1 000 ans.
+    * Corrigé au passage :
+      * une suspension ne change plus l'état (les biographies de fin ne s'écrivent qu'à la vraie fin) ;
+      * la chimie prébiotique ne va plus 1 000 fois trop vite aux pas courts ;
+      * les points de reprise sont compressés (35 Mo → 6 Mo) et écrits de façon atomique.
+    * Tests : `tests/test_visionneuse.py`.
 
 Demandes successives de l'utilisateur (résumées) :
 

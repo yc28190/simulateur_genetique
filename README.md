@@ -206,6 +206,38 @@ défaut). Le temps continue d'avancer pendant les titres. Le rendu prend une à 
 animé. Tout vient des champs simulés : rien n'est dessiné à la main. La fréquence des images se règle par
 `film_every_myr` dans la configuration (10 Ma par défaut).
 
+### La visionneuse interactive
+
+Au lieu d'un film figé, la visionneuse montre la même planète dans le navigateur, **à la vitesse que l'on
+choisit**, et **recalcule plus finement les passages que l'on regarde au ralenti** :
+
+```bash
+python -m simulateur.visionneuse sorties/planete_1              # ouvre http://localhost:8765
+python -m simulateur --seed 1 --preset rapide --points-reprise 100   # simulation prête pour les calculs fins
+```
+
+* **Vitesse** en années simulées par seconde d'écran, d'un an par seconde à 3 milliards d'années par
+  seconde (curseur, boutons ÷2 et ×2, flèches ↑ et ↓, avec Maj : ×10 et ÷10). Espace : lecture ou pause.
+* **Frise** : on y clique pour aller à un instant. La naissance y est dilatée (le premier quart de la frise).
+  Elle porte les grands événements, les impacts géants et les passages recalculés (en violet).
+* **Chronique** : les événements défilent avec la lecture, et un clic sur l'un d'eux y mène.
+* **Calcul fin automatique.** Quand la vitesse devient si lente qu'une même image enregistrée resterait plus
+  d'une demi-seconde à l'écran, la visionneuse recalcule les 30 secondes de lecture qui suivent. Le pas de temps
+  est alors celui que demande la vitesse, soit une image tous les 1/12 de seconde de lecture. Le bouton
+  « Calculer finement ce passage » fait la même chose à la demande. La lecture attend que le calcul la devance.
+  Quand on réaccélère, elle reprend sur les images d'origine.
+  * Pendant la naissance (impacts géants, océan de magma, croûte, pluie), le calcul est déterministe : on
+    revoit la même histoire, avec des pas cinq fois plus courts et au plus égaux à l'écart voulu entre deux
+    images. C'est rapide (une dizaine de secondes).
+  * Pendant la vie géologique, la visionneuse repart du dernier point de reprise avant le passage
+    (`--points-reprise MA` : un état complet tous les MA millions d'années, 5 à 7 Mo compressés quand la vie
+    est présente). Elle refait l'histoire avec les pas d'origine jusqu'au passage, puis avance au pas fin, au
+    moins 1 000 ans. Sans point de reprise, elle repart du début : c'est long si la vie est déjà apparue.
+    Quand on reste au ralenti, chaque fenêtre continue la précédente.
+  * Les passages recalculés sont gardés dans `zooms/` et réutilisés à la prochaine ouverture.
+* Il faut le dossier complet de la simulation : `film.npz` pour les images, `resume.json` pour la graine et
+  les réglages.
+
 ## Ce que l'on observe
 
 Voici le bilan de 16 graines (1 à 16) en préréglage `rapide`, sur les 4 premiers milliards d'années, avec

@@ -70,6 +70,9 @@ class SimConfig:
     # Sorties
     snapshot_every_myr: float = 250.0
     film_every_myr: float = 10.0        # image légère de la planète pour le film (0 : aucune ; voir film.py)
+    checkpoint_every_myr: float = 0.0   # point de reprise (état complet) tous les N Ma dans <sortie>/reprises/
+    pause_at_myr: Optional[float] = None  # suspend la simulation dès que ce temps est atteint (visionneuse)
+    pause_before_myr: Optional[float] = None  # suspend avant le premier pas qui dépasserait ce temps
     output_dir: Optional[str] = None
     verbose: bool = True
 

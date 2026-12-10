@@ -4,3 +4,7 @@ __pycache__/
 sorties/
 *.egg-info/
 .venv/
+
+# passages recalculés par la visionneuse dans les exemples
+docs/exemples/*/zooms/
+docs/exemples/*/reprises/

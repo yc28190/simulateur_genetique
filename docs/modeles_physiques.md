@@ -30,6 +30,24 @@ planète est détruite (avalée par l'étoile, pulvérisée ou soufflée par une
 de la naine blanche, ou à la durée maximale demandée. Elle peut aussi être suspendue (Ctrl+C, `--duree-max`,
 `--pas-max`), puis reprise exactement là où elle s'était arrêtée (`--continuer`).
 
+**Recalcul fin d'un passage** (`affinage.py`, pour la visionneuse `visionneuse.py`). On peut refaire un
+passage avec un pas plus court :
+* **Naissance.** Le modèle n'a pas de hasard. On le refait en entier avec des pas `step_scale` = 0,2 fois plus
+  courts (au plus 1 K de variation de température par pas au lieu de 5). Dans la fenêtre demandée, le pas est
+  aussi plafonné à l'écart voulu entre deux images. Le résultat converge : avec des pas 1, 1/5 et 1/25 fois
+  la normale, la croûte se forme à 9,5335, 9,5311 et 9,5327 Ma (graine d'essai), soit 0,05 % du temps
+  d'océan de magma.
+* **Vie de la planète.** On repart d'un point de reprise et l'on refait l'histoire avec les pas d'origine
+  jusqu'au dernier pas avant la fenêtre. La simulation est déterministe, et une suspension ne change pas
+  l'état : on retrouve donc exactement l'histoire enregistrée. Un pas intermédiaire mène au début de la
+  fenêtre. On avance ensuite au pas fin, au plus court 1 000 ans : en dessous, le climat calculé à l'équilibre
+  annuel n'a plus de sens, et ce sont les épisodes rapides qui prennent le relais (section 15).
+* **Processus dépendants du pas.** Tous les processus aléatoires sont des taux multipliés par le pas :
+  impacts, éruptions, provinces magmatiques, points chauds, mutations. La chimie prébiotique faisait
+  exception : chaque pas comptait pour au moins 1 Ma de chimie. Avec des pas de 2 000 ans, la vie apparaissait
+  ainsi à 60 Ma au lieu de 121 Ma. Elle avance désormais par tranches de 1 Ma pour les pas plus courts que 1 Ma
+  (section 12). Les résultats aux pas habituels (1 à 10 Ma) ne changent pas.
+
 **Reproductibilité.** Toute la stochasticité découle de la graine. Chaque sous-système possède son propre flux
 aléatoire (`RandomStreams`), si bien que modifier un module ne change pas les tirages des autres.
 
@@ -423,6 +441,12 @@ Elle est simulée par tau-leaping dans des réacteurs placés sur de vrais sites
 * sources hydrothermales sous-marines ;
 * mares volcaniques sur les terres émergées (cycles humide/sec) ;
 * rivages exposés aux UV sous une atmosphère réductrice (type Miller-Urey).
+
+**Rythme.** À chaque pas géologique Δt (en Ma, plafonné à 10), chaque réacteur fait n·Δt/5 + 1 étapes de
+tau-leaping, puis un essai de formation de vésicules. Pour un pas plus court que 1 Ma (passage recalculé par
+la visionneuse), la chimie avance par tranches de 1 Ma : elle ne tourne qu'une fois le million d'années
+accumulé. Sans cela, chaque pas compterait pour au moins 1 Ma de chimie, et la vie naîtrait d'autant plus tôt
+que le pas est court.
 
 **Réactions.**
 
@@ -1019,6 +1043,11 @@ fonction qui change de plus de 0,1, ou un plan du corps qui change.
 
 * **Échelles.** Les cellules mesurent plusieurs centaines de kilomètres et les pas de temps de un à dix
   millions d'années. Les processus plus fins sont paramétrés.
+* **Passages recalculés.** Pendant la vie géologique, un passage recalculé au pas fin est une nouvelle
+  réalisation de l'histoire. Les événements tirés au hasard n'y tombent pas aux mêmes instants qu'avec le pas
+  d'origine : à la fin de la fenêtre, l'état diffère donc un peu de l'histoire enregistrée, et la visionneuse
+  le signale quand elle y revient. La chimie prébiotique garde une faible dépendance au pas au-dessus de
+  1 Ma : un nombre d'étapes de réacteur en n·Δt/5 + 1 et un essai de formation de vésicule par pas.
 * **Climat.** C'est un équilibre annuel, sans météo ni nuages explicites. L'atmosphère est grise et non
   radiative-convective. Le transport diffusif de la chaleur rend la bascule vers la boule de neige plus
   abrupte que dans les modèles 3D : sous le Soleil jeune, il faut 0,1 à 0,3 bar de CO2 pour rester tempéré

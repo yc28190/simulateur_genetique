@@ -419,6 +419,16 @@ class PrebioticWorld:
         if not liquid_water:
             self.reactors = []
             return None, []
+        if dt < 1.0:
+            # pas court (visionneuse) : la chimie avance par tranches de 1 Ma, au même rythme qu'avec un pas de
+            # 1 Ma ; sans cela chaque pas compterait pour au moins 1 Ma de chimie et la vie naîtrait d'autant
+            # plus tôt que le pas est court
+            owed = getattr(self, "_owed_myr", 0.0) + dt
+            if owed < 1.0 - 1e-9:
+                self._owed_myr = owed
+                return None, []
+            self._owed_myr = owed - 1.0
+            dt = 1.0
         notes = []
         sites = self.candidate_sites(vents=vents, ocean=ocean, land=land, T=T, precip=precip,
                                      volcano_cells_subaerial=volcano_cells_subaerial, coast=coast)

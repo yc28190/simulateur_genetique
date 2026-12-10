@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Visionneuse — simulateur de planète</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --fond: #0b0d1a; --panneau: #141829; --bord: #262c45; --texte: #e8e9f2; --texte2: #9aa0bb;
+    --or: #f5d76e; --bleu: #5aa9ff; --vert: #57c78a; --orange: #f0a24a; --rouge: #e76a5a; --zoom: #b48cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fond); color: var(--texte); font: 14px/1.4 system-ui, sans-serif; }
+  .mono { font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--bord); }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .04em; }
+  header .etoile { color: var(--texte2); font-size: 12px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; padding: 12px 16px; }
+  #scene { position: relative; background: #000; border: 1px solid var(--bord); aspect-ratio: 16 / 9; }
+  #ecran { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+  .ov { position: absolute; pointer-events: none; }
+  #date { top: 10px; left: 12px; padding: 4px 9px; background: rgba(22, 26, 43, .85); color: var(--or);
+          font-weight: 700; font-size: 18px; letter-spacing: .06em; }
+  #reso { top: 10px; right: 12px; padding: 4px 9px; background: rgba(22, 26, 43, .85); font-size: 12px;
+          text-align: right; }
+  #reso .ok { color: var(--vert); } #reso .grossier { color: var(--orange); } #reso .zoom { color: var(--zoom); }
+  #titre { left: 0; right: 0; bottom: 34px; text-align: center; transition: opacity .6s; opacity: 0; }
+  #titre .t { display: inline-block; font-weight: 800; font-size: 22px; letter-spacing: .08em; color: #fff;
+              text-shadow: 2px 2px 0 #000; }
+  #titre .s { color: #dfe3f5; font-size: 13px; text-shadow: 1px 1px 0 #000; margin-top: 4px; }
+  #attente { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; background: rgba(11, 13, 26, .9);
+             border: 1px solid var(--zoom); color: var(--zoom); display: none; font-size: 13px; }
+  .commandes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+  button { background: var(--panneau); color: var(--texte); border: 1px solid var(--bord); border-radius: 4px;
+           padding: 6px 10px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--bleu); }
+  button.principal { min-width: 44px; font-size: 16px; }
+  #vitesse { width: 260px; }
+  #vitesse-lue { min-width: 150px; color: var(--or); font-weight: 700; }
+  label { color: var(--texte2); user-select: none; }
+  #frise { position: relative; height: 54px; margin-top: 12px; background: var(--panneau); border: 1px solid var(--bord);
+           cursor: pointer; user-select: none; }
+  #frise canvas { width: 100%; height: 100%; display: block; }
+  #frise-legende { position: relative; display: flex; justify-content: space-between; color: var(--texte2); font-size: 11px;
+                   margin-top: 3px; }
+  #leg-mid { position: absolute; left: 25%; transform: translateX(-50%); }
+  aside { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .boite { background: var(--panneau); border: 1px solid var(--bord); padding: 10px; }
+  .boite h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--texte2); margin: 0 0 8px; }
+  #etat dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+  #etat dt { color: var(--texte2); } #etat dd { margin: 0; }
+  #chronique { max-height: 360px; overflow-y: auto; }
+  .ev { padding: 4px 6px; border-left: 3px solid transparent; cursor: pointer; font-size: 12.5px; color: var(--texte2); }
+  .ev.passe { color: var(--texte); } .ev.imp1 { border-left-color: var(--or); }
+  .ev.courant { background: #1d2340; } .ev .d { color: var(--or); font-size: 11px; }
+  .ev.zoom .d::after { content: " · recalculé"; color: var(--zoom); }
+  #travaux .tr { font-size: 12px; margin-bottom: 8px; }
+  .barre { height: 6px; background: #20263f; margin-top: 3px; } .barre > div { height: 100%; background: var(--zoom); }
+  .petit { font-size: 11px; color: var(--texte2); }
+  kbd { border: 1px solid var(--bord); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="planete">…</h1><span class="etoile" id="etoile"></span>
+</header>
+<main>
+  <section>
+    <div id="scene">
+      <canvas id="ecran" width="1280" height="720"></canvas>
+      <div class="ov mono" id="date">…</div>
+      <div class="ov mono" id="reso"></div>
+      <div class="ov" id="titre"><div class="t" id="titre-t"></div><div class="s" id="titre-s"></div></div>
+      <div class="ov mono" id="attente">calcul fin en cours…</div>
+    </div>
+    <div class="commandes">
+      <button class="principal" id="lecture" title="Lecture / pause (espace)">▶</button>
+      <button id="debut" title="Revenir au début">⏮</button>
+      <button id="lent" title="Deux fois plus lent (↓)">÷2</button>
+      <input type="range" id="vitesse" min="0" max="9.5" step="0.01" aria-label="vitesse de défilement">
+      <button id="vite" title="Deux fois plus vite (↑)">×2</button>
+      <span class="mono" id="vitesse-lue"></span>
+      <label><input type="checkbox" id="auto" checked> calcul fin automatique au ralenti</label>
+      <button id="affiner" title="Recalculer plus finement les 30 prochaines secondes de lecture">Calculer finement ce passage</button>
+    </div>
+    <div id="frise"><canvas id="frise-c"></canvas></div>
+    <div id="frise-legende"><span>naissance (échelle dilatée)</span><span id="leg-mid"></span><span>vie de la planète</span></div>
+    <p class="petit"><kbd>espace</kbd> lecture/pause · <kbd>↑</kbd><kbd>↓</kbd> vitesse ×2/÷2 (avec <kbd>maj</kbd> : ×10)
+      · <kbd>←</kbd><kbd>→</kbd> une seconde de lecture · clic sur la frise ou la chronique : y aller</p>
+  </section>
+  <aside>
+    <div class="boite" id="etat"><h2>Planète à cet instant</h2><dl>
+      <dt>date</dt><dd class="mono" id="e-date"></dd>
+      <dt>température</dt><dd id="e-T"></dd>
+      <dt>glace</dt><dd id="e-glace"></dd>
+      <dt>données</dt><dd id="e-reso"></dd>
+    </dl></div>
+    <div class="boite"><h2>Calculs fins</h2><div id="travaux"><span class="petit">aucun</span></div>
+      <p class="petit" id="note-reprises" style="display:none">Pas de points de reprise : un calcul fin de la vie
+      géologique refait d'abord l'histoire depuis le début (plusieurs minutes, voire plus si la vie est apparue).
+      Pour des calculs fins rapides, relancer la simulation avec <span class="mono">--points-reprise 100</span>.</p></div>
+    <div class="boite"><h2>Chronique</h2><div id="chronique"></div></div>
+  </aside>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const AN = 1e-6;                      // 1 an en Ma
+const IMAGES_PAR_S_MIN = 2;           // en dessous (une image affichée plus d'une demi-seconde), l'histoire enregistrée
+                                      // est trop grossière pour la vitesse : on la recalcule plus finement
+const FENETRE_S = 30;                 // un calcul fin couvre les 30 prochaines secondes de lecture
+let M = null;                         // méta-données
+let t = 0, vitesse = 2e5, lecture = false, horloge = 0, ecartIci = 1, ecartBase = 1, zoomIci = false, zoomPrec = false;
+let noteJusqua = 0;
+let enVol = false, attente = false, flashT = -1e9, travaux = [], dernierTitre = null, titreJusqua = 0;
+const ctx = $("ecran").getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+// ---------------------------------------------------------------- formats
+function fmtDuree(ma) {
+  const a = ma * 1e6;
+  if (a < 1) return (a * 12).toFixed(1).replace(".", ",") + " mois";
+  if (a < 1e4) return Math.round(a).toLocaleString("fr-FR") + " ans";
+  if (a < 1e6) return Math.round(a / 1e3).toLocaleString("fr-FR") + " 000 ans";
+  if (a < 1e9) return (a / 1e6).toLocaleString("fr-FR", {maximumSignificantDigits: 3}) + " Ma";
+  return (a / 1e9).toLocaleString("fr-FR", {maximumSignificantDigits: 3}) + " Ga";
+}
+function fmtVitesse(v) { return fmtDuree(v * AN) + " / s"; }
+function fmtDate(ma) {
+  if (ma < 100) return "an " + Math.round(ma * 1e6).toLocaleString("fr-FR");
+  if (ma < 999.5) return "an " + Math.round(ma) + " millions";
+  return "an " + (ma / 1000).toFixed(2).replace(".", ",") + " milliards";
+}
+
+// ---------------------------------------------------------------- frise (naissance dilatée)
+const PART_NAISSANCE = 0.25;
+function versX(tt) {
+  const be = M.naissance_fin ?? M.t_min;
+  if (be <= M.t_min) return (tt - M.t_min) / (M.t_max - M.t_min);
+  if (tt <= be) return PART_NAISSANCE * Math.log1p((tt - M.t_min) / (be - M.t_min) * 999) / Math.log(1000);
+  return PART_NAISSANCE + (1 - PART_NAISSANCE) * (tt - be) / (M.t_max - be);
+}
+function depuisX(x) {
+  const be = M.naissance_fin ?? M.t_min;
+  if (be <= M.t_min) return M.t_min + x * (M.t_max - M.t_min);
+  if (x <= PART_NAISSANCE) return M.t_min + (Math.expm1(x / PART_NAISSANCE * Math.log(1000)) / 999) * (be - M.t_min);
+  return be + (x - PART_NAISSANCE) / (1 - PART_NAISSANCE) * (M.t_max - be);
+}
+function dessinerFrise() {
+  const c = $("frise-c"), w = c.clientWidth, h = c.clientHeight, r = devicePixelRatio || 1;
+  if (c.width !== w * r) { c.width = w * r; c.height = h * r; }
+  const g = c.getContext("2d");
+  g.setTransform(r, 0, 0, r, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = "#1a2036"; g.fillRect(0, 0, PART_NAISSANCE * w, h);
+  for (const z of M.zooms) {                                    // passages recalculés
+    g.fillStyle = "rgba(180,140,255,.35)";
+    const a = versX(z.t0) * w, b = Math.max(versX(z.t1) * w, a + 2);
+    g.fillRect(a, 0, b - a, h);
+  }
+  for (const j of travaux) if (j.etat === "reprise" || j.etat === "calcul") {
+    g.strokeStyle = "#b48cff"; g.setLineDash([3, 3]);
+    g.strokeRect(versX(j.t0) * w, 1, Math.max((versX(j.t1) - versX(j.t0)) * w, 2), h - 2);
+    g.setLineDash([]);
+  }
+  for (const e of M.evenements) {
+    if (e.imp > 1) continue;
+    g.fillStyle = "#f5d76e"; g.fillRect(Math.round(versX(e.t) * w), h - 14, 1, 14);
+  }
+  for (const ti of M.impacts) { g.fillStyle = "#ff9b5e"; g.fillRect(Math.round(versX(ti) * w), 0, 1, 8); }
+  const x = versX(t) * w;
+  g.fillStyle = "#fff"; g.fillRect(Math.round(x) - 1, 0, 2, h);
+}
+function allerA(tt) { t = Math.min(Math.max(tt, M.t_min), M.t_max); flashT = -1e9; majChronique(true); }
+let glisse = false;
+$("frise").addEventListener("pointerdown", (e) => { glisse = true; e.target.setPointerCapture(e.pointerId); seekFrise(e); });
+$("frise").addEventListener("pointermove", (e) => { if (glisse) seekFrise(e); });
+$("frise").addEventListener("pointerup", () => { glisse = false; });
+function seekFrise(e) { const r = $("frise").getBoundingClientRect(); allerA(depuisX((e.clientX - r.left) / r.width)); }
+
+// ---------------------------------------------------------------- vitesse
+function majVitesse(v) {
+  vitesse = Math.min(Math.max(v, 1), 3e9);
+  $("vitesse").value = Math.log10(vitesse);
+  $("vitesse-lue").textContent = fmtVitesse(vitesse);
+}
+$("vitesse").addEventListener("input", (e) => majVitesse(Math.pow(10, +e.target.value)));
+$("lent").onclick = () => majVitesse(vitesse / 2);
+$("vite").onclick = () => majVitesse(vitesse * 2);
+$("lecture").onclick = () => basculer();
+$("debut").onclick = () => allerA(M.t_min);
+$("affiner").onclick = () => demanderAffinage(false);
+function basculer() { lecture = !lecture; $("lecture").textContent = lecture ? "⏸" : "▶"; }
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
+  if (e.code === "Space") { basculer(); e.preventDefault(); }
+  else if (e.code === "ArrowUp") { majVitesse(vitesse * (e.shiftKey ? 10 : 2)); e.preventDefault(); }
+  else if (e.code === "ArrowDown") { majVitesse(vitesse / (e.shiftKey ? 10 : 2)); e.preventDefault(); }
+  else if (e.code === "ArrowRight") { allerA(t + vitesse * AN); e.preventDefault(); }
+  else if (e.code === "ArrowLeft") { allerA(t - vitesse * AN); e.preventDefault(); }
+});
+
+// ---------------------------------------------------------------- calculs fins
+function pasVoulu() { return vitesse * AN / 12; }        // ~12 images par seconde de lecture
+let demandeEnCours = false;
+async function demanderAffinage(auto, t0 = t) {
+  if (!M.affinable || demandeEnCours) return;
+  demandeEnCours = true;
+  const t1 = Math.min(t0 + vitesse * AN * FENETRE_S, M.t_max);
+  if (t1 <= t0) { demandeEnCours = false; return; }
+  try {
+    const r = await fetch("/api/affiner", {method: "POST", body: JSON.stringify({t0, t1, pas: pasVoulu(), auto})});
+    const js = await r.json();
+    if (js.erreur) alert(js.erreur);
+    await majTravaux();
+  } finally { demandeEnCours = false; }
+}
+function travailIci() {        // calcul fin en cours (ou fini) qui couvre t, assez fin pour la vitesse actuelle
+  return travaux.find((j) => j.etat !== "annulé" && j.etat !== "erreur" && j.t0 <= t + 1e-12 && t <= j.t1 + 1e-12
+                              && j.pas <= pasVoulu() * 4);
+}
+function travailDevant() {     // calcul fin lancé juste devant la tête de lecture
+  return travaux.find((j) => (j.etat === "attente" || j.etat === "reprise" || j.etat === "calcul")
+                              && j.t0 >= t - 1e-12 && j.t0 <= t + vitesse * AN * 5);
+}
+function imagesParS(ecart) { return vitesse * AN / Math.max(ecart, 1e-12); }
+function verifierAuto() {
+  if (!$("auto").checked || !M.affinable || !lecture) return;
+  if (imagesParS(ecartBase) >= IMAGES_PAR_S_MIN) return;     // l'histoire enregistrée suffit à cette vitesse
+  const j = travailIci();
+  if (!j) { if (!travailDevant()) demanderAffinage(true, t); return; }
+  // à l'approche de la fin de la fenêtre, on lance la suivante, qui continue le même passage recalculé
+  const resteS = (j.t1 - t) / (vitesse * AN);
+  const suite = travaux.some((k) => Math.abs(k.t0 - j.t1) <= Math.max(0.5 * k.pas, 1e-9) && k.etat !== "annulé"
+                                    && k.etat !== "erreur");
+  if (resteS < 10 && j.t1 < M.t_max && !suite) demanderAffinage(true, j.t1);
+}
+async function majTravaux() {
+  try { travaux = await (await fetch("/api/travaux")).json(); } catch (e) { return; }
+  const box = $("travaux");
+  const vis = travaux.slice(-5);
+  box.innerHTML = vis.length ? "" : '<span class="petit">aucun</span>';
+  let changes = false;
+  for (const j of vis) {
+    const d = document.createElement("div"); d.className = "tr";
+    let etat = {attente: "en attente", reprise: "reprise de l'histoire", calcul: "calcul fin", fini: "terminé",
+                erreur: "erreur", "annulé": "annulé"}[j.etat];
+    if (j.etat === "reprise" && j.reprise != null) etat += " (" + fmtDate(j.reprise) + " → " + fmtDate(j.t0) + ")";
+    d.innerHTML = `<div><b>${j.kind}</b> ${fmtDate(j.t0)} → ${fmtDate(j.t1)}</div>
+      <div class="petit">une image tous les ${fmtDuree(j.pas)} · ${etat} · ${j.images} images · ${Math.round(j.duree)} s
+      ${j.message ? " · " + j.message : ""}</div><div class="barre"><div style="width:${(100 * j.avancement).toFixed(1)}%"></div></div>`;
+    if (j.etat === "attente" || j.etat === "reprise" || j.etat === "calcul") {
+      const b = document.createElement("button"); b.textContent = "annuler"; b.style.marginTop = "4px";
+      b.onclick = async () => { await fetch("/api/annuler", {method: "POST", body: JSON.stringify({id: j.id})}); majTravaux(); };
+      d.appendChild(b);
+    }
+    box.appendChild(d);
+    if (j.etat === "fini" || j.images) changes = true;
+  }
+  if (changes) { const m = await (await fetch("/api/meta")).json(); M.zooms = m.zooms; M.impacts = m.impacts;
+                 if (m.evenements.length !== M.evenements.length) { M.evenements = m.evenements; construireChronique(); } }
+}
+setInterval(majTravaux, 700);
+
+// ---------------------------------------------------------------- chronique et titres
+function construireChronique() {
+  const box = $("chronique"); box.innerHTML = "";
+  M.evenements.forEach((e, i) => {
+    const d = document.createElement("div");
+    d.className = "ev" + (e.imp === 1 ? " imp1" : "") + (e.zoom ? " zoom" : "");
+    d.innerHTML = `<div class="d mono">${fmtDate(e.t)}</div>${e.msg}`;
+    d.onclick = () => allerA(e.t);
+    e._el = d; box.appendChild(d);
+  });
+}
+let indexCourant = -1;
+function majChronique(saut) {
+  let k = -1;
+  for (let i = 0; i < M.evenements.length; i++) { if (M.evenements[i].t <= t + 1e-12) k = i; else break; }
+  if (k === indexCourant && !saut) return;
+  const ancien = indexCourant; indexCourant = k;
+  M.evenements.forEach((e, i) => { e._el.classList.toggle("passe", i <= k); e._el.classList.toggle("courant", i === k); });
+  if (k >= 0) M.evenements[k]._el.scrollIntoView({block: "nearest"});
+  if (!saut && lecture) {                               // titres des événements que la lecture vient de passer
+    for (let i = Math.max(ancien + 1, 0); i <= k; i++) {
+      const e = M.evenements[i];
+      if (e.titre) { $("titre-t").textContent = e.titre; $("titre-s").textContent = e.sous_titre || "";
+                     titreJusqua = horloge + 4; }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- boucle d'affichage
+let tPrec = performance.now();
+function boucle(maintenant) {
+  const dts = Math.min((maintenant - tPrec) / 1000, 0.1); tPrec = maintenant;
+  horloge += dts;
+  if (lecture) {
+    let tn = t + vitesse * AN * dts;
+    // si un calcul fin court devant la lecture et que l'histoire enregistrée est trop grossière ici, on l'attend
+    attente = false;
+    const j = travailIci();
+    if (j && j.etat !== "fini" && imagesParS(ecartBase) < IMAGES_PAR_S_MIN) {
+      const fr = j.frontiere ?? j.t0;
+      if (tn > fr) {
+        tn = Math.max(t, fr); attente = true;
+        const pc = j.reprise != null ? Math.round(100 * (j.reprise - M.t_min) / Math.max(j.t0 - M.t_min, 1e-9)) : 0;
+        $("attente").textContent = j.etat === "reprise" ?
+          `calcul fin : reprise de l'histoire jusqu'au passage (${pc} %)` :
+          (j.etat === "attente" ? "calcul fin en attente…" : "calcul fin en cours…");
+      }
+    }
+    for (const ti of M.impacts) if (ti > t && ti <= tn) flashT = horloge;
+    t = Math.min(tn, M.t_max);
+    if (t >= M.t_max) basculer();
+    verifierAuto();
+  }
+  $("attente").style.display = attente || horloge < noteJusqua ? "block" : "none";
+  $("titre").style.opacity = horloge < titreJusqua ? 1 : 0;
+  majChronique(false);
+  demanderImage();
+  dessinerFrise();
+  requestAnimationFrame(boucle);
+}
+function flashMaintenant() { const u = horloge - flashT; return u >= 0 && u < 1 ? Math.exp(-u / 0.18) : 0; }
+async function demanderImage() {
+  if (enVol) return;
+  enVol = true;
+  const tt = t;
+  const url = `/api/image?t=${tt}&spin=${horloge * 2 * Math.PI / 24}&clock=${horloge}&flash=${flashMaintenant()}`;
+  try {
+    const r = await fetch(url);
+    const bm = await createImageBitmap(await r.blob());
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(bm, 0, 0, 1280, 720);
+    ecartIci = parseFloat(r.headers.get("X-Ecart-Ma"));
+    ecartBase = parseFloat(r.headers.get("X-Ecart-Base-Ma"));
+    zoomIci = r.headers.get("X-Zoom") === "1";
+    if (zoomPrec && !zoomIci && lecture && !attente) {        // sortie d'un passage recalculé
+      $("attente").textContent = "fin du passage recalculé : retour à l'histoire enregistrée";
+      noteJusqua = horloge + 2.5;
+    }
+    zoomPrec = zoomIci;
+    const ips = imagesParS(ecartIci);
+    $("date").textContent = fmtDate(tt).toUpperCase();
+    $("e-date").textContent = fmtDate(tt);
+    $("e-T").textContent = r.headers.get("X-T-Moyenne").replace(".", ",") + " °C (moyenne)";
+    $("e-glace").textContent = Math.round(100 * parseFloat(r.headers.get("X-Glace"))) + " % de la surface";
+    const cls = ips < IMAGES_PAR_S_MIN ? "grossier" : (zoomIci ? "zoom" : "ok");
+    const txt = `une image tous les ${fmtDuree(ecartIci)}` + (zoomIci ? " (recalculé)" : "");
+    const debit = ips >= 1 ? `≈ ${Math.round(ips).toLocaleString("fr-FR")} images/s à cette vitesse`
+                           : `une image toutes les ${(1 / ips).toFixed(ips > 0.1 ? 1 : 0).replace(".", ",")} s à cette vitesse`;
+    $("e-reso").innerHTML = `<span class="${cls}">${txt}</span>`;
+    $("reso").innerHTML = `<span class="${cls}">${txt}</span><br><span class="petit">${debit}</span>`;
+  } catch (e) { /* serveur occupé : on réessaie à l'image suivante */ }
+  enVol = false;
+}
+
+// ---------------------------------------------------------------- démarrage
+(async function () {
+  M = await (await fetch("/api/meta")).json();
+  $("planete").textContent = M.planete;
+  $("etoile").textContent = M.etoile;
+  $("leg-mid").textContent = M.naissance_fin ? "fin de la naissance : " + fmtDate(M.naissance_fin) : "";
+  $("affiner").disabled = !M.affinable;
+  $("note-reprises").style.display = M.affinable && !M.points_reprise.length ? "block" : "none";
+  if (!M.affinable) { $("auto").checked = false; $("auto").disabled = true; }
+  t = M.t_min;
+  majVitesse(2e5);
+  construireChronique();
+  requestAnimationFrame(boucle);
+})();
+</script>
+</body>
+</html>

@@ -179,6 +179,8 @@ class Birth:
 
     def __init__(self, acc, bulk, star, t_scale):
         self.acc, self.star = acc, star
+        self.step_scale = 1.0                      # < 1 : pas plus courts (calcul plus fin, voir simulate_birth)
+        self.dt_cap_myr = None                     # pas maximal imposé (fenêtre recalculée par la visionneuse)
         self.cmf = acc.core_mass_fraction
         self.water_frac = acc.water_mass_fraction
         self.a = acc.a_au * AU
@@ -278,6 +280,9 @@ class Birth:
             self.record(t, flash=1.0)
 
     # -------------------------------------------------------------------------- pas
+    def _cap(self):
+        return np.inf if self.dt_cap_myr is None else max(self.dt_cap_myr * MYR, 1.0 * YEAR)
+
     def step(self, t, t_max):
         """Avance d'un pas adaptatif sans dépasser ``t_max`` ; renvoie le nouveau temps [Myr]."""
         asr, f_xuv = self.absorbed(t)
@@ -296,12 +301,12 @@ class Birth:
             dh_dt = -F * self.A / self.Mm                                  # J/(kg s)
             slope = CP_MANTLE + (L_FUSION / (T_LIQUIDUS_POT - T_SOLIDUS_POT) if self.melt > 0 else 0.0)
             dT_dt = dh_dt / slope
-            dt = 5.0 / max(abs(dT_dt), 1e-30)                               # au plus 5 K par pas
+            dt = 5.0 * self.step_scale / max(abs(dT_dt), 1e-30)            # au plus 5 K par pas
             mdot = 9.0 * EPS_ESCAPE * np.pi * f_xuv * self.R ** 3 / (G * self.M) if p > 1e3 else 0.0
             if mdot > 0:                     # l'échappement puise dans toute l'eau libre (le magma dégaze)
-                dt = min(dt, 0.02 * max(self.W_atm + self.W_melt, 1.0) / mdot)
-            dt = min(dt, (t_max - t) * MYR, 0.5 * MYR)
-            dt = max(dt, 10.0 * YEAR)
+                dt = min(dt, 0.02 * self.step_scale * max(self.W_atm + self.W_melt, 1.0) / mdot)
+            dt = min(dt, (t_max - t) * MYR, 0.5 * MYR * self.step_scale, self._cap())
+            dt = max(dt, 10.0 * YEAR * min(self.step_scale, 1.0))
             melt_before = self.melt
             self.h += dh_dt * dt
             self.h = max(self.h, enthalpy(T_SOLIDUS_POT) - 1.0) if F > 0 else self.h
@@ -346,10 +351,11 @@ class Birth:
         mdot = 9.0 * EPS_ESCAPE * np.pi * f_xuv * self.R ** 3 / (G * self.M) if (p > 1e3 and self.T_s > T_sat) else 0.0
         if self.T_s > T_sat + 0.5 or F <= 0:
             dT_dt = -F / C
-            dt = 10.0 / max(abs(dT_dt), 1e-30)
+            dt = 10.0 * self.step_scale / max(abs(dT_dt), 1e-30)
             if mdot > 0:
-                dt = min(dt, 0.02 * max(self.W_atm, 1.0) / mdot)
-            dt = min(max(dt, 1.0 * YEAR), (t_max - t) * MYR, 0.5 * MYR)
+                dt = min(dt, 0.02 * self.step_scale * max(self.W_atm, 1.0) / mdot)
+            dt = min(max(dt, 1.0 * YEAR * min(self.step_scale, 1.0)), (t_max - t) * MYR,
+                     0.5 * MYR * self.step_scale, self._cap())
             self.T_s = max(self.T_s + dT_dt * dt, min(T_sat, self.T_s)) if F > 0 else self.T_s + dT_dt * dt
             if F <= 0 and self.T_s > T_SOLIDUS_POT:                    # emballement : la surface refond
                 self.crust = False
@@ -362,8 +368,9 @@ class Birth:
             return t + dt / MYR
         # condensation : la chaleur latente fixe la température à la saturation
         rate = F * self.A / L_VAP                                         # kg/s
-        dt = 0.02 * max(self.W_atm, 1.0) / max(rate, 1e-30)
-        dt = min(max(dt, 1.0 * YEAR), (t_max - t) * MYR, 0.5 * MYR)
+        dt = 0.02 * self.step_scale * max(self.W_atm, 1.0) / max(rate, 1e-30)
+        dt = min(max(dt, 1.0 * YEAR * min(self.step_scale, 1.0)), (t_max - t) * MYR, 0.5 * MYR * self.step_scale,
+                 self._cap())
         dm = min(rate * dt, self.W_atm)
         if not self.ocean_ever and dm > 0:
             self.ocean_ever = True
@@ -392,11 +399,19 @@ def _dur(myr):
     return f"{myr:.1f} million{'s' if myr >= 2 else ''} d'années".replace(".", ",")
 
 
-def simulate_birth(acc, bulk, star, t_acc_myr) -> BirthResult:
-    """De la dispersion du disque (T_DISK) à la formation des premiers océans (ou à la planète sèche)."""
+def simulate_birth(acc, bulk, star, t_acc_myr, record_every_myr=None, window=None, step_scale=1.0) -> BirthResult:
+    """De la dispersion du disque (T_DISK) à la formation des premiers océans (ou à la planète sèche).
+
+    Pour la visionneuse (affinage.py) : ``record_every_myr`` ajoute un relevé au moins tous les
+    ``record_every_myr`` Ma, dans la fenêtre ``window`` = (t0, t1) si elle est donnée ; ``step_scale`` < 1
+    raccourcit d'autant tous les pas de temps (variation de température, échappement, condensation par pas).
+    Le modèle ne tire aucun nombre aléatoire : avec ``step_scale`` = 1, l'histoire est identique, seuls les
+    relevés sont plus serrés.
+    """
     duration = max(float(acc.duration_myr), 1e-9)
     t_scale = getattr(acc, "time_scale_myr", 0.0) * (t_acc_myr / duration)
     b = Birth(acc, bulk, star, t_scale)
+    b.step_scale = float(step_scale)
     t = T_DISK
     b.record(t)
     # relevés pour le film et le rapport : à chaque changement net (température, part fondue, océan, vapeur), et
@@ -414,7 +429,11 @@ def simulate_birth(acc, bulk, star, t_acc_myr) -> BirthResult:
         changed = (abs(b.T_s - rec["T"]) > 25.0 or abs(b.melt - rec["melt"]) > 0.02
                    or abs(ocean - rec["ocean"]) > 60.0 or abs(np.log((b.p_w() + 1e3) / (rec["p"] + 1e3))) > 0.15)
         due = dt > max(REC_MIN_MYR, REC_FRACTION * (t - rec["t0"]))
-        if force or ((changed or due) and dt > REC_MIN_MYR):
+        rec_min = REC_MIN_MYR
+        if record_every_myr is not None and (window is None or window[0] - 1e-12 <= t <= window[1] + 1e-12):
+            rec_min = min(REC_MIN_MYR, 0.999 * record_every_myr)
+            due = due or dt >= 0.999 * record_every_myr
+        if force or ((changed or due) and dt > rec_min):
             b.record(t)
             rec.update(t=t, T=b.T_s, melt=b.melt, ocean=ocean, p=b.p_w())
 
@@ -432,6 +451,10 @@ def simulate_birth(acc, bulk, star, t_acc_myr) -> BirthResult:
             if b.done():
                 t = t_next
                 break
+            if record_every_myr is not None:
+                # dans la fenêtre recalculée, le pas de calcul ne dépasse pas l'écart voulu entre deux images
+                inside = window is None or window[0] - record_every_myr <= t <= window[1]
+                b.dt_cap_myr = record_every_myr if inside else None
             t = b.step(t, t_next)
             n_steps += 1
             maybe_record()

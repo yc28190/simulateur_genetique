@@ -57,14 +57,10 @@ def save_film(res, out_dir) -> str | None:
     path = os.path.join(out_dir, "film.npz")
     events = [dict(time=e.time, category=e.category, message=e.message, importance=e.importance)
               for e in res.chronicle.events]
-    data = {"t": np.array([f["t"] for f in frames]), "sea": np.array([f["sea"] for f in frames])}
-    for k in SCALARS:
-        data[k] = np.array([float(f.get(k, SCALARS[k])) for f in frames])
-    for k in FIELDS:
-        data[k] = np.stack([f[k] for f in frames])
+    data = frames_to_arrays(frames)
     birth = getattr(res, "birth_end", None)
     meta = {"planet": res.planet_name, "star": res.star_description, "fate": res.fate,
-            "transitions": {k: float(v) / 1e6 for k, v in (res.transitions or {}).items()},
+            "transitions": {k: float(v) for k, v in (res.transitions or {}).items()},    # Ma
             "birth_end": float(birth) if birth is not None else None}
     np.savez_compressed(path, events=json.dumps(events, ensure_ascii=False), meta=json.dumps(meta, ensure_ascii=False),
                         **data)
@@ -181,15 +177,38 @@ def _mix(a, b, w):
     return a * (1 - w) + b * w
 
 
+def frames_to_arrays(frames) -> dict:
+    """Liste d'images (dictionnaires de ``Simulation._film_frame``) → tableaux empilés, comme dans film.npz."""
+    data = {"t": np.array([f["t"] for f in frames], dtype=np.float64),
+            "sea": np.array([f["sea"] for f in frames], dtype=np.float64)}
+    for k in SCALARS:
+        data[k] = np.array([float(f.get(k, SCALARS[k])) for f in frames])
+    for k in FIELDS:
+        data[k] = np.stack([f[k] for f in frames])
+    return data
+
+
 class FilmData:
-    def __init__(self, path):
-        z = np.load(path, allow_pickle=False)
-        self.t = z["t"]
-        self.sea = z["sea"]
+    def __init__(self, path=None, arrays=None, events=None, meta=None):
+        """Images d'un film : depuis ``film.npz`` (``path``) ou depuis des tableaux (``arrays``, voir
+        ``frames_to_arrays``)."""
+        z = np.load(path, allow_pickle=False) if path is not None else arrays
+        files = z.files if path is not None else list(z)
+        self.t = np.asarray(z["t"], dtype=np.float64)
+        self.sea = np.asarray(z["sea"], dtype=np.float64)
         self.f = {k: z[k] for k in FIELDS}
-        self.events = json.loads(str(z["events"]))
-        self.meta = json.loads(str(z["meta"]))
-        self.s = {k: (z[k] if k in z.files else np.full(len(self.t), v)) for k, v in SCALARS.items()}
+        self.events = json.loads(str(z["events"])) if path is not None else list(events or [])
+        self.meta = json.loads(str(z["meta"])) if path is not None else dict(meta or {})
+        self.s = {k: (np.asarray(z[k]) if k in files else np.full(len(self.t), v)) for k, v in SCALARS.items()}
+
+    def bracket(self, t_myr):
+        """Indice de l'image juste avant ``t_myr`` et écart [Ma] avec la suivante (résolution locale) ; l'écart
+        vaut 0 quand les deux images sont identiques (rien ne change entre elles : aucune image ne manque)."""
+        k = int(np.clip(np.searchsorted(self.t, t_myr, side="right") - 1, 0, len(self.t) - 2))
+        same = (self.sea[k] == self.sea[k + 1] and all(self.s[n][k] == self.s[n][k + 1] for n in ("melt", "steam"))
+                and np.array_equal(self.f["T"][k], self.f["T"][k + 1])
+                and np.array_equal(self.f["elevation"][k], self.f["elevation"][k + 1]))
+        return k, 0.0 if same else float(self.t[k + 1] - self.t[k])
 
     def at(self, t_myr):
         """Champs interpolés entre les deux images qui encadrent ``t_myr``."""
