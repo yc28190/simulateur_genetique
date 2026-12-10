@@ -37,6 +37,7 @@ from .constants import (AU, EARTH_OCEAN_MASS, L_SUN, M_EARTH, M_SUN, R_EARTH, R_
                         SIGMA_SB)
 from .events import Chronicle, History, format_time
 from .formation import form_planet
+from .birth import T_DISK, simulate_birth
 from .grid import SphericalGrid
 from .impacts import ImpactModel
 from .interior import REGIME_NAMES, Interior
@@ -103,6 +104,7 @@ class SimulationResult:
     lineages: object = None                            # registre complet des lignées
     bestiary: list = field(default_factory=list)       # formes des organismes marquants
     film: list = field(default_factory=list)           # images légères de la planète (film.py)
+    birth_end: float | None = None                     # fin de la naissance de la planète (birth.py) [Ma]
 
 
 class Simulation:
@@ -154,7 +156,7 @@ class Simulation:
         self._add(0.0, "étoile", f"Naissance de l'étoile. {star.describe()}", 1)
 
         # ---------------------------------------------------------------- accrétion
-        s0 = star.state(1.0)
+        s0 = star.state(star.t_zams + 1.0)          # la composition du disque est calée sur l'étoile de la ZAMS
         t_wall = time.time()
         acc = run_accretion(cfg, cfg.star_mass, s0.luminosity, rs["accretion"], log=self.log)
         if cfg.obliquity_deg is not None:
@@ -165,41 +167,50 @@ class Simulation:
         self._add(0.3, "formation", f"Le disque protoplanétaire contient {acc.initial_disk_mass:.1f} masses "
                                     f"terrestres de roches ; {cfg.n_embryos} embryons planétaires s'y forment "
                                     f"({acc.n_wet_embryos} riches en eau, venus d'au-delà de la ligne des glaces).", 2)
-        gi = acc.giant_impacts
-        if gi:
-            t_max = max(c.t_sim for c in gi) or 1.0
-            big = sorted(gi, key=lambda c: -c.energy)[:3]
-            for c in sorted(big, key=lambda c: c.t_sim):
-                tt = 0.5 + (t_acc - 0.5) * c.t_sim / t_max
-                self._add(tt, "impact", f"Impact géant : un embryon de {c.m_impactor:.2f} M⊕ percute la "
-                                        f"proto-planète ({c.m_target:.2f} M⊕) à {c.v_impact:.1f} km/s.", 2)
+        # les impacts géants sont datés et racontés par la naissance de la planète (birth.py)
+        t_acc_end = T_DISK + t_acc
         if acc.moon_mass_ratio > 0:
-            self._add(t_acc, "formation", f"Le dernier impact géant éjecte un disque de débris qui s'agglomère en "
+            self._add(t_acc_end, "formation", f"Le dernier impact géant éjecte un disque de débris qui s'agglomère en "
                                           f"une lune de {acc.moon_mass_ratio*100:.1f} % de la masse de la planète : "
                                           f"elle stabilisera l'axe de rotation.", 1)
         else:
-            self._add(t_acc, "formation", "Aucune grosse lune ne se forme : l'axe de rotation sera instable "
+            self._add(t_acc_end, "formation", "Aucune grosse lune ne se forme : l'axe de rotation sera instable "
                                           "(variations chaotiques de l'obliquité).", 2)
         if acc.siblings:
             sib = ", ".join(f"{m:.2f} M⊕ à {a:.2f} UA" for m, a, e in acc.siblings[:4])
-            self._add(t_acc, "formation", f"{len(acc.siblings)} autre(s) planète(s) rocheuse(s) dans le système : {sib}.", 3)
-        self._add(t_acc, "formation", f"Fin de l'accrétion ({acc.n_collisions_total} collisions) : {self.planet_name} "
+            self._add(t_acc_end, "formation", f"{len(acc.siblings)} autre(s) planète(s) rocheuse(s) dans le système : {sib}.", 3)
+        self._add(t_acc_end + 1e-6, "formation", f"Fin de l'accrétion ({acc.n_collisions_total} collisions) : {self.planet_name} "
                                       f"pèse {acc.mass_earth:.2f} M⊕, orbite à {acc.a_au:.2f} UA (e = {acc.eccentricity:.3f}), "
                                       f"journée de {acc.spin_period_h:.1f} h, obliquité {acc.obliquity_deg:.0f}°, "
                                       f"eau = {acc.water_mass_fraction*100:.3f} % de la masse.", 1)
         self._say(f"  (accrétion calculée en {time.time()-t_wall:.1f} s)")
 
         # ---------------------------------------------------------------- formation
-        s = star.state(t_acc)
+        s = star.state(t_acc_end)
         bulk = form_planet(acc, s.luminosity, s.xuv_fraction, rs["formation"])
         self.bulk = bulk
+        # naissance pas à pas : impacts géants datés, océan de magma, atmosphère de vapeur, pluie (birth.py) ;
+        # elle remplace l'estimation de la durée de l'océan de magma et le partage de l'eau faits par form_planet
+        birth = simulate_birth(acc, bulk, star, t_acc)
+        self.birth = birth
+        bulk.water_surface_kg = birth.water_surface_kg
+        bulk.water_mantle_kg = birth.water_mantle_kg
+        bulk.water_lost_magma_kg = birth.water_lost_kg
+        bulk.magma_ocean_myr = birth.magma_ocean_myr
+        bulk.planet_type = birth.planet_type
+        bulk.T_mantle0 = birth.T_mantle
         for cat, msg in bulk.events:
-            self._add(t_acc, cat, msg, 2)
-        t0 = t_acc + bulk.magma_ocean_myr
+            if cat == "formation" and msg.startswith("Différenciation"):
+                self._add(t_acc_end, cat, msg, 2)
+        for tt, cat, msg, imp in birth.events:
+            self._add(tt, cat, msg, imp)
+        if birth.ocean_formed:
+            self.flags["ocean_ever"] = True
+        t0 = max(birth.t_end, t_acc_end)
         self.t0 = t0
-        self._add(t0, "formation", f"L'océan de magma se solidifie : une première croûte basaltique se forme. "
-                                   f"Rayon {bulk.radius_m/1e3:.0f} km, gravité {bulk.gravity:.2f} m/s², "
-                                   f"manteau à {bulk.T_mantle0:.0f} K.", 1)
+        self._add(t0, "formation", f"La planète est formée : rayon {bulk.radius_m/1e3:.0f} km, gravité "
+                                   f"{bulk.gravity:.2f} m/s², manteau à {bulk.T_mantle0:.0f} K ; la géologie, le "
+                                   f"climat et la chimie prennent le relais.", 2)
 
         # ------------------------------------------------------------- sous-systèmes
         g = self.grid
@@ -229,6 +240,40 @@ class Simulation:
         self.M_star_ref = star.state(t0).mass
         self.a_ref = self.a_au
         self.moon = float(acc.moon_mass_ratio)
+        # l'étoile atteint la séquence principale pendant la naissance de la planète : on le note ici ; sinon la
+        # boucle principale le notera au passage
+        if star.t_zams <= t0:
+            self._add(star.t_zams, "étoile", "L'étoile atteint la séquence principale : la fusion de l'hydrogène "
+                                             "s'allume dans son cœur ; sa contraction s'arrête et elle devient "
+                                             "stable pour des milliards d'années.", 1)
+        self.flags["star_phase"] = star.state(t0).phase
+        self.chron.events.sort(key=lambda e: e.time)          # la naissance a été racontée après l'accrétion
+        self._birth_film(birth)
+
+    def _star_light(self, t):
+        """Température de l'étoile et flux reçu (relatif au flux solaire actuel sur la Terre), pour le film."""
+        st = self.star.state(t)
+        return float(st.teff), float(st.luminosity / max(getattr(self, "a_au", self.acc.a_au), 1e-3) ** 2)
+
+    def _birth_film(self, birth):
+        """Images du film pendant la naissance : un modèle global, donc des champs uniformes (température de
+        surface, océan global, nuages de la condensation), aux instants calculés par birth.py."""
+        if not float(getattr(self.cfg, "film_every_myr", 0.0) or 0.0):
+            return
+        g = self.grid
+        film = self.__dict__.setdefault("film", [])
+        zeros8 = np.zeros(g.shape, np.uint8)
+        for st in birth.states:
+            teff, s_rel = self._star_light(st.t)
+            raining = st.crust and st.p_steam_bar > 1.0 and st.T_surface < 650.0
+            film.append({
+                "t": float(st.t), "sea": float(st.ocean_m),
+                "elevation": np.zeros(g.shape, np.float16), "ocean": np.full(g.shape, st.ocean_m > 5.0),
+                "T": np.full(g.shape, st.T_surface, np.float16), "ice": zeros8,
+                "precip": np.full(g.shape, 255 if raining else 0, np.uint8),
+                "vegetation": zeros8, "biomass": zeros8,
+                "steam": float(st.p_steam_bar), "flash": float(st.flash), "teff": teff, "s_rel": s_rel,
+            })
 
     # ================================================================== simulation
     def run(self) -> SimulationResult:
@@ -249,7 +294,7 @@ class Simulation:
             liquid_frac = 1.0
             cl = ocs = arep = None
             bio_fluxes: dict = {}
-            has_ocean = False
+            has_ocean = bool(getattr(getattr(self, "birth", None), "ocean_formed", False))   # océan de la naissance
             ocean_mask = np.zeros(g.shape, dtype=bool)
             dist_ocean = np.zeros(g.shape)
             recent: dict = {}
@@ -328,7 +373,7 @@ class Simulation:
             dead = (not has_ocean) and (self.bio is None or not self.bio.alive) and age > 500.0
             if dead and s.phase == 0:
                 dt = max(dt, min(5.0 * cfg.dt_myr, 50.0))
-                t_ms_end = star.t_ms * 0.97
+                t_ms_end = star.t_zams + star.t_ms * 0.97
                 if t < t_ms_end:
                     dt = min(dt, max(t_ms_end - t, cfg.dt_myr))
             if t + dt > cfg.max_time_myr:
@@ -344,7 +389,9 @@ class Simulation:
             if s.phase != self.flags.get("star_phase", 0):
                 old = self.flags.get("star_phase", 0)
                 self.flags["star_phase"] = s.phase
-                msg = {1: "L'étoile quitte la séquence principale : son cœur d'hydrogène est épuisé, elle enfle "
+                msg = {0: "L'étoile atteint la séquence principale : la fusion de l'hydrogène s'allume dans son "
+                          "cœur ; sa contraction s'arrête et elle devient stable pour des milliards d'années.",
+                       1: "L'étoile quitte la séquence principale : son cœur d'hydrogène est épuisé, elle enfle "
                           "(sous-géante).",
                        2: "L'étoile devient une géante rouge : son rayon et sa luminosité explosent.",
                        3: "Flash de l'hélium : l'étoile se contracte et brûle de l'hélium (branche horizontale).",
@@ -724,7 +771,7 @@ class Simulation:
                                 biographies=list(self.bio.biographies) if self.bio else [],
                                 genealogies=genealogies,
                                 bestiary=list(getattr(self.bio, "bestiary", [])) if self.bio else [],
-                                film=list(getattr(self, "film", [])),
+                                film=list(getattr(self, "film", [])), birth_end=getattr(self, "t0", None),
                                 lineages=self.bio.lineages if self.bio else None)
 
     def _genealogies(self, n=3):
@@ -1069,6 +1116,7 @@ class Simulation:
             "vegetation": u8(bio.vegetation.reshape(g.shape)) if alive else np.zeros(g.shape, np.uint8),
             # biomasse en échelle logarithmique : 0 → 10⁻⁶, 255 → 1 (unités internes)
             "biomass": u8((np.log10(np.maximum(bm, 1e-6)) + 6.0) / 6.0) if alive else np.zeros(g.shape, np.uint8),
+            "steam": 0.0, "flash": 0.0, **dict(zip(("teff", "s_rel"), self._star_light(t))),
         })
 
     # ================================================================== résumé

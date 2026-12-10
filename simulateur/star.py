@@ -13,6 +13,21 @@ Modèle semi-analytique calibré sur le Soleil :
 * étoiles > 8 M☉ : supernova en fin de vie ;
 * émission XUV : saturée (1e-3 L) pendant ~100 Myr puis décroissance ∝ t^-1.23.
 
+Avant la séquence principale (étoile T Tauri), l'étoile se contracte et rayonne l'énergie gravitationnelle
+libérée (Kelvin-Helmholtz). Le temps 0 est la naissance de l'étoile (ligne de naissance, rayon ~5 R☉ pour
+1 M☉) ; la planète se forme pendant cette contraction.
+
+* **piste de Hayashi** (étoile entièrement convective) : température de surface presque constante,
+  T_H ≈ 4300 K × M^0,22 ; L = 4π R² σ T_H⁴ décroît avec R. Le viriel d'un polytrope n = 1,5 donne
+  E = −(3/7) G M²/R, donc dR/dt = −(7/3) L R² / (G M²), et R ∝ t^(−1/3) aux temps longs (Hayashi 1961) ;
+* **piste de Henyey** (cœur radiatif) : quand la luminosité radiative L_rad = L_ZAMS (R/R_ZAMS)^(−1/2)
+  (opacité de Kramers) dépasse celle de la piste de Hayashi, l'étoile se contracte à luminosité presque
+  constante vers la séquence principale ; polytrope n = 3, E = −(3/4) G M²/R ;
+* la combustion du carbone 12 en azote 14 (cycle CN hors équilibre), qui ralentit la fin de la contraction,
+  n'est pas calculée : un facteur ``HENYEY_BUDGET`` sur le budget d'énergie de la phase radiative la
+  représente. Il est réglé pour que le Soleil atteigne la séquence principale vers 40 Ma, comme dans les
+  modèles d'évolution détaillés (Iben 1965 ; Baraffe et al. 2015).
+
 Les tables sont précalculées une fois puis interpolées.
 """
 
@@ -23,6 +38,7 @@ from dataclasses import dataclass
 import numpy as np
 
 PHASE_NAMES = {
+    -1: "pré-séquence principale (T Tauri)",
     0: "séquence principale",
     1: "sous-géante",
     2: "géante rouge",
@@ -31,6 +47,43 @@ PHASE_NAMES = {
     5: "naine blanche",
     6: "supernova",
 }
+
+
+T_HAYASHI_1 = 4300.0       # température de la piste de Hayashi d'une étoile de 1 M☉ [K]
+R_BIRTH_1 = 5.0            # rayon sur la ligne de naissance d'une étoile de 1 M☉ [R☉]
+HENYEY_BUDGET = 2.4        # budget d'énergie de la piste de Henyey (combustion du ¹²C) ; Soleil : ~40 Ma
+
+
+def pre_main_sequence(M, L_zams, R_zams, n=600):
+    """Contraction avant la séquence principale : (t [Myr], L [L☉], R [R☉]) de la naissance à la ZAMS."""
+    from .constants import G as G_SI, L_SUN, M_SUN, R_SUN, SIGMA_SB
+    T_H = T_HAYASHI_1 * M ** 0.22
+    Mk = M * M_SUN
+    GM2 = G_SI * Mk * Mk
+    R = max(R_BIRTH_1 * M ** 0.5, 1.5 * R_zams) * R_SUN
+    R_end = R_zams * R_SUN
+    t = 0.0
+    out_t, out_L, out_R = [], [], []
+    # pas en rayon : la contraction ralentit, on avance par petites fractions de R
+    while R > R_end * 1.0005:
+        L_hay = 4 * np.pi * R * R * SIGMA_SB * T_H ** 4
+        L_rad = L_zams * L_SUN * (R / R_end) ** -0.5
+        if L_hay >= L_rad:                       # piste de Hayashi (convective)
+            L, alpha = L_hay, 3.0 / 7.0
+        else:                                    # piste de Henyey (radiative)
+            L, alpha = L_rad, 0.75 * HENYEY_BUDGET
+        out_t.append(t / 3.15576e13)
+        out_L.append(L / L_SUN)
+        out_R.append(R / R_SUN)
+        dR = max(R - R_end, 1e-6 * R_end) / n * 6.0
+        dR = min(dR, 0.01 * R)
+        # dE = alpha G M² dR / R² rayonné à la luminosité L
+        t += alpha * GM2 * dR / (R * R) / L
+        R -= dR
+    out_t.append(t / 3.15576e13)
+    out_L.append(L_zams)
+    out_R.append(R_zams)
+    return np.array(out_t), np.array(out_L), np.array(out_R)
 
 
 @dataclass
@@ -54,8 +107,9 @@ class Star:
             raise ValueError("Une étoile doit dépasser ~0.08 M☉")
         self.M0 = float(mass)
         jitter = 1.0 if rng is None else float(np.exp(rng.normal(0.0, 0.03)))
-        self.t_ms = 10.9e3 * self.M0 ** -2.5 * jitter            # Myr
+        self.t_ms = 10.9e3 * self.M0 ** -2.5 * jitter            # Myr (durée de la séquence principale)
         self.massive = self.M0 > 8.0
+        self.t_zams = 0.0                                          # Myr (arrivée sur la séquence principale)
         self._build_tables()
 
     # --------------------------------------------------------------- relations
@@ -179,6 +233,20 @@ class Star:
                 m_start = Mt[np.flatnonzero(agb)[0] - 1]
                 Mt[agb] = m_start + (M_wd - m_start) * frac ** 3
             Mt[ph == 5] = M_wd
+        # pré-séquence principale : la contraction précède tout le reste, qui est décalé d'autant
+        tp, Lp, Rp = pre_main_sequence(M, float(L[0]), float(R[0]))
+        tz = float(tp[-1])
+        self.t_zams = tz
+        t = np.concatenate([tp[:-1], t + tz])
+        L = np.concatenate([Lp[:-1], L])
+        R = np.concatenate([Rp[:-1], R])
+        Mt = np.concatenate([np.full(len(tp) - 1, M), Mt])
+        ph = np.concatenate([np.full(len(tp) - 1, -1, dtype=int), ph])
+        self.t_end += tz
+        if getattr(self, "t_rgb_tip", None) is not None:
+            self.t_rgb_tip += tz
+        if self.t_wd is not None:
+            self.t_wd += tz
         self._t = t
         self._logL = np.log(L)
         self._logR = np.log(R)
@@ -197,9 +265,11 @@ class Star:
         k = int(np.clip(np.searchsorted(self._t, tt), 0, len(self._ph) - 1))
         ph = int(self._ph[k])
         teff = 5772.0 * (L / R ** 2) ** 0.25
-        t_sat = 100.0 * self.M0 ** -1.0
-        if ph == 0:
-            xuv = 1e-3 if tt < t_sat else 1e-3 * (tt / t_sat) ** -1.23
+        t_sat = self.t_zams + 100.0 * self.M0 ** -1.0
+        if ph == -1:                 # étoile T Tauri : activité magnétique saturée (Pizzolato et al. 2003)
+            xuv = 1e-3
+        elif ph == 0:
+            xuv = 1e-3 if tt < t_sat else 1e-3 * ((tt - self.t_zams) / (t_sat - self.t_zams)) ** -1.23
             xuv = max(xuv, 1e-7)
         elif ph in (1, 2, 3, 4):
             xuv = 1e-5
@@ -215,6 +285,8 @@ class Star:
 
     def describe(self) -> str:
         if self.massive:
-            return f"Étoile massive de {self.M0:.2f} M☉ : vie de {self.t_end:.0f} Myr puis supernova."
-        return (f"Étoile de {self.M0:.2f} M☉ : séquence principale {self.t_ms/1e3:.1f} Gyr, "
+            return (f"Étoile massive de {self.M0:.2f} M☉ : contraction de {self.t_zams:.2f} Myr, vie de "
+                    f"{self.t_end:.0f} Myr puis supernova.")
+        return (f"Étoile de {self.M0:.2f} M☉ : contraction jusqu'à {self.t_zams:.0f} Myr, "
+                f"séquence principale {self.t_ms/1e3:.1f} Gyr, "
                 f"géante rouge vers {self.t_rgb_tip/1e3:.2f} Gyr, naine blanche à {self.t_wd/1e3:.2f} Gyr.")

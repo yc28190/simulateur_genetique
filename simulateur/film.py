@@ -25,35 +25,11 @@ import subprocess
 import numpy as np
 
 FIELDS = ("elevation", "ocean", "T", "ice", "precip", "vegetation", "biomass")
+# grandeurs d'une image entière (valeur par défaut pour les fichiers qui ne les ont pas)
+SCALARS = {"steam": 0.0, "flash": 0.0, "teff": 5772.0, "s_rel": 1.0}
 
 
 # ===================================================================== sauvegarde des images de la simulation
-def magma_frames(frames, events) -> list:
-    """Images de l'océan de magma, avant la première image du climat : la boucle principale ne commence
-    qu'une fois la croûte formée. La chronique donne les dates (océan de magma, solidification) ; la surface
-    passe de ~3000 K (magma à nu) à ~1000 K (croûte fissurée) puis à la première image calculée."""
-    if not frames:
-        return []
-    t_first = frames[0]["t"]
-    t_magma = next((e["time"] for e in events if "Océan de magma" in e["message"]), None)
-    t_solid = next((e["time"] for e in events if "se solidifie" in e["message"]), None)
-    if t_magma is None:                       # petite planète : pas d'événement « océan de magma » à part
-        t_magma = next((e["time"] for e in events if "Fin de l'accrétion" in e["message"]), None)
-    if t_magma is None and t_solid is not None:
-        t_magma = max(t_solid - 4.0, 0.0)
-    if t_magma is None or t_magma >= t_first:
-        return []
-    t_solid = t_solid if (t_solid is not None and t_magma < t_solid < t_first) else 0.5 * (t_magma + t_first)
-    f0 = frames[0]
-    out = []
-    for t, T in ((t_magma, 3000.0), (t_solid, 1100.0)):
-        out.append({"t": float(t), "sea": f0["sea"], "elevation": np.full_like(f0["elevation"], f0["sea"] + 100),
-                    "ocean": np.zeros_like(f0["ocean"]), "T": np.full_like(f0["T"], T),
-                    "ice": np.zeros_like(f0["ice"]), "precip": np.zeros_like(f0["precip"]),
-                    "vegetation": np.zeros_like(f0["vegetation"]), "biomass": np.zeros_like(f0["biomass"])})
-    return out
-
-
 def frames_from_snapshots(snaps) -> list:
     """Images du film tirées des instantanés du rapport (pour les simulations faites sans ``film_every_myr``)."""
     out = []
@@ -80,12 +56,15 @@ def save_film(res, out_dir) -> str | None:
     path = os.path.join(out_dir, "film.npz")
     events = [dict(time=e.time, category=e.category, message=e.message, importance=e.importance)
               for e in res.chronicle.events]
-    frames = magma_frames(frames, events) + list(frames)
     data = {"t": np.array([f["t"] for f in frames]), "sea": np.array([f["sea"] for f in frames])}
+    for k in SCALARS:
+        data[k] = np.array([float(f.get(k, SCALARS[k])) for f in frames])
     for k in FIELDS:
         data[k] = np.stack([f[k] for f in frames])
+    birth = getattr(res, "birth_end", None)
     meta = {"planet": res.planet_name, "star": res.star_description, "fate": res.fate,
-            "transitions": {k: float(v) / 1e6 for k, v in (res.transitions or {}).items()}}
+            "transitions": {k: float(v) / 1e6 for k, v in (res.transitions or {}).items()},
+            "birth_end": float(birth) if birth is not None else None}
     np.savez_compressed(path, events=json.dumps(events, ensure_ascii=False), meta=json.dumps(meta, ensure_ascii=False),
                         **data)
     return path
@@ -115,6 +94,7 @@ PAL = {k: _rgb(v) for k, v in {
     "lava_hot": "#ffe680", "lava": "#ffa53f", "lava_red": "#e5562c", "crust": "#6b4a4f", "crust2": "#8a7a86",
     "rock_hot": "#a8583a", "cloud": "#f6f8fb", "life_sea": "#3aa58c",
     "space": "#0b0d1a", "glow": "#8fcaff", "glow_hot": "#ffb259", "text": "#f5d76e", "box": "#161a2b",
+    "steam": "#e9dfcf",
 }.items()}
 
 
@@ -208,17 +188,12 @@ class FilmData:
         self.f = {k: z[k] for k in FIELDS}
         self.events = json.loads(str(z["events"]))
         self.meta = json.loads(str(z["meta"]))
-        if float(self.f["T"][0].max()) < 900.0:            # fichier sans l'océan de magma : on l'ajoute
-            first = {"t": float(self.t[0]), "sea": float(self.sea[0]), **{k: self.f[k][0] for k in FIELDS}}
-            pre = magma_frames([first], self.events)
-            if pre:
-                self.t = np.concatenate([[p["t"] for p in pre], self.t])
-                self.sea = np.concatenate([[p["sea"] for p in pre], self.sea])
-                self.f = {k: np.concatenate([np.stack([p[k] for p in pre]), self.f[k]]) for k in FIELDS}
+        self.s = {k: (z[k] if k in z.files else np.full(len(self.t), v)) for k, v in SCALARS.items()}
 
     def at(self, t_myr):
         """Champs interpolés entre les deux images qui encadrent ``t_myr``."""
-        k = int(np.clip(np.searchsorted(self.t, t_myr) - 1, 0, len(self.t) - 2))
+        # à temps égal (avant et après un impact), on prend l'image la plus récente
+        k = int(np.clip(np.searchsorted(self.t, t_myr, side="right") - 1, 0, len(self.t) - 2))
         a = float(np.clip((t_myr - self.t[k]) / max(self.t[k + 1] - self.t[k], 1e-9), 0, 1))
         out = {}
         for name in FIELDS:
@@ -226,6 +201,9 @@ class FilmData:
             x1 = self.f[name][k + 1].astype(np.float64)
             out[name] = x0 * (1 - a) + x1 * a
         out["sea"] = float(self.sea[k] * (1 - a) + self.sea[k + 1] * a)
+        for name in SCALARS:
+            out[name] = float(self.s[name][k] * (1 - a) + self.s[name][k + 1] * a)
+        out["flash"] = 0.0          # l'éclair d'un impact suit le temps à l'écran (voir render)
         return out
 
 
@@ -277,7 +255,7 @@ def render_globe(gl: Globe, d: dict, spin: float, clock: float) -> np.ndarray:
     snow = ice > 0.25 + 0.5 * gl.bayer
     col[snow] = PAL["snow"]
     # magma : un océan de lave qui se couvre de croûte en refroidissant
-    molten = np.clip((T - 950.0) / 900.0, 0, 1)
+    molten = np.clip((T - 1300.0) / 500.0, 0, 1)            # lave à nu au-dessus du solidus de surface
     if molten.max() > 0:
         v = _sample(gl.noise_lava, lat, lon + 0.15 * clock)
         crust = v < (1.0 - molten) * 1.6 - 0.75
@@ -291,18 +269,42 @@ def render_globe(gl: Globe, d: dict, spin: float, clock: float) -> np.ndarray:
     cl = _sample(gl.noise_cloud, lat, lon + 0.35 * clock)
     cloud = (rain * 0.9 + 0.45 * cl) > (0.95 + 0.12 * gl.bayer)
     col[cloud] = _mix(col[cloud], PAL["cloud"], 0.85)
-    # lumière : bandes et tramage, l'atmosphère éclaire le bord
+    # croûte encore brûlante : elle rougeoie
+    glowing = np.clip((T - 800.0) / 900.0, 0, 1) * (molten <= 0.02)
+    col = _mix(col, PAL["lava_red"] * 0.8, 0.6 * glowing)
+    emissive = np.maximum(emissive, 0.6 * glowing)
+    # atmosphère épaisse de vapeur (naissance) : un voile clair, la lave transparaît
+    steam = float(d.get("steam", 0.0))
+    if steam > 1.0:
+        haze = min(0.65, 0.22 * np.log10(steam))
+        col = _mix(col, PAL["steam"], haze * (1.0 - 0.6 * emissive))
+    # lumière : bandes et tramage, couleur et intensité de l'étoile, l'atmosphère éclaire le bord
     lam = gl.lambert + (gl.bayer - 0.5) * 0.10
     shade = np.select([lam < 0.06, lam < 0.25, lam < 0.5], [0.30, 0.52, 0.78], 1.0)
-    shade = np.maximum(shade, emissive)
+    light = star_tint(d.get("teff", 5772.0)) * float(np.clip(d.get("s_rel", 1.0) ** 0.25, 0.75, 1.15))
+    col = col * (shade[:, None] * light[None, :]) + col * (emissive[:, None] * (1.0 - shade[:, None]))
     glow = PAL["glow_hot"] if molten.mean() > 0.3 else PAL["glow"]
-    col = col * shade[:, None]
     col = _mix(col, glow, 0.35 * gl.limb * (0.4 + 0.6 * gl.lambert))
     img[gl.disk] = col
     # halo de l'atmosphère
     a = np.clip(1.0 - gl.rim_d * RADIUS / 3.0, 0, 1) * 0.6
     img[gl.rim] = img[gl.rim] * (1 - a[:, None]) + glow * a[:, None]
+    # éclair d'un impact géant : la planète et l'espace autour s'illuminent
+    fl = float(d.get("flash", 0.0))
+    if fl > 0.02:
+        img = img * (1 - 0.7 * fl) + np.array([255.0, 236.0, 200.0]) * 0.7 * fl
     return img
+
+
+def star_tint(teff):
+    """Couleur de la lumière d'une étoile (corps noir approché), relative à celle du Soleil."""
+    def rgb(T):
+        t = T / 100.0
+        r = 255.0 if t <= 66 else 329.7 * (t - 60) ** -0.1332
+        g = 99.47 * np.log(t) - 161.12 if t <= 66 else 288.1 * (t - 60) ** -0.0755
+        b = 255.0 if t >= 66 else (0.0 if t <= 19 else 138.5 * np.log(t - 10) - 305.0)
+        return np.clip(np.array([r, g, b]), 1.0, 255.0)
+    return np.clip(rgb(float(teff)) / rgb(5772.0), 0.4, 1.3)
 
 
 # ======================================================================================= texte et titres
@@ -317,7 +319,7 @@ def _font(size, mono=False):
 
 
 def year_label(t_myr: float) -> str:
-    if t_myr < 1.0:
+    if t_myr < 100.0:            # naissance : tout va vite, on compte les années
         return f"AN {t_myr * 1e6:,.0f}".replace(",", " ")
     if t_myr < 999.5:
         return f"AN {t_myr:.0f} MILLIONS"
@@ -328,6 +330,8 @@ TITLES = [  # (motif au début du message, titre court) ; le premier qui corresp
     ("APPARITION DE LA VIE", "LA VIE APPARAÎT"),
     ("Fin de l'accrétion", "LA PLANÈTE EST FORMÉE"),
     ("L'océan de magma se solidifie", "LA CROÛTE SE FORME"),
+    ("La surface se fige", "LA CROÛTE SE FORME"),
+    ("L'étoile atteint la séquence principale", "L'ÉTOILE S'ALLUME"),
     ("Océan de magma", "UN OCÉAN DE MAGMA"),
     ("Premiers océans", "LES PREMIERS OCÉANS"),
     ("Fin de la glaciation globale", "LE DÉGEL"),
@@ -366,7 +370,7 @@ TITLES = [  # (motif au début du message, titre court) ; le premier qui corresp
     ("Plus aucun être vivant", "LA VIE S'ÉTEINT"),
 ]
 # nombre de fois qu'un même titre peut revenir (1 par défaut)
-REPEAT = {"BOULE DE NEIGE": 3, "LE DÉGEL": 3, "IMPACT GÉANT": 3, "UN GRAND IMPACT": 2, "EXTINCTION DE MASSE": 4,
+REPEAT = {"LA CROÛTE SE FORME": 2, "BOULE DE NEIGE": 3, "LE DÉGEL": 3, "IMPACT GÉANT": 3, "UN GRAND IMPACT": 2, "EXTINCTION DE MASSE": 4,
           "NOUVEAU MÉTABOLISME": 4}
 SKIP = ("Le temps ralentit", "Fin de l'épisode", "Hiver d'impact", "Naissance de l'étoile", "La simulation s'arrête")
 SKIP_CATEGORIES = ("horloge", "fin")
@@ -398,19 +402,32 @@ def captions(events, t_min, t_max, max_n=24):
 
 
 # ================================================================================================ montage
-def timeline(data: FilmData, duration: float, fps: int, hold: float, caps):
+def timeline(data: FilmData, duration: float, fps: int, hold: float, caps, birth_share=0.22):
     """Liste des (temps simulé, sous-titre actif ou None) pour chaque image du film.
 
-    Le temps simulé avance plus lentement au début (les premières centaines de Ma sont les plus agitées) ;
-    à chaque grand moment, il s'arrête ``hold`` secondes pendant que la planète continue de tourner."""
+    La naissance de la planète (impacts, océan de magma, pluie) se joue en quelques millions d'années mais
+    reçoit ``birth_share`` du film : son temps d'écran est réparti également entre ses images, que la
+    simulation enregistre d'autant plus serrées que tout change vite. Ensuite, le temps simulé avance plus
+    lentement au début (les premières centaines de Ma sont les plus agitées). À chaque grand moment, il
+    s'arrête ``hold`` secondes pendant que la planète continue de tourner."""
     t0, t1 = float(data.t[0]), float(data.t[-1])
     n_hold = len(caps) * hold
     n_main = max(duration - n_hold, duration * 0.4)
-    # densité d'écran : plus forte au début, décroissante ensuite
-    grid = np.linspace(t0, t1, 4000)
-    w = 1.0 + 3.0 * np.exp(-(grid - t0) / 400.0)
+    tb = data.meta.get("birth_end")
+    knots_t, knots_u = [], []
+    if tb is not None and t0 < tb < t1:
+        tk = data.t[data.t <= tb]
+        if len(tk) >= 2:
+            knots_t += list(tk)
+            knots_u += list(np.linspace(0.0, birth_share, len(tk)))
+    start = knots_t[-1] if knots_t else t0
+    u0 = knots_u[-1] if knots_u else 0.0
+    grid = np.linspace(start, t1, 4000)
+    w = 1.0 + 3.0 * np.exp(-(grid - start) / 400.0)
     cum = np.concatenate([[0], np.cumsum(0.5 * (w[1:] + w[:-1]) * np.diff(grid))])
-    cum /= cum[-1]
+    cum = u0 + (1.0 - u0) * cum / cum[-1]
+    if knots_t:
+        grid, cum = np.concatenate([knots_t[:-1], grid]), np.concatenate([knots_u[:-1], cum])
     frames = []
     hold_at = sorted(caps, key=lambda c: c["t"])
     ci = 0
@@ -426,9 +443,10 @@ def timeline(data: FilmData, duration: float, fps: int, hold: float, caps):
     return frames
 
 
-def compose(gl, data, t, spin, clock, cap, cap_phase, intro=None, scale=4):
+def compose(gl, data, t, spin, clock, cap, cap_phase, intro=None, scale=4, flash=0.0):
     from PIL import Image, ImageDraw
     d = data.at(t)
+    d["flash"] = flash
     low = render_globe(gl, d, spin, clock)
     if intro is not None and intro[1] > 0:          # la planète laisse la place au panneau, puis revient au centre
         low = np.roll(low, -int(round(58 * intro[1])), axis=1)
@@ -503,10 +521,16 @@ def render(npz_path, out_path=None, duration=75.0, fps=30, hold=2.6, intro_s=4.0
                                  "-crf", "18", "-preset", "medium", out_path], stdin=subprocess.PIPE)
     elif out_path.endswith(".mp4"):
         out_path = out_path[:-4] + ".gif"
+    flash_at = list(data.t[data.s["flash"] > 0.5])            # instants des impacts géants
+    flash_clock = -1e9
     for k, (t, cap, ph, intro) in enumerate(seq):
         clock = k / fps
         spin = clock * 2 * np.pi / 24.0
-        im = compose(gl, data, t, spin, clock, cap, ph, intro=intro, scale=scale)
+        while flash_at and t >= flash_at[0]:                   # l'impact vient d'avoir lieu à l'écran
+            flash_at.pop(0)
+            flash_clock = clock
+        flash = float(np.exp(-(clock - flash_clock) / 0.18)) if clock - flash_clock < 1.0 else 0.0
+        im = compose(gl, data, t, spin, clock, cap, ph, intro=intro, scale=scale, flash=flash)
         if proc is not None:
             proc.stdin.write(im.tobytes())
         elif k % 3 == 0:

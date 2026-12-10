@@ -30,14 +30,18 @@ def _fake_result(n_frames=4, shape=(8, 16)):
                                  fate="Testia existe toujours.", transitions={})
 
 
-def test_sauvegarde_et_ocean_de_magma(tmp_path):
-    path = film.save_film(_fake_result(), str(tmp_path))
+def test_sauvegarde_et_interpolation(tmp_path):
+    res = _fake_result()
+    res.film[0].update(steam=300.0, flash=1.0, teff=4300.0, s_rel=1.2)
+    path = film.save_film(res, str(tmp_path))
     d = film.FilmData(path)
-    # deux images de l'océan de magma sont ajoutées avant la première image du climat
-    assert d.t[0] == 8.0 and d.t[1] == 14.0 and d.t[2] == 20.0
-    assert float(d.f["T"][0].max()) > 2000 and not d.f["ocean"][0].any()
+    # aucune image n'est inventée : seules celles de la simulation sont gardées
+    assert list(d.t) == [20.0, 120.0, 220.0, 320.0]
     mid = d.at(70.0)                                    # interpolation entre deux images
     assert abs(float(mid["vegetation"].mean()) - 20.0) < 1e-6
+    assert abs(mid["steam"] - 150.0) < 1e-6 and abs(mid["teff"] - (4300 + 5772) / 2) < 1e-6
+    assert mid["flash"] < 0.1                           # l'éclair d'un impact s'éteint vite
+    assert abs(d.at(220.0)["s_rel"] - 1.0) < 1e-9       # valeur par défaut des images sans étoile
 
 
 def test_titres_courts_sans_doublon():
@@ -53,7 +57,8 @@ def test_rendu_d_une_image(tmp_path):
     path = film.save_film(_fake_result(), str(tmp_path))
     d = film.FilmData(path)
     gl = film.Globe(seed=1)
-    im = film.compose(gl, d, 9.0, 0.3, 0.0, {"title": "UN OCÉAN DE MAGMA", "sub": "test"}, 0.5)
+    d.f["T"][0][:] = 2500.0                             # la première image : un océan de magma
+    im = film.compose(gl, d, 20.0, 0.3, 0.0, {"title": "UN OCÉAN DE MAGMA", "sub": "test"}, 0.5)
     assert im.size == (film.LOW_W * 4, film.LOW_H * 4)
     a = np.asarray(im).astype(int)
     # au centre de la planète en fusion, du rouge et du jaune dominent

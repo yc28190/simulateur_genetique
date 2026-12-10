@@ -57,7 +57,9 @@ class AccretionResult:
     spin_period_h: float
     obliquity_deg: float
     moon_mass_ratio: float           # 0 si pas de lune
-    giant_impacts: list = field(default_factory=list)   # collisions subies par la planète
+    giant_impacts: list = field(default_factory=list)   # collisions subies par la planète (impacteur > 5 %)
+    collisions: list = field(default_factory=list)      # toutes les collisions subies par la planète
+    time_scale_myr: float = 0.0                         # Ma physiques par année simulée (t_phys = C f² t_sim)
     n_collisions_total: int = 0
     siblings: list = field(default_factory=list)       # autres corps survivants (masse, a, e)
     snapshots: list = field(default_factory=list)      # (t, x, y, masse) pour visualisation
@@ -340,6 +342,8 @@ def run_accretion(cfg, star_mass: float, star_lum_zams: float, rng: np.random.Ge
         obliquity_deg=obliquity,
         moon_mass_ratio=float(moon),
         giant_impacts=giant,
+        collisions=list(hero_cols),
+        time_scale_myr=float(TIME_CALIBRATION * f_infl ** 2 / 1e6),
         n_collisions_total=len(collisions),
         siblings=siblings,
         snapshots=snapshots,

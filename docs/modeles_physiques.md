@@ -8,15 +8,17 @@ reprises, souvent sous une forme simplifiée.
 
 La simulation couple deux phases.
 
-1. **Naissance** (`star.py`, `accretion.py`, `formation.py`) : l'étoile est tirée au sort (ou imposée), puis
-   quelques dizaines d'embryons planétaires entrent en collision jusqu'à former une planète. Celle-ci
-   se différencie et passe par un océan de magma.
+1. **Naissance** (`star.py`, `accretion.py`, `formation.py`, `birth.py`) : l'étoile est tirée au sort (ou
+   imposée) et se contracte avant de s'allumer, pendant que quelques dizaines d'embryons planétaires
+   entrent en collision jusqu'à former une planète. Chaque impact géant refond le manteau ; l'océan de magma
+   refroidit sous une atmosphère de vapeur, puis la vapeur se condense en océan, pas à pas.
 2. **Vie de la planète** (`simulation.py`) : une boucle à pas de temps adaptatif couple, à chaque pas,
    l'étoile, l'orbite et la Lune, puis l'intérieur, la tectonique, les impacts, le niveau marin, le
    volcanisme, le climat, les courants, l'atmosphère, la chimie prébiotique et la biosphère.
 
 | période | pas de temps |
 |---|---|
+| naissance : impacts géants, océan de magma, pluie (section 4) | de 10 ans à 0,5 Ma, selon la vitesse des changements |
 | 300 premiers millions d'années | 1 Ma (2 Ma en préréglage `rapide`) |
 | ensuite | 5 Ma (10 Ma en `rapide`) |
 | épisode rapide après une perturbation (section 15) | de quelques jours à 10 ans, choisi automatiquement |
@@ -52,6 +54,23 @@ Le modèle est semi-analytique et calibré sur le Soleil.
 * **Perte de masse.** L'orbite s'élargit (a ∝ 1/M★, invariant adiabatique), ce qui peut sauver la planète.
 * **Rayonnement XUV.** Il est saturé à 10⁻³ L pendant environ 100 Ma, puis décroît en t^−1,23. Il pilote
   l'échappement atmosphérique.
+* **Avant la séquence principale (étoile T Tauri).** Le temps 0 est la naissance de l'étoile, sur la ligne de
+  naissance (rayon ~5 R☉ × M^½). L'étoile se contracte et rayonne l'énergie gravitationnelle libérée
+  (Kelvin-Helmholtz) ; la planète se forme pendant cette contraction.
+  * Piste de Hayashi (étoile entièrement convective) : température de surface presque fixe,
+    T_H ≈ 4300 K × M^0,22, et L = 4π R² σ T_H⁴. Le viriel d'un polytrope n = 1,5 donne E = −(3/7) G M²/R,
+    donc dR/dt = −(7/3) L R²/(G M²) : R ∝ t^(−1/3) aux temps longs (Hayashi 1961).
+  * Piste de Henyey (cœur radiatif) : quand la luminosité radiative L_ZAMS (R/R_ZAMS)^(−1/2) (opacité de
+    Kramers) dépasse celle de la piste de Hayashi, l'étoile se contracte à luminosité presque constante ;
+    polytrope n = 3, E = −(3/4) G M²/R.
+  * La combustion du carbone 12 hors équilibre, qui ralentit la fin de la contraction, n'est pas calculée :
+    un facteur 2,4 sur le budget d'énergie de la piste de Henyey la représente, réglé pour que le Soleil
+    atteigne la séquence principale vers 40 Ma (modèles détaillés : 30 à 50 Ma, Iben 1965 ; Baraffe et al.
+    2015). C'est le seul réglage ; les grilles publiées n'ont pas pu être téléchargées pour une comparaison
+    point par point.
+  * Résultat pour 1 M☉ : 1,7 L☉ et 4300 K à 1 Ma, 0,6 L☉ vers 5 à 10 Ma, puis 0,71 L☉ et 5600 K à la
+    séquence principale. Une étoile de 0,5 M☉ met ~50 Ma à s'allumer, une de 2 M☉ ~10 Ma. L'activité
+    magnétique, et donc le flux XUV (10⁻³ L), est saturée pendant toute cette phase (Pizzolato et al. 2003).
 
 ## 3. Accrétion (`accretion.py`)
 
@@ -70,17 +89,58 @@ Le modèle est semi-analytique et calibré sur le Soleil.
   d'eau) est la moyenne pondérée des embryons absorbés. Le dernier impact géant fixe sa rotation, son
   obliquité et sa lune éventuelle.
 
-## 4. Formation et océan de magma (`formation.py`)
+## 4. Formation et naissance de la planète (`formation.py`, `birth.py`)
 
 * **Rayon.** On utilise la relation masse-rayon de Zeng et al. (2016) : R/R⊕ = (1,07 − 0,21 CMF)(M/M⊕)^(1/3,7).
-* **Noyau.** La différenciation libère de l'énergie gravitationnelle, qui fixe les températures initiales du
-  noyau et du manteau.
-* **Océan de magma** (Hamano et al. 2013).
-  * Si le flux stellaire absorbé reste sous la limite d'emballement, la vapeur se condense et le magma se
-    solidifie en quelques millions d'années (type I).
-  * Sinon, l'océan de magma persiste et l'eau s'échappe (type II).
-* **Volatils.** L'eau, le carbone et l'azote sont répartis entre le manteau et la surface. L'état redox du
-  manteau (ΔIW) est tiré au hasard, puis évolue avec l'oxydation.
+* **Noyau.** La différenciation libère de l'énergie gravitationnelle, qui fixe la température initiale du
+  noyau.
+* **Volatils.** L'eau, le carbone et l'azote viennent des embryons accrétés. L'état redox du manteau (ΔIW) est
+  tiré au hasard, puis évolue avec l'oxydation.
+
+### La naissance, pas à pas (`birth.py`)
+
+Entre la dispersion du disque de gaz (3 Ma) et le début de la boucle principale, un modèle global (0D) suit la
+jeune planète par pas de 10 ans à quelques milliers d'années. Rien n'est imposé, ni la durée de l'océan de
+magma, ni le partage de l'eau : ils découlent du bilan.
+
+* **Impacts géants datés.** Chaque collision du calcul N-corps arrive à sa date physique,
+  t = 3 Ma + C f² t_sim. Elle apporte sa masse et son eau ; 30 % de son énergie cinétique chauffe le manteau.
+  Une collision qui fond au moins 10 % du manteau rend la surface entière à l'état de magma et vaporise
+  l'océan ; une plus petite ne fond qu'une région, et sa chaleur reste sous la croûte.
+* **Océan de magma** (Abe et Matsui 1988 ; Elkins-Tanton 2008 ; Lebrun et al. 2013 ; Hamano et al. 2013).
+  * Enthalpie du manteau : h(T) = c_p T + L_f φ(T), avec c_p = 1200 J/(kg K), L_f = 4 × 10⁵ J/kg, et une part
+    fondue φ qui va de 0 à 1850 K (manteau cristallisé jusqu'à la surface) à 1 à 3200 K (manteau entièrement
+    fondu), en température potentielle.
+  * Eau dissoute selon la solubilité X = 6,8 × 10⁻⁸ p^0,7 (fraction massique, p en Pa ; Lebrun et al. 2013,
+    d'après Caroll et Holloway 1994). Le reste forme l'atmosphère, de pression p = W g / A. Le magma qui
+    cristallise garde 2 % de son eau (partage solide-liquide et liquide piégé, Hirschmann 2006) ; le reste
+    dégaze. Le manteau solide garde ainsi de 1 à 30 % de l'eau, selon la planète.
+  * CO₂ : presque insoluble, il reste dans l'atmosphère dès le début (~100 bar pour une planète comme la
+    Terre) et l'épaissit pendant que l'eau est encore dissoute dans le magma.
+  * Rayonnement vers l'espace : atmosphère grise, OLR = σ T_s⁴ / (1 + ¾ τ), avec
+    τ = (κ_H2O p_H2O + κ_CO2 p_CO2) / g, κ_H2O = 0,01 m²/kg et κ_CO2 = 0,001 m²/kg (Abe et Matsui 1985 ;
+    Elkins-Tanton 2008). Une atmosphère riche en vapeur ne descend pas sous la limite de Simpson-Nakajima,
+    ~282 W/m² × (g/9,81)^0,2 (Goldblatt et al. 2013).
+  * L'étoile (avec sa phase T Tauri) chauffe la planète de S (1 − 0,3)/4. Si ce flux dépasse la limite de
+    ~282 W/m², la vapeur ne peut pas se condenser : l'océan de magma persiste tant que l'eau s'échappe
+    (type II de Hamano). Sinon, il se fige en 0,2 à 5 Ma (type I), comme dans les modèles publiés (~1 Ma
+    pour la Terre, Lebrun et al. 2013).
+  * Échappement de l'hydrogène à la limite d'énergie, ṁ = 9 ε π F_XUV R³ / (G M) avec ε = 0,15, tant que la
+    vapeur n'est pas condensée.
+* **Croûte, pluie, océan.** Quand le manteau est cristallisé jusqu'à la surface, une croûte se forme ; la
+  surface et l'atmosphère de vapeur se refroidissent en rayonnant à la limite de Simpson-Nakajima. Sous la
+  température de saturation (point critique : 647 K, 221 bar), la vapeur se condense : la chaleur latente
+  (2,5 MJ/kg) fixe la température, et un océan chaud (120 à 370 °C) se forme en quelques milliers d'années.
+  La boucle principale reprend alors la main, avec le manteau à sa température de fin d'océan de magma
+  (~1850 K), au lieu de la température d'un manteau encore fondu (2300 à 4000 K) utilisée auparavant.
+* **Conséquences.** Le flux de chaleur du jeune manteau est de l'ordre de 200 W/m² au début de la boucle
+  principale (contre 15 000 W/m² auparavant, quand l'océan de magma se prolongeait sans le dire dans le
+  modèle d'intérieur). La croûte continentale se forme donc plus lentement, et les premiers continents
+  émergent plus tard. Cela s'accorde avec un manteau hadéen à ~1800 à 1900 K (Herzberg et al. 2010).
+* **Limites.** Le modèle est global : la surface est uniforme et l'océan initial est un océan global (la
+  géographie naît avec la tectonique, au début de la boucle principale). La chaleur radioactive, la chaleur
+  de marée et les petits impacts sont négligés pendant cette phase. Le partage de l'eau dépend de la loi de
+  solubilité et de la rétention de 2 %, deux grandeurs incertaines d'un facteur ~2.
 
 ## 5. Intérieur (`interior.py`)
 

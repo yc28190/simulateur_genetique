@@ -79,7 +79,14 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
 5. préréglage **`complet`** (24 à 48 h visés) ;
 6. **organes positionnés** et forme du corps calculés par la physique ;
 7. correction « photosystème b » : chaque photosystème suffit seul à une photosynthèse sans oxygène ;
-8. **cols évolutifs** (le travail le plus récent, § 7).
+8. **cols évolutifs** (§ 7) ;
+9. **film de la planète** en pixel art (`simulateur/film.py`, `python -m simulateur.film DOSSIER`), sur le
+   modèle des vidéos de la chaîne SimLog_exe que l'utilisateur a montrées (branche `cloud`) ;
+10. **naissance de la planète pas à pas** (`simulateur/birth.py`) et **étoile avant la séquence principale**
+    (`star.py`) : impacts géants datés, océan de magma, atmosphère de vapeur, pluie, premiers océans ; le
+    manteau commence la boucle principale à ~1850 K au lieu de 2300 à 4000 K (voir
+    `docs/modeles_physiques.md`, sections 2 et 4). Demandé après que l'utilisateur a remarqué, dans le film,
+    un saut brutal du magma à la croûte : les premiers millions d'années n'étaient pas simulés.
 
 Demandes successives de l'utilisateur (résumées) :
 
