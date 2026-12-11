@@ -193,9 +193,16 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
     * **Défaut de modèle trouvé en regardant au ralenti** : quand les saisons sont résolues, la glace et la neige
       réagissaient à la température du moment, alors que leur paramétrisation est calée sur la moyenne annuelle.
       Sur l'analogue terrestre, un épisode dérivait ainsi de +13 °C en quinze ans. Elles suivent désormais la
-      moyenne de l'année écoulée (`Climate.T_run`). Les épisodes ordinaires en souffraient aussi : cela peut
-      expliquer des épisodes longs au pas mensuel (§ 5, point 12, coût des épisodes). À mesurer sur les
-      planètes d'essai.
+      moyenne de l'année écoulée (`Climate.T_run`). Les épisodes ordinaires en souffraient aussi.
+    * Comparaison sur la graine 13 (`_petite`, eau 6 × 10⁻⁴, jusqu'à 200 Ma), six premiers épisodes :
+
+      | climat | durées des épisodes | durée du calcul |
+      |---|---|---|
+      | ancien | 49, 386, 52, 61, 48 et 54 ans | 412 s |
+      | nouveau | 49, 50, 49, 48, 48 et 1 000 ans (durée maximale) | 763 s |
+
+      Les histoires divergent après le premier épisode : on ne peut pas conclure sur le coût. À mesurer sur
+      plusieurs planètes (§ 5, point 12 (e), coût des épisodes).
     * Les simulations en ligne de commande changent un peu après le premier épisode : années rendues à la
       géologie, impacts, carbone, calendrier.
     * Détails : `docs/modeles_physiques.md`, section 15, « Le suivi au ralenti ». Tests : `tests/test_suivi.py`
