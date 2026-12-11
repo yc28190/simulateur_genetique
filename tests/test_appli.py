@@ -181,3 +181,39 @@ def test_ralentir_pendant_la_naissance_recalcule_l_avance(tmp_path):
     after = ts[ts > cuts[0]]
     # (la planète ne change pas avant le prochain impact : la première image suit un saut)
     assert len(after) > 12 and np.median(np.diff(after[1:])) <= 2e4 * 1e-6 / FPS * 1.6     # ~1 700 ans
+
+
+def test_pas_de_montee_de_temperature_avant_un_impact(tmp_path):
+    """Un impact est instantané : la lecture doit avoir l'état juste avant lui, sinon elle interpole depuis une
+    image bien plus ancienne et la température monte des millions d'années trop tôt (défaut signalé : après un
+    ralentissement pendant que l'embryon attendait son premier impact)."""
+    cfg = _petite(5, max_time_myr=20.0)
+    ctrl, q, th = _live(cfg.to_dict(), str(tmp_path), speed=5e5)
+    frames, slow = [], False
+    t0 = time.time()
+    while time.time() - t0 < 120:
+        try:
+            kind, p = q.get(timeout=0.05)
+        except queue.Empty:
+            kind = None
+        if kind == "images":
+            frames.extend(p)
+        elif kind == "couper":
+            frames[:] = [f for f in frames if f["t"] <= p]
+        if frames and not slow:
+            ctrl["t_view"].value = max(3.0, frames[-1]["t"] - 0.3 * 0.5)
+            if frames[-1]["t"] > 3.0:                       # le calcul a pris de l'avance : on ralentit à 3,2 Ma
+                slow = True
+                ctrl["t_view"].value = 3.2
+                ctrl["speed"].value = 5e3
+        if slow:
+            ctrl["t_view"].value += 0.05 * 5e3 * 1e-6
+        if any(f.get("flash", 0) > 0.5 for f in frames):
+            break
+    ctrl["stop"].value = 1
+    ts = np.array([f["t"] for f in frames])
+    T = np.array([float(f["T"][0, 0]) for f in frames])
+    k = int(np.flatnonzero([f.get("flash", 0) > 0.5 for f in frames])[0])     # l'impact
+    assert k >= 1 and ts[k] - ts[k - 1] < 1e-6                 # l'image d'avant est juste avant l'impact
+    assert T[k - 1] < 400.0 < T[k]                             # froide avant, en fusion après
+    assert np.all(np.diff(ts) > 0)

@@ -224,8 +224,12 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
                     birth = stop.value
                     break
                 n_birth_ev = sum(1 for e in b.events if e[0] <= t_view)
+                # l'état d'où l'on repart : sans cette image, la lecture interpolerait depuis une image bien plus
+                # ancienne (avant un impact, la température monterait des millions d'années trop tôt)
                 last_t = b.t
                 pace.speed_ahead = pace.speed_myr
+                if b.t > pace.sent_t + 1e-12:
+                    send_frames(sim.birth_frames([b.snapshot(b.t, flash=1.0 if b.last_impact else 0.0)]))
             try:
                 b = next(gen)
             except StopIteration as stop:
@@ -233,7 +237,8 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
                 break
             cap = pace.step_myr(BIRTH_MAX_STEP_MYR)
             b.dt_cap_myr = cap                          # pas maximal des pas suivants
-            if b.last_impact or b.t - last_t >= 0.999 * cap or b.t <= T_DISK + 1e-12:
+            # toujours une image juste avant et juste après un impact (changement instantané)
+            if b.last_impact or b.pre_impact or b.t - last_t >= 0.999 * cap or b.t <= T_DISK + 1e-12:
                 pace.measure()
                 last_t = b.t
                 pace.speed_ahead = (max(pace.speed_ahead, pace.speed_myr) if pace.sent_t > t_view

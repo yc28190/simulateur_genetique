@@ -146,6 +146,16 @@ Entre la dispersion du disque de gaz (3 Ma) et le début de la boucle principale
 jeune planète par pas de 10 ans à quelques milliers d'années. Rien n'est imposé, ni la durée de l'océan de
 magma, ni le partage de l'eau : ils découlent du bilan.
 
+* **Embryon, avant son premier impact géant.** Son manteau est solide et chaud (1500 K). Il garde ses volatils
+  dans ses roches : l'eau comme le carbone, qui ne dégazent qu'à la première fusion globale. Sa surface est donc
+  nue, à l'équilibre radiatif avec la jeune étoile : σ T_s⁴ = S (1 − 0,3)/4. Le flux de chaleur interne,
+  conduit à travers la croûte, vaut moins de 1 W/m² et reste négligeable devant ~150 à 200 W/m² absorbés.
+  Exemple à 1 UA : environ −28 °C à 3 Ma, puis −51 °C à 6 Ma, car l'étoile pâlit en se contractant (0,85 puis
+  0,58 L☉). Le modèle ne l'intègre pas pas à pas, puisque rien n'y change entre deux impacts ; sa
+  température est remise à l'équilibre à chaque relevé. Il en va de même entre deux impacts pour une planète
+  à croûte sans eau en surface : sa croûte (~3 × 10⁶ J/(m² K)) atteint l'équilibre radiatif sous son
+  atmosphère en quelques années. Auparavant, la surface de l'embryon était fixée à 300 K (27 °C) ; elle n'était
+  pas calculée.
 * **Impacts géants datés.** Chaque collision du calcul N-corps arrive à sa date physique,
   t = 3 Ma + C f² t_sim. Elle apporte sa masse et son eau ; 30 % de son énergie cinétique chauffe le manteau.
   Une collision qui fond au moins 10 % du manteau rend la surface entière à l'état de magma et vaporise
@@ -158,8 +168,8 @@ magma, ni le partage de l'eau : ils découlent du bilan.
     d'après Caroll et Holloway 1994). Le reste forme l'atmosphère, de pression p = W g / A. Le magma qui
     cristallise garde 2 % de son eau (partage solide-liquide et liquide piégé, Hirschmann 2006) ; le reste
     dégaze. Le manteau solide garde ainsi de 1 à 30 % de l'eau, selon la planète.
-  * CO₂ : presque insoluble, il reste dans l'atmosphère dès le début (~100 bar pour une planète comme la
-    Terre) et l'épaissit pendant que l'eau est encore dissoute dans le magma.
+  * CO₂ : presque insoluble, il passe dans l'atmosphère dès la première fusion globale (~100 bar pour une
+    planète comme la Terre) et l'épaissit pendant que l'eau est encore dissoute dans le magma.
   * Rayonnement vers l'espace : atmosphère grise, OLR = σ T_s⁴ / (1 + ¾ τ), avec
     τ = (κ_H2O p_H2O + κ_CO2 p_CO2) / g, κ_H2O = 0,01 m²/kg et κ_CO2 = 0,001 m²/kg (Abe et Matsui 1985 ;
     Elkins-Tanton 2008). Une atmosphère riche en vapeur ne descend pas sous la limite de Simpson-Nakajima,
@@ -1079,6 +1089,10 @@ fonction qui change de plus de 0,1, ou un plan du corps qui change.
   d'origine : à la fin de la fenêtre, l'état diffère donc un peu de l'histoire enregistrée, et la visionneuse
   le signale quand elle y revient. La chimie prébiotique garde une faible dépendance au pas au-dessus de
   1 Ma : un nombre d'étapes de réacteur en n·Δt/5 + 1 et un essai de formation de vésicule par pas.
+* **Naissance entre deux impacts.** Une fois l'océan formé et la vapeur condensée, la planète garde jusqu'au
+  prochain impact la température atteinte, 110 à 125 °C sous ~100 bar de CO₂ selon les graines, et cela
+  parfois pendant plusieurs millions d'années. Le lent retrait du CO₂ par l'altération des roches n'est
+  calculé qu'à partir de la boucle principale.
 * **Climat.** C'est un équilibre annuel, sans météo ni nuages explicites. L'atmosphère est grise et non
   radiative-convective. Le transport diffusif de la chaleur rend la bascule vers la boule de neige plus
   abrupte que dans les modèles 3D : sous le Soleil jeune, il faut 0,1 à 0,3 bar de CO2 pour rester tempéré

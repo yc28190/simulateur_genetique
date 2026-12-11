@@ -108,3 +108,29 @@ def test_conditions_initiales_imposees():
     assert impose.moon_mass_ratio == 0.0123
     assert impose.spin_period_h == 5.0
     assert impose.a_au == 1.0 and impose.eccentricity == 0.017
+
+
+def test_surface_de_l_embryon_a_l_equilibre_radiatif():
+    """Avant son premier impact géant, l'embryon garde eau et carbone dans ses roches : sa surface nue est à
+    l'équilibre radiatif avec la jeune étoile (et non à une température fixée), et se refroidit quand l'étoile
+    pâlit en se contractant."""
+    from simulateur.config import make_config
+    from simulateur.simulation import Simulation
+    cfg = make_config("rapide", seed=100, verbose=False, n_embryos=12, accretion_sim_years=200.0, star_mass=1.0,
+                      orbit_au=1.0, final_orbit_au=1.0)
+    sim = Simulation(cfg, log=None)
+    sim._setup_formation()
+    gen = birth.birth_steps(sim.acc, sim.bulk, sim.star, sim.t_acc)
+    b = next(gen)                                         # l'embryon, à la dispersion du disque
+    assert b.t == birth.T_DISK and b.crust and b.p_c() == 0.0 and b.p_w() == 0.0
+    asr, _ = b.absorbed(b.t)
+    assert abs(b.T_s - (asr / SIGMA_SB) ** 0.25) < 0.5
+    assert 200.0 < b.T_s < 290.0                          # à 1 UA autour du Soleil jeune : bien en dessous de 0 °C
+    T0 = b.T_s
+    b = next(gen)                                         # jusqu'au premier impact (rien ne change entre deux)
+    while not b.last_impact:
+        pre = b.T_s
+        b = next(gen)
+    if sim.star.state(b.t).luminosity < sim.star.state(birth.T_DISK).luminosity:
+        assert pre < T0
+    assert b.degassed and b.p_c() > 0.0                   # l'impact fond la surface : le carbone dégaze

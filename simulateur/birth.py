@@ -192,15 +192,20 @@ class Birth:
         self.W_total = self.water_frac * self.M
         self.W_trap = self.W_melt = self.W_atm = self.W_liq = self.lost = 0.0
         self.h = enthalpy(T_EMBRYO)
-        self.T_s = 300.0                           # surface d'un embryon sans atmosphère épaisse
         self.crust = True
-        self.W_trap = self.W_total                 # avant le premier impact, l'eau est dans les roches
+        # avant sa première fusion globale, l'embryon garde ses volatils dans ses roches : l'eau (W_trap) comme
+        # le carbone (``degassed`` faux : pas de CO₂ dans l'air). Sa surface nue est à l'équilibre radiatif
+        # avec la jeune étoile
+        self.W_trap = self.W_total
+        self.degassed = False
+        self.T_s = self.T_equilibrium(T_DISK)
         if not cols:
             # aucune collision enregistrée : la planète naît fondue (énergie d'accrétion), comme après un impact
             self.h = enthalpy(bulk.T_mantle0)
             self.T_s = self.T_p
             self.crust = self.melt <= 0
             self.W_melt, self.W_trap = self.W_total, 0.0
+            self.degassed = True
             self.mo_start = T_DISK
         self.events, self.states = [], []
         self.mo_start = getattr(self, "mo_start", None)
@@ -230,8 +235,34 @@ class Birth:
         return self.W_atm * self.g / self.A
 
     def p_c(self):
-        """Pression partielle de CO₂ [Pa] : le carbone de surface, proportionnel à la masse déjà accrétée."""
+        """Pression partielle de CO₂ [Pa] : le carbone de surface, proportionnel à la masse déjà accrétée, une
+        fois dégazé par la première fusion globale (avant, il est dans les roches de l'embryon)."""
+        if not getattr(self, "degassed", True):
+            return 0.0
         return self.co2_per_kg * self.M * self.g / self.A
+
+    def T_equilibrium(self, t):
+        """Température de surface à l'équilibre radiatif avec l'étoile sous l'atmosphère actuelle (vapeur p_w,
+        CO₂ p_c ; aucune pour un embryon) : OLR(T) = flux absorbé. Le flux de chaleur interne, conduit à travers
+        la croûte (moins de 1 W/m² sous 10 km de croûte au-dessus d'un manteau à 1500 K), est négligeable devant
+        le flux absorbé (~150 à 200 W/m² à 1 UA)."""
+        asr, _ = self.absorbed(t)
+        p_w, p_c = self.p_w(), self.p_c()
+        lo, hi = 20.0, 4000.0
+        for _ in range(60):
+            mid = 0.5 * (lo + hi)
+            if olr(mid, p_w, self.g, p_c) > asr:
+                hi = mid
+            else:
+                lo = mid
+        return 0.5 * (lo + hi)
+
+    def relax_dry(self, t):
+        """Entre deux impacts, une planète à croûte sans eau en surface (embryon, planète sèche) n'est pas
+        intégrée pas à pas (``done``) : sa croûte, de capacité thermique ~3·10⁶ J/(m² K), atteint l'équilibre
+        radiatif en quelques années (C / 4σT³). On l'y met directement."""
+        if self.crust and self.W_atm + self.W_liq < 1e-4 * EARTH_OCEAN_MASS:
+            self.T_s = self.T_equilibrium(t)
 
     def absorbed(self, t):
         s = self.star.state(t)
@@ -266,6 +297,7 @@ class Birth:
             released = self.W_trap * f_new
             self.W_trap -= released
             self.W_melt += released
+            self.degassed = True                   # la surface fond : le carbone des roches dégaze
         giant = c.m_impactor / max(c.m_target, 1e-9) > 0.05
         if f_new >= GLOBAL_MELT or (f_new > 0 and not self.crust):
             self.settled = False
@@ -415,8 +447,10 @@ def simulate_birth(acc, bulk, star, t_acc_myr, record_every_myr=None, window=Non
 
 def birth_steps(acc, bulk, star, t_acc_myr, record_every_myr=None, window=None, step_scale=1.0):
     """Générateur : la naissance pas à pas. Après chaque pas de temps et chaque impact, il produit l'état
-    ``Birth`` (son temps est ``b.t`` et ``b.last_impact`` vaut vrai juste après un impact) ; à la fin, il renvoie
-    le ``BirthResult`` (valeur de ``StopIteration``). La simulation en direct (``direct.py``) s'en sert pour
+    ``Birth`` (son temps est ``b.t`` ; ``b.pre_impact`` vaut vrai pour l'état juste avant un impact, daté d'un
+    milliardième de Ma plus tôt, et ``b.last_impact`` juste après). Un impact est instantané : avec ces deux
+    états, une lecture qui interpole entre les images ne fait pas monter la température avant lui. À la fin, le
+    générateur renvoie le ``BirthResult`` (valeur de ``StopIteration``). La simulation en direct (``direct.py``) s'en sert pour
     suivre la naissance au rythme de la lecture, en réglant ``b.dt_cap_myr`` entre deux pas.
 
     Pour la visionneuse (affinage.py) : ``record_every_myr`` ajoute un relevé au moins tous les
@@ -429,7 +463,7 @@ def birth_steps(acc, bulk, star, t_acc_myr, record_every_myr=None, window=None, 
     t_scale = getattr(acc, "time_scale_myr", 0.0) * (t_acc_myr / duration)
     b = Birth(acc, bulk, star, t_scale)
     b.step_scale = float(step_scale)
-    b.t, b.last_impact = T_DISK, False
+    b.t, b.last_impact, b.pre_impact = T_DISK, False, False
     yield b                                       # l'embryon, à la dispersion du disque
     t = T_DISK
     b.record(t)
@@ -465,9 +499,7 @@ def birth_steps(acc, bulk, star, t_acc_myr, record_every_myr=None, window=None, 
         t_next = imps[0][0] if imps else t_cap
         # entre deux impacts, une planète déjà « finie » (croûte et océan) n'a rien à calculer
         if b.done() and imps:
-            t = t_next
-            b.t, b.last_impact = t, False
-            yield b
+            t = t_next                            # rien ne change d'ici l'impact : on y va directement
         while t < t_next - 1e-12 and not (b.done() and not imps):
             if b.done():
                 t = t_next
@@ -479,13 +511,17 @@ def birth_steps(acc, bulk, star, t_acc_myr, record_every_myr=None, window=None, 
             t = b.step(t, t_next)
             n_steps += 1
             maybe_record()
-            b.t, b.last_impact = t, False
+            b.t, b.last_impact, b.pre_impact = t, False, False
             yield b
             if n_steps > 2_000_000:
                 break
         if imps and t >= imps[0][0] - 1e-12:
             ti, c = imps.pop(0)
+            b.relax_dry(ti)
             b.record(ti - 1e-9)                    # l'état juste avant l'impact
+            b.t, b.last_impact, b.pre_impact = ti - 1e-9, False, True
+            yield b
+            b.pre_impact = False
             n_giant += 1
             b.impact(ti, c, n_giant)
             if b.melt > 0 and b.first_mo:
@@ -494,11 +530,12 @@ def birth_steps(acc, bulk, star, t_acc_myr, record_every_myr=None, window=None, 
                                          f"atmosphère de vapeur d'eau.", 1)
             rec.update(t=ti, T=b.T_s, melt=b.melt, ocean=b.W_liq / (1000.0 * b.A), p=b.p_w(), t0=ti,
                        phase=(b.crust, b.W_liq > 0))
-            b.t, b.last_impact = ti, True
+            b.t, b.last_impact, b.pre_impact = ti, True, False
             yield b
             continue
         if not imps and (b.done() or t >= t_cap or n_steps > 2_000_000):
             break
+    b.relax_dry(t)
     b.record(t)
     # la masse finale est celle de l'accrétion
     if abs(b.M - acc.mass_earth * M_EARTH) > 1e-6 * b.M:

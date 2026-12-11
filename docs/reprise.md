@@ -155,6 +155,16 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
       les territoires sur le globe. La couleur suit l'espèce, pas son rang (`visionneuse.ColorBook`), et les
       trois couleurs ont été validées pour les daltoniens.
     * Tests : `tests/test_vie_visible.py`.
+16. **correction signalée par l'utilisateur** : avant le premier impact géant, la visionneuse affichait 26,9 °C
+    (graine 100, paramètres de la Terre).
+    * Cause : la surface de l'embryon était une constante de 300 K, et non un calcul.
+    * Elle suit désormais l'équilibre radiatif avec la jeune étoile (−28 °C puis −51 °C à 1 UA). Le carbone
+      reste dans les roches jusqu'à la première fusion globale, comme l'eau ; une planète sèche se met à
+      l'équilibre entre deux impacts.
+    * Vérifié sur 9 graines : les résultats de la naissance sont inchangés, seules les températures affichées
+      de l'embryon changent.
+    * Limite qui demeure : entre deux impacts, un océan « installé » garde la température qu'il avait à
+      l'installation (le climat n'est pas recalculé avant la boucle principale).
 
 Demandes successives de l'utilisateur (résumées) :
 
