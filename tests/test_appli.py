@@ -168,11 +168,17 @@ def test_ralentir_pendant_la_naissance_recalcule_l_avance(tmp_path):
         elif kind in ("fini", "erreur"):
             break
         if frames:
-            # la lecture garde un peu de retard sur le calcul
-            ctrl["t_view"].value = frames[-1]["t"] - 0.3 * ctrl["speed"].value * 1e-6
-            if t_slow[0] is None and frames[-1]["t"] > 3.6:
-                t_slow[0] = ctrl["t_view"].value
-                ctrl["speed"].value = 2e4                     # 100 fois plus lent
+            if t_slow[0] is None:
+                # la lecture garde un peu de retard sur le calcul
+                ctrl["t_view"].value = frames[-1]["t"] - 0.3 * ctrl["speed"].value * 1e-6
+                if frames[-1]["t"] > 3.6:
+                    t_slow[0] = ctrl["t_view"].value
+                    w_slow = time.time()
+                    ctrl["speed"].value = 2e4                 # 100 fois plus lent
+            else:
+                # comme la page : la lecture repart de l'instant du ralentissement, à la nouvelle vitesse
+                ctrl["t_view"].value = max(ctrl["t_view"].value, min(
+                    t_slow[0] + 2e4 * 1e-6 * (time.time() - w_slow), frames[-1]["t"]))
             if cuts and sum(1 for f in frames if f["t"] > cuts[0]) > 12:
                 break
     ctrl["stop"].value = 1
