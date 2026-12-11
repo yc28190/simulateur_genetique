@@ -505,7 +505,8 @@ def make_animation(res, path, max_frames=60):
 
 # ================================================================ tout
 REGIME_STYLE = {"G": ("géologique, sans vie", "#9c9c9c"), "A": ("stable (mutations fixées)", SERIES[0]),
-                "B": ("populations", SERIES[1]), "C": ("individus", SERIES[6])}
+                "B": ("populations", SERIES[1]), "C": ("individus", SERIES[6]),
+                "O": ("suivi au ralenti, sans vie", "#5a6372")}
 
 
 def plot_organization(res, path):
@@ -653,7 +654,7 @@ def plot_clock(res, path):
     dt = np.array([c[1] for c in res.clock], dtype=float)
     reg = np.array([c[2] for c in res.clock])
     fig, ax = plt.subplots(1, 1, figsize=(13, 4.6), constrained_layout=True)
-    for k in ("G", "A", "B", "C"):
+    for k in ("G", "A", "B", "C", "O"):
         m = reg == k
         if m.any():
             lab, col = REGIME_STYLE[k]

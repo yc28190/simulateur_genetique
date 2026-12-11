@@ -40,8 +40,9 @@ passage avec un pas plus court :
 * **Vie de la planète.** On repart d'un point de reprise et l'on refait l'histoire avec les pas d'origine
   jusqu'au dernier pas avant la fenêtre. La simulation est déterministe, et une suspension ne change pas
   l'état : on retrouve donc exactement l'histoire enregistrée. Un pas intermédiaire mène au début de la
-  fenêtre. On avance ensuite au pas fin, au plus court 1 000 ans : en dessous, le climat calculé à l'équilibre
-  annuel n'a plus de sens, et ce sont les épisodes rapides qui prennent le relais (section 15).
+  fenêtre. On avance ensuite au pas fin. Sous 1 000 ans, le climat calculé à l'équilibre annuel n'a plus de
+  sens : la planète est alors suivie au ralenti par le moteur des épisodes (section 15), jusqu'à un jour par
+  image.
 * **Processus dépendants du pas.** Tous les processus aléatoires sont des taux multipliés par le pas :
   impacts, éruptions, provinces magmatiques, points chauds, mutations. La chimie prébiotique faisait
   exception : chaque pas comptait pour au moins 1 Ma de chimie. Avec des pas de 2 000 ans, la vie apparaissait
@@ -57,13 +58,24 @@ pas, moyenne glissante), le pas de temps vaut
 ```
 
 * Δt_naturel est le pas du modèle (`dt_early_myr`, `dt_myr`, 0,5 Ma pendant la naissance).
-* Δt_min vaut 1 000 ans pendant la vie de la planète : en dessous, ce sont les épisodes rapides qui prennent
-  le relais.
+* Δt_min vaut 1 000 ans pour un pas géologique. Un pas voulu plus court fait passer la simulation en **suivi
+  au ralenti** (section 15) : le moteur des épisodes suit la planète, avec ou sans vie, au pas voulu, d'un jour
+  à 1 000 ans. Le suivi cesse quand le pas voulu dépasse 2 000 ans (hystérésis).
+* Quand le calcul est en retard sur l'instant regardé, le pas voulu vaut au moins ce retard : le calcul rejoint
+  la lecture d'un seul pas.
 * La naissance (`birth_steps`, un générateur) applique ce pas comme plafond de son pas adaptatif.
 
-Le calcul ne prend que 0,5 s de lecture d'avance sur les images déjà envoyées. Pendant la naissance, un
-ralentissement de plus de moitié jette l'avance calculée au pas grossier : on refait la naissance jusqu'à
-l'instant regardé (elle est rapide et sans hasard), puis on continue au pas fin.
+Le calcul ne prend que 0,5 s de lecture d'avance sur les images déjà envoyées. Après un ralentissement de plus
+de moitié, cette avance, calculée au pas grossier, peut durer des heures à la nouvelle vitesse : 0,5 s à
+10 Ma/s, ce sont 5 Ma, soit 2,5 millions de secondes à 2 ans/s. Si elle durerait plus d'une seconde à
+regarder, on la jette et l'on recalcule :
+* **pendant la naissance**, rapide et sans hasard, on la refait jusqu'à l'instant regardé, puis on continue au
+  pas fin ;
+* **pendant la vie de la planète**, on repart d'un cliché de l'état complet gardé en mémoire
+  (`Simulation.snapshot`). Un cliché est pris au plus toutes les 0,5 s de calcul : 3 Mo et 5 ms en grille
+  48 × 96 sans vie. On garde le dernier cliché d'avant l'instant regardé et tous ceux d'après. On rejoint
+  ensuite l'instant regardé d'un pas, puis la suite est calculée au pas fin. C'est une nouvelle réalisation
+  entre le cliché et l'instant regardé : les événements tirés au hasard peuvent y changer.
 
 **Reproductibilité.** Toute la stochasticité découle de la graine. Chaque sous-système possède son propre flux
 aléatoire (`RandomStreams`), si bien que modifier un module ne change pas les tirages des autres.
@@ -356,6 +368,14 @@ Q (1 − α_p) − OLR(T) + D ∇²T + H_océan = 0
   * La rétroaction glace-albédo permet les **glaciations globales** (« Terre boule de neige »). Sous la
     banquise, l'océan reste liquide : la chaleur interne limite l'épaisseur de glace à h = k ΔT / q.
     L'océan ne gèle jusqu'au fond que s'il est moins profond que h.
+  * Glace de mer et neige sont paramétrées sur la **température moyenne annuelle**, avec une amplitude
+    saisonnière sous-maille :
+    * glace de mer complète sous −15 °C, aucune au-dessus de −5 °C ;
+    * neige permanente quand l'été reste sous 0 °C ;
+    * neige saisonnière quand l'hiver passe sous −5 °C.
+
+    Quand les saisons sont résolues (épisodes, suivi au ralenti), la paramétrisation reçoit la moyenne
+    glissante de la température sur l'année écoulée, pas la température du moment (section 15).
 * **Calibration.** Avec 280 ppm de CO2, une planète de type terrestre atteint 15 °C.
 * **Seuils de glaciation mesurés** (grille 24 × 48, continents de l'essai `test_physique`, départ à 288 K,
   1 bar d'azote) :
@@ -684,6 +704,10 @@ perturbe la planète et sa vie, il ralentit, jusqu'à suivre la vie de jour en j
 | **stable** | vie bien installée, environnement calme | écologie à l'équilibre ; mutations fixées à leur taux théorique | 1 à 10 Ma |
 | **populations** | après une perturbation, tant que les choses bougent | populations par génotype, générations, sélection, mutations | 1 mois à 10 ans |
 | **individus** | la vie compte moins d'un milliard d'individus (origine, survivants) | individus comptés un à un, hasard démographique | quelques jours |
+| **suivi au ralenti, sans vie** | la lecture en direct demande des pas de moins de 1 000 ans, sans vie | — | 1 jour à 1 000 ans |
+
+Avec la vie, le suivi au ralenti reprend les régimes des populations et des individus, au pas de la lecture
+s'il est plus court.
 
 ### Les épisodes rapides
 
@@ -724,7 +748,8 @@ les impacts et la vie évoluent à chaque pas.
 **Saisons.** Avec un pas plus court qu'un an, chaque pas reçoit l'insolation de sa période de l'année. Elle
 dépend de la déclinaison du soleil, donnée par l'obliquité, et de la distance à l'étoile, donnée par
 l'excentricité. L'année commence à l'équinoxe de printemps de l'hémisphère nord, et le périhélie est placé
-au solstice d'hiver nord, comme sur Terre.
+au solstice d'hiver nord, comme sur Terre. Le moment de l'année se déduit du temps absolu de la simulation :
+un calendrier unique pour toute l'histoire.
 
 **Climat transitoire.** La température suit C dT/dt = flux absorbé − flux émis + transport. C vaut
 2,1 × 10⁸ J/m²/K sur l'océan libre (couche de mélange de 50 m) et 10⁷ J/m²/K sur les terres et sur la
@@ -732,6 +757,22 @@ banquise, qui isole l'océan. L'océan libre répond en quelques années ; les c
 semaines. Chaque pas résout l'équation implicite par les mêmes itérations amorties que l'équilibre. Un
 épisode part d'un équilibre bien convergé, avec des courants marins résolus avec soin et recalculés seulement
 si les vents changent.
+
+**Glace et neige quand les saisons sont résolues.** La paramétrisation de la glace et de la neige (section 8)
+est calée sur la température moyenne annuelle. Avec un pas de moins d'un an, elle reçoit donc la moyenne
+glissante de la température sur l'année écoulée (`Climate.T_run`), tenue à jour de façon implicite à chaque
+pas : T_run ← T_run + (T − T_run) · min(Δt / 1 an, 1). L'inertie de la banquise suit la même glace.
+
+Avant cette correction, la paramétrisation recevait la température du moment :
+* en hiver, l'océan restait liquide jusqu'à −5 °C, ce qui n'a pas de sens physique (l'eau de mer gèle à
+  −1,8 °C) ;
+* en été, la glace fondait.
+
+Sur une planète océan analogue à la Terre (graine 37, obliquité 23,4°), l'équilibre annuel donne −0,5 °C et
+33 % de glace. Le même état suivi mois par mois dérivait vers +12,6 °C et 5 % de glace en quinze ans. Avec la
+moyenne glissante, il reste à −0,7 °C la première année et à +0,2 °C après quinze ans, avec 32 % de glace. La
+différence qui subsiste vient de la non-linéarité du rayonnement sur le cycle saisonnier. Les épisodes
+rapides ordinaires souffraient du même défaut : ils commencent au pas mensuel.
 
 **Atmosphère.** Ce sont les bilans de la phase géologique, intégrés sur le pas. Le méthane relaxe vers son
 équilibre avec sa durée de vie photochimique : 10⁴ ans sans oxygène, une dizaine d'années avec de l'O2. Les
@@ -750,6 +791,58 @@ subduction. Les tirages se répartissent ainsi : 94 % d'indice 6, 5 % d'indice 7
 
 Chaque éruption tombe à une date au hasard dans le pas. Ses aérosols décroissent en un an, et le climat reçoit
 leur moyenne sur le pas.
+
+### Le suivi au ralenti (`Simulation._start_watch`, `Episode(watch=True)`)
+
+Un pas géologique ne descend pas sous 1 000 ans : le climat y est un équilibre annuel. Quand la lecture en
+direct (ou un passage recalculé en relecture) demande des pas plus courts, la planète est suivie par le moteur
+des épisodes, même sans vie :
+
+* **Pas.** C'est le pas voulu par la lecture (`Simulation.watch_yr`). Il va d'un jour, puisque l'insolation y
+  est une moyenne journalière, à 1 000 ans. Il n'est jamais plus long que ce qu'exige la justesse : avec la vie,
+  il reste au plus égal au pas des régimes des individus (trois générations) et des populations (dix ans au
+  plus).
+* **Ce qui avance pas à pas.** Le climat est transitoire : il garde la mémoire thermique de l'océan et résout
+  les saisons sous un an. L'équation implicite reste stable à tout pas : à 1 000 ans, elle redonne
+  l'équilibre. Avancent aussi l'atmosphère, les éruptions explosives, les impacts et la vie, et la chimie
+  prébiotique tant que la vie n'existe pas. Celle-ci accumule le temps et avance par tranches de 1 Ma, comme
+  en régime géologique (section 12).
+* **Calendrier unique.** Le moment de l'année se déduit du temps absolu (`realtime.year_phase`). Deux
+  épisodes, ou deux tranches de suivi, gardent ainsi des saisons continues. Avant ce suivi, chaque épisode
+  commençait à l'équinoxe de printemps.
+* **Géologie gelée par tranches de 1 000 ans** (`WATCH_SEGMENT_YR`). À la fin de chaque tranche, un **pas de
+  rattrapage** fait avancer sur la durée de la tranche ce qui évolue lentement : étoile, orbite, rotation,
+  manteau, plaques, volcanisme, cycle profond de l'eau et du carbone, niveau de la mer, courants. Il ne
+  touche pas au temps et ne refait rien de ce que la tranche a déjà calculé : climat, atmosphère, vie, chimie,
+  impacts. Le suivi reprend ensuite du même état transitoire. Il reste un seul épisode dans le rapport (régime
+  « suivi au ralenti » de l'horloge).
+* **Pas de temps perdu pour la géologie.** Avant ce changement, les années d'un épisode étaient perdues pour
+  la géologie, au plus 1 000 ans par épisode. Désormais, le pas géologique qui suit un épisode fait avancer
+  les processus lents sur sa propre durée **plus** celle de l'épisode (`_geo_owed_myr`). Le test vérifie
+  l'invariant du freinage par la lune : P^2,5 croît exactement comme le temps écoulé, épisodes compris.
+* **Conséquences géologiques des impacts.** Dans un épisode ou un suivi, un impact a désormais les mêmes
+  conséquences qu'en régime géologique :
+  * le bassin est creusé dans la croûte ;
+  * l'eau apportée s'ajoute à l'océan ;
+  * un océan vaporisé à plus de 90 % stérilise la surface et éteint les réacteurs prébiotiques ;
+  * un impacteur assez énergétique pulvérise la planète.
+
+  Le relief affiché reste gelé jusqu'au rattrapage.
+* **Carbone vers le manteau.** Les carbonates subduits pendant les pas courts (`carbon_to_mantle`)
+  s'accumulent (`_c_mantle_pending`). Ils sont rendus au manteau au pas géologique suivant. Avant, ceux des
+  épisodes étaient perdus.
+* **Fin du suivi.** Le suivi s'arrête quand la lecture accélère. S'il voit apparaître la vie, ou un impact qui
+  tue plus de la moitié de la biomasse, il devient un épisode ordinaire : celui-ci dure jusqu'au retour au
+  calme, même si la lecture accélère ensuite.
+
+Coût mesuré en grille 48 × 96, sans vie :
+
+| pas | coût |
+|---|---|
+| un mois | 15 ms |
+| un an | 12 ms |
+| 300 ans | 7 ms |
+| pas géologique de 1 000 ans | 31 ms |
 
 ### La vie dans les trois régimes
 
@@ -1098,6 +1191,25 @@ chaque image (`film.npz` : `chem`, et `life` pour la première cellule).
   regardées à des vitesses différentes, donnent deux histoires différentes. Ses points de reprise portent les
   pas d'origine du préréglage, pas ceux qu'a imposés la lecture : un passage recalculé en relecture n'y repart
   donc pas exactement de l'histoire vue en direct.
+* **Saisons résolues.** La glace de mer et la neige suivent la moyenne de l'année écoulée, et non la saison : la
+  banquise ne s'étend pas en hiver pour reculer en été. Une glace de mer thermodynamique (gel à −1,8 °C, épaisseur
+  qui croît et fond selon le bilan d'énergie) le permettrait, mais il faudrait la caler à nouveau sur le climat
+  annuel.
+* **Suivi au ralenti.**
+  * Sous un jour par pas, rien de plus n'apparaît : l'insolation est une moyenne journalière, et le cycle du
+    jour et de la nuit n'est pas résolu.
+  * Le relief, les continents et le volcanisme restent gelés pendant une tranche de 1 000 ans, puis avancent
+    d'un coup au rattrapage. Le relief affiché change donc par sauts tous les 1 000 ans suivis, imperceptibles
+    à cette échelle.
+  * Entre 10 et 1 000 ans par pas, la vie est suivie au pas de dix ans des populations : c'est juste, mais
+    plus lent que ne le demanderait la lecture.
+  * En direct, on ne revient en arrière qu'à partir des clichés récents, ceux de l'avance en cours. Si l'on
+    recule dans l'histoire déjà calculée, puis qu'on ralentit, on revoit les images calculées au pas d'alors,
+    interpolées : le passé n'est pas recalculé, et l'histoire déjà vue reste celle qui est enregistrée. Le
+    recalcul fin d'un passage passé se fait en relecture.
+  * Le premier pas du suivi part d'un équilibre bien convergé, comme un épisode. Le climat du dernier pas
+    géologique, moins convergé (`climate_iterations`), peut en différer de quelques dixièmes de degré à
+    quelques degrés : on voit un petit saut au moment où l'on ralentit.
 * **Passages recalculés.** Pendant la vie géologique, un passage recalculé au pas fin est une nouvelle
   réalisation de l'histoire. Les événements tirés au hasard n'y tombent pas aux mêmes instants qu'avec le pas
   d'origine : à la fin de la fenêtre, l'état diffère donc un peu de l'histoire enregistrée, et la visionneuse

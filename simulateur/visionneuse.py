@@ -26,7 +26,7 @@ import urllib.parse
 
 import numpy as np
 
-from .affinage import (MIN_GEOLOGY_STEP_MYR, Chronologie, checkpoints, load_config, refine_birth, refine_geology,
+from .affinage import (MIN_WATCH_STEP_MYR, Chronologie, checkpoints, load_config, refine_birth, refine_geology,
                        save_zoom, zoom_from_frames)
 from .film import Globe, captions, render_globe, year_label
 
@@ -205,7 +205,7 @@ class Visionneuse:
         return dict(direct=False, planete=b.meta.get("planet", ""), etoile=b.meta.get("star", ""),
                     destin=b.meta.get("fate", ""), t_min=float(b.t[0]), t_max=float(b.t[-1]),
                     naissance_fin=self.chrono.birth_end, evenements=evs, impacts=impacts, affinable=self.can_refine,
-                    points_reprise=[t for t, _ in checkpoints(self.run_dir)], pas_min_geologie=MIN_GEOLOGY_STEP_MYR,
+                    points_reprise=[t for t, _ in checkpoints(self.run_dir)], pas_min_geologie=MIN_WATCH_STEP_MYR,
                     zooms=[dict(t0=z.span[0], t1=z.span[1], pas=z.frame_myr, kind=z.kind)
                            for z in self.chrono.zooms])
 
@@ -254,7 +254,7 @@ class Visionneuse:
         made = []
         with self.lock:
             for kind, a, c in parts:
-                fm = float(frame_myr) if kind == "naissance" else max(float(frame_myr), MIN_GEOLOGY_STEP_MYR)
+                fm = float(frame_myr) if kind == "naissance" else max(float(frame_myr), MIN_WATCH_STEP_MYR)
                 # pas de doublon : un calcul en cours, ou un passage déjà recalculé, qui couvre la fenêtre au moins
                 # aussi finement suffit
                 same = [p for p in self.jobs.values() if p.kind == kind and p.state in ("attente", "reprise", "calcul")

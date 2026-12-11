@@ -67,7 +67,7 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
 | `biosphere.py` | écologie (ressources, compétition, prédation, dispersion), évaluation et fixation des mutations, cols, transitions, bestiaire |
 | `morphology.py` | forme du corps et organes : physique de la nage, de la marche, de la vue, de la saisie, coûts |
 | `lineage.py`, `individuals.py`, `names.py` | registre des lignées, individus suivis, noms d'espèces |
-| `simulation.py`, `realtime.py` | boucle principale, horloge adaptative, épisodes rapides |
+| `simulation.py`, `realtime.py` | boucle principale, horloge adaptative, épisodes rapides, suivi au ralenti (pas de moins de 1 000 ans demandés par la lecture) |
 | `config.py` | préréglages (`rapide`, `standard`, `fin`, `complet`) |
 | `report.py`, `viz.py`, `events.py` | rapport HTML, figures, chronique |
 | `film.py` | film en pixel art (`python -m simulateur.film DOSSIER`) ; rendu du globe partagé avec la visionneuse |
@@ -179,6 +179,27 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
     * Tests : `tests/test_zooms.py`.
     * L'utilisateur a choisi de ne pas compléter le message « Premier ensemble autocatalytique » : un réseau
       autocatalytique n'est pas encore la vie (il manque la membrane et la division).
+18. **suivi au ralenti** (branche `cloud`), demandé par l'utilisateur. En direct, le pas ne descendait jamais
+    sous 1 000 ans pendant la vie de la planète, même à 2 ans par seconde de lecture.
+    * Sous 1 000 ans par pas, la planète est suivie par le moteur des épisodes (`realtime.Episode(watch=True)`),
+      avec ou sans vie. Le climat est transitoire, avec saisons, jusqu'à un jour par pas.
+    * La géologie est gelée par tranches de 1 000 ans et rattrapée par un pas qui ne touche pas au temps.
+      Les épisodes ordinaires ne font plus perdre leurs années à la géologie (`_geo_owed_myr`). Leurs impacts
+      ont les conséquences géologiques complètes, et leur carbone subduit retourne au manteau.
+    * Un net ralentissement fait revenir le moteur en direct à un cliché en mémoire (`Simulation.snapshot`).
+      Sans cela, l'avance prise au pas grossier, jusqu'à 5 Ma, durerait des jours à regarder.
+    * Les calculs fins de la relecture descendent eux aussi sous 1 000 ans (`affinage.MIN_WATCH_STEP_MYR`).
+    * Les épisodes suivent un calendrier unique (`realtime.year_phase`).
+    * **Défaut de modèle trouvé en regardant au ralenti** : quand les saisons sont résolues, la glace et la neige
+      réagissaient à la température du moment, alors que leur paramétrisation est calée sur la moyenne annuelle.
+      Sur l'analogue terrestre, un épisode dérivait ainsi de +13 °C en quinze ans. Elles suivent désormais la
+      moyenne de l'année écoulée (`Climate.T_run`). Les épisodes ordinaires en souffraient aussi : cela peut
+      expliquer des épisodes longs au pas mensuel (§ 5, point 12, coût des épisodes). À mesurer sur les
+      planètes d'essai.
+    * Les simulations en ligne de commande changent un peu après le premier épisode : années rendues à la
+      géologie, impacts, carbone, calendrier.
+    * Détails : `docs/modeles_physiques.md`, section 15, « Le suivi au ralenti ». Tests : `tests/test_suivi.py`
+      et `tests/test_visionneuse.py`.
 
 Demandes successives de l'utilisateur (résumées) :
 

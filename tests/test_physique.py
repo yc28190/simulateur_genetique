@@ -78,6 +78,29 @@ def test_climat_terre_et_emballement():
     assert st3.runaway and st3.T_mean > 400.0
 
 
+def test_saisons_resolues_restent_sur_l_equilibre_annuel():
+    """Suivi mois par mois depuis l'équilibre annuel : la moyenne annuelle reste proche de cet équilibre, glace
+    comprise (glace et neige suivent la moyenne de l'année écoulée, comme leur paramétrisation le suppose)."""
+    from simulateur.constants import YEAR
+    g = SphericalGrid(24, 48)
+    ocean = np.ones(g.shape, bool)                             # planète océan, froide (beaucoup de glace)
+    elev = np.full(g.shape, -4000.0)
+    cl = Climate(g, R_EARTH, 9.81)
+    kw = dict(S=1361.0 * 0.80, obliquity=23.4, ecc=0.017, rotation_period_h=24.0, elevation=elev, sea_level=0.0,
+              ocean=ocean, vegetation=np.zeros(g.shape), p_co2=0.02, p_ch4=1e-6, p_total=1.0, p_w_max=270.0,
+              water_factor=1.0)
+    eq = cl.solve(max_iter=600, **kw)
+    assert 0.1 < eq.ice_fraction < 0.6
+    Ts, ice = [], []
+    for k in range(12 * 5):
+        st = cl.solve(max_iter=120, transient_dt_s=YEAR / 12, season=((k / 12) % 1.0, 1 / 12), **kw)
+        Ts.append(st.T_mean)
+        ice.append(st.ice_fraction)
+    last = slice(48, 60)
+    assert abs(np.mean(Ts[last]) - eq.T_mean) < 2.0, (np.mean(Ts[last]) - eq.T_mean)
+    assert abs(np.mean(ice[last]) - eq.ice_fraction) < 0.05
+
+
 def test_niveau_marin_conserve_le_volume():
     g = SphericalGrid(16, 32)
     rng = np.random.default_rng(0)

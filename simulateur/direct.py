@@ -6,13 +6,19 @@ lecture (années simulées par seconde d'écran) et la pause. Le moteur :
 * **règle le pas de temps sur la vitesse.** Il vise ``FPS`` images par seconde de lecture, soit un pas de
   ``vitesse / FPS``. Si un pas coûte plus de 1/``FPS`` seconde de calcul, le pas s'allonge d'autant pour que la
   lecture garde sa vitesse : pas = vitesse × durée de calcul d'un pas. Le pas reste toujours borné par le pas
-  naturel du modèle (``dt_early_myr``, ``dt_myr`` : au-delà, la lecture attend le calcul) et, pendant la vie
-  géologique, par ``MIN_GEOLOGY_STEP_MYR`` (1 000 ans). La naissance (``birth.py``) suit la même règle avec
-  son propre pas plafonné ; les épisodes rapides gardent leur horloge (de quelques jours à dix ans) ;
+  naturel du modèle (``dt_early_myr``, ``dt_myr`` : au-delà, la lecture attend le calcul). La naissance
+  (``birth.py``) suit la même règle avec son propre pas plafonné. Pendant la vie de la planète, un pas voulu
+  plus court que ``MIN_GEOLOGY_STEP_MYR`` (1 000 ans, le plus court pas où le climat à l'équilibre annuel a un
+  sens) fait passer la simulation en **suivi au ralenti** : le moteur des épisodes (``realtime.py``) suit le
+  climat en régime transitoire, avec ou sans vie, au pas demandé (d'un jour à 1 000 ans), par tranches de
+  géologie gelée que rattrape un pas géologique (voir ``Simulation._start_watch``). Les épisodes rapides
+  gardent leur horloge (de quelques jours à dix ans), raccourcie si la lecture le demande ;
 * **ne prend que ``AVANCE_S`` secondes de lecture d'avance**, puis il attend. Mettre la lecture en pause met
-  donc le calcul en pause ; ralentir rend les pas suivants plus fins. Pendant la naissance (calcul rapide et
-  sans hasard), un net ralentissement fait même recalculer l'avance déjà prise : le moteur repart de l'instant
-  regardé avec le pas fin ;
+  donc le calcul en pause ; ralentir rend les pas suivants plus fins. Un net ralentissement fait recalculer
+  l'avance déjà prise au pas grossier quand elle durerait plus de ``REWIND_S`` à regarder : pendant la
+  naissance (calcul rapide et sans hasard), le moteur la refait jusqu'à l'instant regardé ; pendant la vie de la
+  planète, il repart d'un cliché de l'état gardé en mémoire (``Simulation.snapshot``, au plus un toutes les
+  ``SNAPSHOT_EVERY_S`` secondes) et rejoint l'instant regardé d'un seul pas ;
 * **envoie à la page** chaque image (état de la planète après le pas), les événements de la chronique et son
   état (phase, pas en cours, pas calculés par seconde) ;
 * **à la fin, ou quand on arrête**, écrit le dossier de la simulation comme ``python -m simulateur`` : rapport,
@@ -29,6 +35,7 @@ import dataclasses
 import json
 import multiprocessing as mp
 import os
+import pickle
 import threading
 import time
 import traceback
@@ -42,6 +49,9 @@ from .film import FIELDS, SCALARS
 
 FPS = 12.0                    # images visées par seconde de lecture
 AVANCE_S = 0.5                # avance maximale du calcul sur la lecture [s de lecture]
+WATCH_RELEASE = 2.0           # le suivi au ralenti cesse quand le pas voulu dépasse 2 × le plus court pas géologique
+SNAPSHOT_EVERY_S = 0.5        # un cliché de l'état en mémoire toutes les 0,5 s de calcul au plus
+REWIND_S = 1.0                # on revient en arrière si l'avance déjà calculée durerait plus de 1 s à regarder
 BIRTH_MAX_STEP_MYR = 0.5      # pas naturel le plus long de la naissance
 MEMOIRE_IMAGES = 150e6        # octets d'images gardées en mémoire (au-delà, les plus anciennes s'éclaircissent)
 
@@ -91,6 +101,19 @@ class Pacer:
     def speed_myr(self):
         return max(float(self.ctrl["speed"].value), 1e-3) * 1e-6       # Ma par seconde de lecture
 
+    def view(self):
+        """Instant regardé. La page ne l'envoie que toutes les ~0,3 s : pendant la lecture, on le prolonge à la
+        vitesse de lecture depuis le dernier envoi (au plus 1 s, et jamais au-delà de la dernière image envoyée),
+        pour que l'avance du calcul se mesure sur ce que la page montre vraiment."""
+        c = self.ctrl
+        t = float(c["t_view"].value)
+        playing, upd = c.get("playing"), c.get("t_update")
+        if playing is not None and upd is not None and playing.value:
+            # la page ne montre rien au-delà de la dernière image envoyée : elle y attend
+            ext = t + self.speed_myr * min(max(time.time() - float(upd.value), 0.0), 1.0)
+            t = max(t, min(ext, self.sent_t))
+        return t
+
     def step_myr(self, natural_myr, minimum_myr=0.0):
         """Pas voulu : vitesse / FPS, ou plus long si le calcul ne suit pas ; borné par le pas naturel."""
         want = self.speed_myr * max(1.0 / FPS, self.cost)
@@ -109,7 +132,7 @@ class Pacer:
         while True:
             if c["stop"].value:
                 return True
-            ahead_s = (min(t_myr, self.sent_t) - c["t_view"].value) / self.speed_myr
+            ahead_s = (min(t_myr, self.sent_t) - self.view()) / self.speed_myr
             if ahead_s <= AVANCE_S:
                 break
             if self.speed_ahead is not None and self.speed_myr < 0.5 * self.speed_ahead:
@@ -207,7 +230,7 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
         pace.speed_ahead = pace.speed_myr               # vitesse à laquelle l'avance a été calculée
         pace._t_resume = time.time()
         while True:
-            t_view = float(ctrl["t_view"].value)
+            t_view = pace.view()
             if pace.speed_myr < 0.5 * pace.speed_ahead and pace.sent_t > t_view + 1e-9 and last_t > t_view:
                 # on vient de ralentir nettement : l'avance déjà calculée est trop grossière. La naissance est
                 # rapide et sans hasard : on la refait jusqu'à l'instant regardé, puis on continue au pas fin
@@ -266,10 +289,16 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
     # --------------------------------------------------------------------- vie de la planète, en direct
     early, late = float(cfg.dt_early_myr), float(cfg.dt_myr)
     last = [-1e9]
+    snaps: list = []                                     # clichés de l'état en mémoire : (temps, octets)
+    snap_wall = [0.0]
+    rewind: list = [None]                                # cliché où revenir (net ralentissement)
+    pace.speed_ahead = None
 
     def hook(s, t):
-        in_ep = s.episode is not None
-        if not in_ep:
+        ep = s.episode
+        in_ep = ep is not None
+        watching = getattr(s, "watch_yr", None) is not None
+        if not in_ep or watching:
             pace.measure()
         f = s.frame_now()
         spacing = pace.speed_myr / FPS
@@ -277,20 +306,77 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
             last[0] = f["t"]
             send_frames([f])
         chron_events(s)
-        dt_e = pace.step_myr(early, MIN_GEOLOGY_STEP_MYR)
-        dt_l = pace.step_myr(late, MIN_GEOLOGY_STEP_MYR)
+        t_view = pace.view()
+        # ------------------------------------------------ pas voulu par la lecture
+        want = pace.speed_myr * max(1.0 / FPS, pace.cost)
+        if t_view - t > want:
+            want = t_view - t                            # derrière la lecture : on la rejoint d'un seul pas
+        # sous le plus court pas géologique, la planète est suivie par le moteur des épisodes (realtime.py)
+        if want < MIN_GEOLOGY_STEP_MYR or (watching and want < WATCH_RELEASE * MIN_GEOLOGY_STEP_MYR):
+            s.watch_yr = want * 1e6
+        else:
+            s.watch_yr = None
+        dt_e = float(np.clip(want, MIN_GEOLOGY_STEP_MYR, early))
+        dt_l = float(np.clip(want, MIN_GEOLOGY_STEP_MYR, late))
         s.cfg.dt_early_myr, s.cfg.dt_myr = dt_e, dt_l
         age = t - getattr(s, "t0", t)
-        pace.state(phase="épisode rapide" if in_ep else "vie de la planète", t=float(t),
-                   pas_myr=None if in_ep else (dt_e if age < 300.0 else dt_l),
-                   episode=(s.episode.summary.cause if in_ep else None),
-                   annee=(float(s.episode.year) if in_ep else None))
-        return pace.wait(t)
+        if in_ep:
+            phase = "suivi au ralenti" if ep.watch else "épisode rapide"
+            pas = ep.dt_yr * 1e-6
+        else:
+            phase = "vie de la planète"
+            pas = dt_e if age < 300.0 else dt_l
+        pace.state(phase=phase, t=float(t), pas_myr=pas,
+                   episode=(ep.summary.cause if in_ep else None),
+                   annee=(float(ep.year0 + ep.year) if in_ep else None))
+        # ------------------------------------------------ clichés pour revenir en arrière
+        if time.time() - snap_wall[0] >= SNAPSHOT_EVERY_S:
+            snaps.append((float(t), s.snapshot()))       # (fait pendant l'attente : ne compte pas dans le coût)
+            snap_wall[0] = time.time()
+            # on garde le dernier cliché d'avant la lecture et tous ceux d'après
+            older = [k for k, (ts, _) in enumerate(snaps) if ts <= t_view]
+            if len(older) > 1:
+                del snaps[:older[-1]]
+        pace.speed_ahead = (max(pace.speed_ahead or 0.0, pace.speed_myr) if pace.sent_t > t_view
+                            else pace.speed_myr)
+        if pace.wait(t):
+            return True
+        # ------------------------------------------------ net ralentissement : retour à l'instant regardé
+        t_view = pace.view()
+        if pace.speed_myr < 0.5 * pace.speed_ahead and pace.sent_t > t_view:
+            lead_s = (pace.sent_t - t_view) / pace.speed_myr
+            back = [(ts, b) for ts, b in snaps if ts <= t_view + 1e-12]
+            if lead_s > REWIND_S and back:
+                rewind[0] = (back[-1][0], back[-1][1], t_view)
+                return True
+            pace.speed_ahead = pace.speed_myr            # avance courte : on la garde
+            return pace.wait(t)
+        return False
 
-    sim.on_step = hook
-    pace._t_resume = time.time()
-    res = sim.run()
-    sim.on_step = None
+    while True:
+        sim.on_step = hook
+        pace._t_resume = time.time()
+        res = sim.run()
+        sim.on_step = None
+        if rewind[0] is None:
+            break
+        # L'avance calculée au pas grossier serait trop longue à regarder à la nouvelle vitesse : on repart du
+        # dernier cliché d'avant l'instant regardé, et la suite est recalculée au pas fin (c'est une nouvelle
+        # réalisation : les événements tirés au hasard ne retombent pas forcément aux mêmes instants).
+        t_snap, blob, t_view = rewind[0]
+        rewind[0] = None
+        sim = pickle.loads(blob)
+        q.put(("couper", t_snap))
+        kept[:] = [f for f in kept if f["t"] <= t_snap + 1e-12]
+        for key in [k for k in sent_keys if k[0] > t_snap + 1e-12]:
+            sent_keys.discard(key)
+        n_ev[0] = len(sim.chron.events)
+        pace.sent_t = max((f["t"] for f in kept), default=-1e18)
+        last[0] = pace.sent_t
+        del snaps[:]
+        snaps.append((t_snap, blob))
+        snap_wall[0] = time.time()
+        pace.speed_ahead = None
     f = sim.frame_now()
     if f is not None and f["t"] > last[0]:
         send_frames([f])
@@ -316,7 +402,8 @@ class LiveRun:
     def __init__(self, out_dir, cfg_dict=None, resume=False, speed=5e5):
         ctx = mp.get_context("spawn")
         self.out_dir = out_dir
-        self.ctrl = dict(t_view=ctx.Value("d", T_DISK), speed=ctx.Value("d", float(speed)), stop=ctx.Value("b", 0))
+        self.ctrl = dict(t_view=ctx.Value("d", T_DISK), speed=ctx.Value("d", float(speed)), stop=ctx.Value("b", 0),
+                         playing=ctx.Value("b", 0), t_update=ctx.Value("d", time.time()))
         self.q = ctx.Queue()
         self.frames: list = []
         self.times: list = []
@@ -376,6 +463,8 @@ class LiveRun:
         """La page indique où en est la lecture ; en pause, le calcul s'arrête dès qu'il a pris son avance."""
         self.ctrl["t_view"].value = float(t)
         self.ctrl["speed"].value = float(max(speed, 1e-3))
+        self.ctrl["playing"].value = 1 if playing else 0
+        self.ctrl["t_update"].value = time.time()
 
     def stop(self):
         """Arrête la simulation : le processus écrit le dossier (avec etat.pkl pour la reprendre)."""

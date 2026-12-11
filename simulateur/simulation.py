@@ -49,7 +49,7 @@ from .interior import REGIME_NAMES, Interior
 from .names import NameGenerator
 from .ocean import OceanCirculation, solve_sea_level
 from .prebiotic import SITE_NAMES, PrebioticWorld
-from .realtime import N_INDIVIDUAL_REGIME, Episode, format_step, format_year
+from .realtime import N_INDIVIDUAL_REGIME, WATCH_CAUSE, Episode, format_step, format_year
 from .star import PHASE_NAMES, Star
 from .tectonics import Tectonics
 from .volcanism import EARTH_NEW_CRUST_AREA, Volcanism
@@ -57,7 +57,8 @@ from .volcanism import EARTH_NEW_CRUST_AREA, Volcanism
 EARTH_CONT_VOL = 7.0e15     # aire × épaisseur de la croûte continentale terrestre [m²·km]
 EARTH_Q_CORE = 0.066        # flux de chaleur à la limite noyau-manteau terrestre [W/m²]
 IMPACT_EPISODE_GAP_MYR = 10.0   # écart minimal entre deux épisodes déclenchés par un impact
-REGIME_NAMES = {"G": "géologique, sans vie", "A": "stable", "B": "populations", "C": "individus"}
+REGIME_NAMES = {"G": "géologique, sans vie", "A": "stable", "B": "populations", "C": "individus",
+                "O": "suivi au ralenti, sans vie"}
 EARTH_SO2_MOL_MYR = 2.5e17     # dégazage volcanique de SO2 de la Terre (~ 15 Mt/an)
 BIO_FLUX_TAU_MYR = 30.0     # temps de réponse des flux biogéochimiques (nutriments, sédiments) [Ma]
 
@@ -146,6 +147,12 @@ class Simulation:
         self.clock: list = []           # (temps en Ma, pas en années, régime) de chaque pas
         self._last_episode_end = -1e9
         self._last_impact_episode = -1e9
+        # suivi au ralenti (simulation en direct) : pas voulu par la lecture [années], ou None
+        self.watch_yr = None
+        self._h_last = None             # état géologique du dernier pas (point de départ d'un suivi)
+        self._watch_carry = None        # suivi en cours entre deux tranches (résumé, années, aérosols)
+        self._geo_owed_myr = 0.0        # durée des épisodes que la géologie doit encore rattraper [Ma]
+        self._c_mantle_pending = 0.0    # carbone des carbonates subduits, à rendre au manteau [mol]
         self._paused = False
         self._finished = False
         self._runtime = 0.0
@@ -343,6 +350,8 @@ class Simulation:
             ocean_mask, dist_ocean, recent, T_prev_mean = L["ocean_mask"], L["dist_ocean"], L["recent"], L["T_prev_mean"]
             elevation, sea, vrep = L["elevation"], L["sea"], L["vrep"]
             self._say(f"=== Reprise à {format_time(t)} ===")
+        if not hasattr(self, "_c_mantle_pending"):            # état enregistré par une version antérieure
+            self._c_mantle_pending = arep.carbon_to_mantle if arep is not None else 0.0
         g = self.grid
         star = self.star
         rng = self.rs["misc"]
@@ -396,14 +405,32 @@ class Simulation:
                     self._say(f"  … épisode {ep.summary.index} ({ep.summary.cause}), {format_year(ep.year)} | pas "
                               f"{format_step(ep.dt_yr)} | régime {REGIME_NAMES[ep.regime]} | "
                               f"T = {ep.cl.T_mean-273.15:5.1f} °C | {n_ind:.1e} individus")
+                if self.destroyed:
+                    self._end_episode(ep)
+                    break
                 if not going:
+                    # la suite part de l'état laissé par l'épisode (climat transitoire, atmosphère, courants)
                     bio_fluxes = dict(ep.bio_fluxes)
+                    cl, ocs, arep = ep.cl, ep.ocs, ep.arep
+                    T_surf = cl.T_mean
                     self._end_episode(ep)
                 save()
                 continue
 
             start_cause = None
             pending_impact = None
+            # ------------------------------------------------- suivi au ralenti (lecture)
+            watch = getattr(self, "watch_yr", None)
+            owed = float(getattr(self, "_geo_owed_myr", 0.0))
+            if watch is None and getattr(self, "_watch_carry", None) is not None:
+                self._finish_watch(t)
+            # pendant un suivi, entre deux tranches : pas de rattrapage (la géologie seule, sur la durée suivie)
+            catch_up = owed > 0.0 and watch is not None
+            hl = getattr(self, "_h_last", None)
+            if watch is not None and not catch_up and hl is not None and abs(hl["t"] - t) < 1e-9 and not self.destroyed:
+                self._start_watch(hl)
+                save()
+                continue
             # ----------------------------------------------------------- pas de temps
             age = t - self.t0
             dt = cfg.dt_early_myr if age < 300.0 else cfg.dt_myr
@@ -419,7 +446,9 @@ class Simulation:
                     dt = min(dt, max(t_ms_end - t, cfg.dt_myr))
             if t + dt > cfg.max_time_myr:
                 dt = cfg.max_time_myr - t
-            if dt <= 1e-6:
+            if catch_up:
+                dt = 0.0
+            elif dt <= 1e-6:
                 self.fate = (f"La simulation s'arrête à {format_time(t)} : {self.planet_name} existe toujours.")
                 self._add(t, "fin", self.fate, 1)
                 break
@@ -432,6 +461,10 @@ class Simulation:
                              f"{format_time(pb)}) : elle peut être reprise là où elle s'est arrêtée.")
                 break
             t_new = t + dt
+            # ce qui évolue lentement (étoile, orbite, manteau, plaques, volcanisme) avance aussi sur la durée des
+            # épisodes qui viennent de se terminer : le temps suivi pas à pas n'est pas perdu pour la géologie
+            dts = dt + owed
+            self._geo_owed_myr = 0.0
             s = star.state(t_new)
 
             # ----------------------------------------------------- étoile et orbite
@@ -467,8 +500,8 @@ class Simulation:
                 # marées dans l'enveloppe convective de la géante : l'orbite se rétrécit
                 x = R_star_au / max(self.a_au, 1e-6)
                 k = 8.5e7 * (self.M / M_SUN / 3.0e-6) * (x ** 8) * 3.0e-6
-                if k * dt > 1e-4:
-                    self.a_au *= float(np.exp(-k * dt))
+                if k * dts > 1e-4:
+                    self.a_au *= float(np.exp(-k * dts))
                     self.flags["tidal_decay"] = 1.0
                     self._add(t_new, "étoile", f"Les marées de l'étoile géante freinent la planète : son orbite "
                                                f"se rétrécit ({self.a_au:.2f} UA).", 2,
@@ -489,7 +522,7 @@ class Simulation:
             P_orb_h = 365.25 * 24.0 * self.a_au ** 1.5 / np.sqrt(max(s.mass, 1e-3))
             if self.moon > 0:
                 P = self.rotation_h
-                P = (P ** 2.5 + 1.0 * (self.moon / 0.0123) * dt) ** 0.4
+                P = (P ** 2.5 + 1.0 * (self.moon / 0.0123) * dts) ** 0.4
                 self.rotation_h = float(min(P, P_orb_h))
             t_lock = 1.0e4 * (self.a_au / 0.2) ** 6 * (self.M / M_EARTH) ** 0.5 / max(s.mass, 0.1) ** 2
             if age > t_lock and not self.flags.get("locked"):
@@ -501,8 +534,8 @@ class Simulation:
                 self.rotation_h = P_orb_h
             if self.moon < 0.005:
                 # sans grosse lune, l'obliquité varie de façon chaotique
-                self.obliquity = float(self.obliquity + rng.normal(0, 2.0) * np.sqrt(dt / 5.0)
-                                       + 0.002 * dt * (30.0 - self.obliquity))
+                self.obliquity = float(self.obliquity + rng.normal(0, 2.0) * np.sqrt(dts / 5.0)
+                                       + 0.002 * dts * (30.0 - self.obliquity))
                 self.obliquity = float(np.clip(abs(self.obliquity), 0.0, 90.0))
             self.ocean_circ.set_rotation(self.rotation_h)
 
@@ -513,8 +546,8 @@ class Simulation:
             P_tide, de_dt = tidal_heating(s.mass * M_SUN, self.a_au * AU, self.ecc,
                                           2 * np.pi / (self.rotation_h * 3600.0), self.M, self.R,
                                           self.interior.viscosity(self.interior.T_m))
-            self.ecc = float(max(self.ecc + de_dt * dt * MYR, 0.0))
-            ist = self.interior.step(dt, t_new, T_surf, has_ocean, cont_rel, tidal_w=P_tide)
+            self.ecc = float(max(self.ecc + de_dt * dts * MYR, 0.0))
+            ist = self.interior.step(dts, t_new, T_surf, has_ocean, cont_rel, tidal_w=P_tide)
             if ist.tidal_tw > 1.0 and not self.flags.get("tidal_heat"):
                 self.flags["tidal_heat"] = True
                 self._add(t_new, "intérieur", f"Les marées de l'étoile chauffent l'intérieur de la planète : "
@@ -528,12 +561,13 @@ class Simulation:
             # -------------------------------------------------------------- tectonique
             core_rel = max(ist.q_core, 0.0) / EARTH_Q_CORE
             arc_melt = 1.0 if has_ocean else 0.25
-            trep = self.tec.step(t_new, dt, ist.plate_speed_cm_yr, ist.ocean_crust_km, regime, core_rel, arc_melt)
+            trep = self.tec.step(t_new, dts, ist.plate_speed_cm_yr, ist.ocean_crust_km, regime, core_rel, arc_melt)
             self._tectonic_events(t_new, trep)
 
             # ----------------------------------------------------------------- impacts
             stress = []
-            imps = self.impacts.step(t_new - self.t_acc, dt, self.water * liquid_frac)
+            # (un rattrapage ne tire pas d'impacts : le suivi pas à pas les a déjà tirés)
+            imps = [] if catch_up else self.impacts.step(t_new - self.t_acc, dt, self.water * liquid_frac)
             for imp in imps:
                 self.impacts.apply_crater(self.tec, imp)
                 self.water += imp.water_delivered_kg
@@ -597,20 +631,21 @@ class Simulation:
 
             # -------------------------------------------------------------- volcanisme
             crust_age = (t_new - self.tec.birth).reshape(g.shape)
-            vrep = self.volc.compute(dt, trep, self.interior, elevation, sea, ocean_mask, self.atm.carb_sea,
+            vrep = self.volc.compute(dts, trep, self.interior, elevation, sea, ocean_mask, self.atm.carb_sea,
                                      ocean_area, crust_age.ravel(), self.delta_iw)
             regas = vrep.regassing_kg_myr * min(1.0, self.water / EARTH_OCEAN_MASS)
-            dW = (vrep.h2o_mantle_kg_myr - regas) * dt
+            dW = (vrep.h2o_mantle_kg_myr - regas) * dts
             dW = float(np.clip(dW, -0.5 * self.water, 0.5 * self.interior.water_mantle))
             self.water += dW
             self.interior.water_mantle -= dW
-            c_out = max(vrep.co2_mol_myr - 0.5 * vrep.carbonate_subducted_mol_myr, 0.0) * dt
+            c_out = max(vrep.co2_mol_myr - 0.5 * vrep.carbonate_subducted_mol_myr, 0.0) * dts
             Mm = self.interior.Mm
-            if arep is not None:
-                c_out -= arep.carbon_to_mantle
+            # carbonates subduits depuis le pas précédent (et pendant les épisodes) : rendus au manteau
+            c_out -= self._c_mantle_pending
+            self._c_mantle_pending = 0.0
             self.interior.carbon_mantle_frac = float(max(self.interior.carbon_mantle_frac - c_out * 0.012 / Mm, 1e-7))
             if regime == "mobile":
-                self.delta_iw = float(min(self.delta_iw + 2e-4 * dt, 4.5))
+                self.delta_iw = float(min(self.delta_iw + 2e-4 * dts, 4.5))
             for c, v, sub in vrep.lip_events:
                 recent["lip"] = t_new
                 stress.append("éruptions de trapps")
@@ -636,13 +671,14 @@ class Simulation:
             currents = (ocs.u, ocs.v) if (ocs is not None and ocean_mask.any()) else None
             # eau passée presque entièrement en vapeur : l'air est humide partout, même sans mer
             humid_everywhere = p_w_max > 1.0 and liquid_frac < 0.5
-            cl = self.climate.solve(S=S, obliquity=self.obliquity, ecc=self.ecc, rotation_period_h=self.rotation_h,
-                                    elevation=elevation, sea_level=sea, ocean=ocean_mask,
-                                    vegetation=veg if veg is not None else np.zeros(g.shape),
-                                    p_co2=pr["CO2"], p_ch4=pr["CH4"], p_total=p_dry, p_w_max=p_w_max,
-                                    water_factor=water_factor, currents=currents,
-                                    dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
-                                    max_iter=cfg.climate_iterations)
+            if not catch_up:        # rattrapage : le climat est celui, transitoire, que le suivi a laissé
+                cl = self.climate.solve(S=S, obliquity=self.obliquity, ecc=self.ecc, rotation_period_h=self.rotation_h,
+                                        elevation=elevation, sea_level=sea, ocean=ocean_mask,
+                                        vegetation=veg if veg is not None else np.zeros(g.shape),
+                                        p_co2=pr["CO2"], p_ch4=pr["CH4"], p_total=p_dry, p_w_max=p_w_max,
+                                        water_factor=water_factor, currents=currents,
+                                        dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
+                                        max_iter=cfg.climate_iterations)
             liquid_frac = cl.liquid_fraction if p_w_max > 0 else 0.0
             T_surf = cl.T_mean
             had_ocean = has_ocean
@@ -662,15 +698,17 @@ class Simulation:
                 ocs = None
 
             # ------------------------------------------------------------ atmosphère
-            spreading_rel = trep.new_crust_area / max(dt, 1e-9) / EARTH_NEW_CRUST_AREA
+            spreading_rel = trep.new_crust_area / max(dts, 1e-9) / EARTH_NEW_CRUST_AREA
             relief = np.clip(elevation - sea, 0.0, None)
-            arep = self.atm.step(dt, volc=vrep, climate=cl, land_mask=land, cell_area=self.area2d, relief=relief,
-                                 ocean_volume=V_liq if has_ocean else 0.0, liquid_water=has_ocean,
-                                 spreading_rel=spreading_rel, bio=bio_fluxes or {}, xuv_flux=xuv,
-                                 field_strength=ist.field_strength, T_eq=T_eq, regime=regime)
-            self.water = max(self.water - arep.water_lost_kg, 0.0)
-            if T_eq > 700.0:
-                self.water *= float(np.exp(-dt / (10.0 * (1000.0 / T_eq) ** 6)))
+            if not catch_up:        # rattrapage : l'atmosphère a déjà été suivie pas à pas
+                arep = self.atm.step(dt, volc=vrep, climate=cl, land_mask=land, cell_area=self.area2d, relief=relief,
+                                     ocean_volume=V_liq if has_ocean else 0.0, liquid_water=has_ocean,
+                                     spreading_rel=spreading_rel, bio=bio_fluxes or {}, xuv_flux=xuv,
+                                     field_strength=ist.field_strength, T_eq=T_eq, regime=regime)
+                self._c_mantle_pending += arep.carbon_to_mantle
+                self.water = max(self.water - arep.water_lost_kg, 0.0)
+                if T_eq > 700.0:
+                    self.water *= float(np.exp(-dt / (10.0 * (1000.0 / T_eq) ** 6)))
 
             # ------------------------------------------------------- chimie prébiotique
             reductant = float(np.clip(0.2 + 0.3 * np.sqrt(arep.p_h2 / 1e-4) + 0.2 * np.sqrt(arep.p_ch4 / 1e-4)
@@ -680,8 +718,8 @@ class Simulation:
             coast_oc = ocean_mask & g.dilate(land, 1)
             coast_all = coast_oc | (land & g.dilate(ocean_mask, 1))
             life_exists = self.bio is not None and (self.bio.alive or self.bio.refuge is not None)
-            if not life_exists and has_ocean and (self.bio is None or self.bio.extinct_time is None
-                                                  or t_new - self.bio.extinct_time > 0):
+            if not catch_up and not life_exists and has_ocean and (self.bio is None or self.bio.extinct_time is None
+                                                                   or t_new - self.bio.extinct_time > 0):
                 subaerial = sorted({v.cell for v in vrep.volcanoes if not v.submarine})
                 ev, notes = self.prebio.step(t_new, dt, vents=vrep.vents, ocean=ocean_mask, land=land, T=cl.T,
                                              precip=cl.precip, volcano_cells_subaerial=subaerial, coast=coast_all,
@@ -696,7 +734,9 @@ class Simulation:
 
             # ---------------------------------------------------------------- biosphère
             brep = None
-            if (self.bio is not None and (self.bio.alive or self.bio.refuge is not None)
+            if catch_up:
+                pass                # la vie a déjà été suivie pas à pas
+            elif (self.bio is not None and (self.bio.alive or self.bio.refuge is not None)
                     and start_cause != "apparition de la vie"):
                 hint = list(dict.fromkeys(stress))
                 if self.flags.get("snowball"):
@@ -735,11 +775,14 @@ class Simulation:
                       and t_new - self._last_episode_end > 20.0):
                     start_cause = "changement climatique brutal"
             T_prev_mean = cl.T_mean
+            if catch_up:
+                start_cause = None  # le suivi continue : il couvre déjà tout ce qui arrive
 
             # ----------------------------------------------------------------- bilan
             t = t_new
             step += 1
-            self.clock.append((t, dt * 1e6, "A" if (self.bio is not None and self.bio.alive) else "G"))
+            if not catch_up:
+                self.clock.append((t, dt * 1e6, "A" if (self.bio is not None and self.bio.alive) else "G"))
             self._record(t, s, ist, cl, arep, vrep, brep, liquid_frac, has_ocean, sea, ocean_frac, trep=trep,
                          ocs=ocs, S=S, regime=regime)
             if t >= next_snap:
@@ -755,13 +798,15 @@ class Simulation:
                           f"{ocean_frac*100:4.0f} % | CO2 {pr['CO2']:.2e} bar | O2 {arep.p_o2:.1e} bar{life}")
 
             # ---------------------------------------- perturbation : le temps ralentit
+            # état géologique gelé d'un épisode ou d'une tranche de suivi au ralenti
+            h = dict(t=t, S=S, xuv=xuv, T_eq=T_eq, ist=ist, regime=regime, elevation=elevation,
+                     sea=sea, ocean_mask=ocean_mask, land=land, V_liq=V_liq, vrep=vrep, cl=cl,
+                     ocs=ocs, arep=arep, reductant=reductant, coast_oc=coast_oc,
+                     dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
+                     p_w_max=p_w_max, water_factor=water_factor, liquid_frac=liquid_frac,
+                     spreading_rel=spreading_rel, bio_fluxes=bio_fluxes)
+            self._h_last = h
             if start_cause is not None and self.bio is not None and self.bio.alive and has_ocean:
-                h = dict(t=t, S=S, xuv=xuv, T_eq=T_eq, ist=ist, regime=regime, elevation=elevation,
-                         sea=sea, ocean_mask=ocean_mask, land=land, V_liq=V_liq, vrep=vrep, cl=cl,
-                         ocs=ocs, arep=arep, reductant=reductant, coast_oc=coast_oc,
-                         dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
-                         p_w_max=p_w_max, water_factor=water_factor, liquid_frac=liquid_frac,
-                         spreading_rel=spreading_rel, bio_fluxes=bio_fluxes)
                 self._start_episode(h, start_cause)
             save()
             self._maybe_checkpoint(t)
@@ -791,11 +836,14 @@ class Simulation:
     def dump(self, path, compress=False):
         """Écrit l'état complet de la simulation (pickle, compressé par gzip si ``compress``), de façon atomique
         (fichier temporaire puis renommage) ; ``Simulation.run()`` sur l'objet relu par ``load_state`` reprend
-        exactement là où il en était."""
+        exactement là où il en était. La demande de suivi au ralenti de la lecture n'est pas enregistrée : une
+        simulation relue suit le pas de sa configuration (et la simulation en direct la redemande à chaque pas)."""
         log, clog = self.log, self.chron.log
         hook = self.__dict__.pop("on_step", None)
+        watch = self.__dict__.get("watch_yr")
         self.log = None
         self.chron.log = None
+        self.watch_yr = None
         try:
             tmp = path + ".tmp"
             with (gzip.open(tmp, "wb", compresslevel=1) if compress else open(tmp, "wb")) as f:
@@ -803,6 +851,24 @@ class Simulation:
             os.replace(tmp, path)
         finally:
             self.log, self.chron.log = log, clog
+            self.watch_yr = watch
+            if hook is not None:
+                self.on_step = hook
+
+    def snapshot(self) -> bytes:
+        """État complet en mémoire, sans les images du film : la simulation en direct y revient quand la lecture
+        ralentit nettement (``direct.py``) ; ``pickle.loads`` en refait une simulation qui reprend à cet instant."""
+        log, clog = self.log, self.chron.log
+        hook = self.__dict__.pop("on_step", None)
+        film = self.__dict__.pop("film", None)
+        self.log = None
+        self.chron.log = None
+        try:
+            return pickle.dumps(self, protocol=pickle.HIGHEST_PROTOCOL)
+        finally:
+            self.log, self.chron.log = log, clog
+            if film is not None:
+                self.film = film
             if hook is not None:
                 self.on_step = hook
 
@@ -836,13 +902,59 @@ class Simulation:
                                      f"{rythm}.", 2)
 
     def _end_episode(self, ep):
-        sm = ep.summary
-        self.episodes.append(sm)
         self.episode = None
+        # la géologie rattrapera la durée de l'épisode au prochain pas géologique
+        self._geo_owed_myr = float(getattr(self, "_geo_owed_myr", 0.0)) + ep.year * 1e-6
+        sm = ep.summary
+        if ep.watch and ep.segment_end and not self.destroyed:
+            # fin d'une tranche de suivi au ralenti : le suivi continue après le rattrapage géologique
+            self._watch_carry = dict(summary=sm, years=ep.year0 + ep.year, aerosol=ep.aerosol)
+            return
+        self.episodes.append(sm)
         self._last_episode_end = ep.t_myr
+        if ep.watch:
+            self._add(ep.t_myr, "horloge", f"Fin du suivi au ralenti après {sm.years:.1f} ans ({sm.end_reason}) : "
+                                           f"{sm.steps} pas, de {format_step(sm.dt_min)} à {format_step(sm.dt_max)}.", 3)
+            return
         self._add(ep.t_myr, "horloge", f"Fin de l'épisode {sm.index} après {sm.years:.1f} ans ({sm.end_reason}) : "
                                        f"{sm.steps} pas, de {format_step(sm.dt_min)} à {format_step(sm.dt_max)}. "
                                        f"Le temps accélère de nouveau.", 2)
+
+    # ============================================================ suivi au ralenti
+    def _start_watch(self, h):
+        """La lecture demande des pas plus courts que le plus court pas géologique : la planète est suivie par le
+        moteur des épisodes (climat transitoire), par tranches de géologie gelée (``realtime.WATCH_SEGMENT_YR``)."""
+        carry = getattr(self, "_watch_carry", None)
+        self._watch_carry = None
+        if carry is not None:
+            self.episode = Episode(self, h, carry["summary"].index, carry["summary"].cause, watch=True, carry=carry)
+            return
+        idx = len(self.episodes) + 1
+        self.episode = Episode(self, h, idx, WATCH_CAUSE, watch=True)
+        self._add(h["t"], "horloge", f"Suivi au ralenti (épisode {idx}) : la lecture demande des pas de moins de "
+                                     f"1 000 ans ; le climat est suivi en régime transitoire.", 3)
+
+    def _finish_watch(self, t):
+        """La lecture a accéléré entre deux tranches de suivi : le suivi se termine."""
+        carry = self._watch_carry
+        self._watch_carry = None
+        sm = carry["summary"]
+        sm.years = carry["years"]
+        sm.end_reason = "la lecture accélère"
+        self.episodes.append(sm)
+        self._last_episode_end = t
+        self._add(t, "horloge", f"Fin du suivi au ralenti après {sm.years:.1f} ans ({sm.end_reason}) : "
+                                f"{sm.steps} pas, de {format_step(sm.dt_min)} à {format_step(sm.dt_max)}.", 3)
+
+    def _episode_summaries(self):
+        """Tous les épisodes, y compris celui en cours et un suivi au ralenti entre deux tranches."""
+        out = list(self.episodes)
+        carry = getattr(self, "_watch_carry", None)
+        if carry is not None:
+            out.append(carry["summary"])
+        if self.episode is not None:
+            out.append(self.episode.summary)
+        return out
 
     def _result(self, t, wall0):
         cfg = self.cfg
@@ -867,7 +979,7 @@ class Simulation:
                                 snapshots=self.snapshots, species=species, fate=self.fate, end_time=t,
                                 summary=summary, grid=self.grid, runtime_s=runtime,
                                 transitions=dict(self.bio.transitions) if self.bio else {},
-                                episodes=list(self.episodes) + ([self.episode.summary] if self.episode else []),
+                                episodes=self._episode_summaries(),
                                 fine=self.fine, clock=list(self.clock), paused=self._paused,
                                 guild_names=list(self.bio.guild_names) if self.bio else [],
                                 founding=list(getattr(self, "founding_stories", [])),
@@ -1302,14 +1414,14 @@ class Simulation:
             reg = np.array([c[2] for c in self.clock])
             dts = np.array([c[1] for c in self.clock], dtype=float)
             parts = []
-            for k in ("G", "A", "B", "C"):
+            for k in ("G", "A", "B", "C", "O"):
                 m = reg == k
                 if m.any():
                     parts.append(f"{REGIME_NAMES[k]} : {int(m.sum())} pas")
             out["horloge : pas par régime"] = " ; ".join(parts)
             out["horloge : pas le plus court / le plus long"] = (f"{format_step(float(dts.min()))} / "
                                                               f"{format_step(float(dts.max()))}")
-        eps = list(self.episodes) + ([self.episode.summary] if self.episode else [])
+        eps = self._episode_summaries()
         if eps:
             out["épisodes rapides"] = len(eps)
             out["durée totale des épisodes (années)"] = round(float(sum(e.years for e in eps)), 1)

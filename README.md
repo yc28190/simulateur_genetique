@@ -219,12 +219,19 @@ python -m simulateur.appli                    # ouvre http://localhost:8765 (sim
   de la Terre.
 * **En direct.** La simulation avance au rythme de la lecture :
   * Son pas de temps suit la vitesse choisie. Il vaut une image tous les 1/12 de seconde de lecture, ou plus si
-    le calcul ne suit pas. Il reste borné par le pas naturel du modèle et, pendant la vie de la planète, il ne
-    descend pas sous 1 000 ans.
+    le calcul ne suit pas. Il reste borné par le pas naturel du modèle.
+  * **Suivi au ralenti.** Sous 1 000 ans par pas, le climat calculé à l'équilibre annuel n'a plus de sens. La
+    planète est alors suivie, avec ou sans vie, par le moteur des épisodes rapides : climat transitoire, avec
+    la mémoire thermique de l'océan, saisons sous un an par pas, jusqu'à un jour par pas. La géologie est gelée
+    par tranches de 1 000 ans et rattrapée à la fin de chaque tranche : aucune année suivie n'est perdue pour
+    elle.
   * Le calcul ne prend qu'une demi-seconde d'avance : la pause l'arrête, et ralentir rend les pas suivants
-    plus fins. Pendant la naissance, ralentir fait même recalculer finement l'avance déjà prise.
+    plus fins. Un net ralentissement fait recalculer l'avance déjà prise au pas grossier, si elle durerait plus
+    d'une seconde à regarder. Pendant la naissance, le moteur refait l'histoire, sans hasard, jusqu'à l'instant
+    regardé. Pendant la vie de la planète, il repart d'un cliché de l'état gardé en mémoire, juste avant
+    l'instant regardé, et le rejoint d'un pas.
   * Les épisodes rapides (après un impact, à l'apparition de la vie…) gardent leur horloge, de quelques jours
-    à dix ans. On les voit mois après mois.
+    à dix ans, raccourcie si la lecture le demande. On les voit mois après mois.
   * Le bouton « arrêter et enregistrer » écrit le dossier (rapport, film, état) : on peut la relire, ou la
     reprendre en direct plus tard.
 * **Relecture** d'une simulation terminée, avec recalcul fin des passages vus au ralenti (ci-dessous).
@@ -286,8 +293,9 @@ python -m simulateur --seed 1 --preset rapide --points-reprise 100   # simulatio
     images. C'est rapide (une dizaine de secondes).
   * Pendant la vie géologique, la visionneuse repart du dernier point de reprise avant le passage
     (`--points-reprise MA` : un état complet tous les MA millions d'années, 5 à 7 Mo compressés quand la vie
-    est présente). Elle refait l'histoire avec les pas d'origine jusqu'au passage, puis avance au pas fin, au
-    moins 1 000 ans. Sans point de reprise, elle repart du début : c'est long si la vie est déjà apparue.
+    est présente). Elle refait l'histoire avec les pas d'origine jusqu'au passage, puis avance au pas fin. Sous
+    1 000 ans par image, c'est le suivi au ralenti (climat transitoire, jusqu'à un jour par image). Sans point de
+    reprise, elle repart du début : c'est long si la vie est déjà apparue.
     Quand on reste au ralenti, chaque fenêtre continue la précédente.
   * Les passages recalculés sont gardés dans `zooms/` et réutilisés à la prochaine ouverture.
 * Il faut le dossier complet de la simulation : `film.npz` pour les images, `resume.json` pour la graine et

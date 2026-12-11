@@ -35,7 +35,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .constants import (L_VAP, R_VAPOR, SIGMA_SB, OMEGA_EARTH, RHO_SEAWATER, CP_WATER,
+from .constants import (L_VAP, R_VAPOR, SIGMA_SB, OMEGA_EARTH, RHO_SEAWATER, CP_WATER, YEAR,
                         saturation_vapor_pressure)
 
 ESAT_288 = float(saturation_vapor_pressure(288.0))
@@ -136,6 +136,7 @@ class Climate:
         k = np.fft.rfftfreq(grid.nlon, d=1.0 / grid.nlon)
         self.zonal_eig = (2 - 2 * np.cos(k * grid.dlon))[None, :] / ((np.maximum(grid.coslat, 1e-3)[:, None] * grid.dlon) ** 2)
         self.T0 = None
+        self.T_run = None           # température moyenne sur l'année écoulée (saisons résolues)
         self.H_ocean = np.zeros(grid.shape)
 
     # ------------------------------------------------------------- physique
@@ -212,10 +213,18 @@ class Climate:
         ``aerosol_albedo`` ajoute la réflexion des aérosols volcaniques stratosphériques.
         ``season`` = (début, durée) en fractions d'année : l'insolation est celle de cette période
         (saisons résolues) au lieu de la moyenne annuelle.
+
+        Glace de mer et neige : leur paramétrisation est calée sur la température moyenne annuelle (avec une
+        amplitude saisonnière sous-maille). Quand les saisons sont résolues, elle reçoit donc la moyenne glissante
+        de la température sur l'année écoulée (``T_run``), et non la température du moment : appliquée à la
+        température instantanée, elle laisserait l'océan liquide jusqu'à −5 °C en hiver et ferait fondre la glace
+        en été ; le climat à saisons résolues dériverait alors loin de l'équilibre annuel (+13 °C en quinze ans
+        sur une planète océan analogue à la Terre).
         """
         g = self.grid
         nlat, nlon = g.shape
         Qm, Qmax, Qmin = annual_insolation(g.lat, obliquity, ecc, S)
+        dQ_ice = np.repeat((Qmax - Qmin)[:, None], nlon, axis=1)       # amplitude annuelle (glace et neige)
         if season is not None:
             # saisons résolues pas à pas : plus d'amplitude saisonnière sous-maille
             Qm = seasonal_insolation(g.lat, obliquity, ecc, S, season[0], season[1])
@@ -239,14 +248,21 @@ class Climate:
 
         if self.T0 is None or self.T0.shape != g.shape:
             self.T0 = np.full(g.shape, 288.0)
+            self.T_run = None
         T0 = self.T0.copy()
+        T_run = getattr(self, "T_run", None)
+        if T_run is None or T_run.shape != g.shape:
+            T_run = T0.copy()
+        # poids de l'état du moment dans la moyenne sur l'année écoulée (1 sans saisons résolues)
+        f_run = (float(min(transient_dt_s / YEAR, 1.0))
+                 if (season is not None and transient_dt_s is not None) else 1.0)
 
         p_vap_guess = 0.0
         transient = transient_dt_s is not None
         if transient:
             T_old = T0.copy()
             # la banquise isole l'océan : sa surface a la faible inertie des terres
-            ice0 = np.clip((268.0 - T_old) / 10.0, 0.0, 1.0)
+            ice0 = np.clip((268.0 - (T_run + (T_old - T_run) * f_run)) / 10.0, 0.0, 1.0)
             cap = np.where(ocean, HEAT_CAP_OCEAN * (1.0 - ice0) + HEAT_CAP_LAND * ice0, HEAT_CAP_LAND)
             cap_dt = cap / float(transient_dt_s)
             max_iter = max(max_iter, 80)
@@ -259,7 +275,8 @@ class Climate:
             p_vap_guess = float(min(saturation_vapor_pressure(Tmean) / 1e5, p_w_max))
             P_eff = p_total + p_vap_guess
             D = float(np.clip(0.45 * P_eff ** 0.8 * (OMEGA_EARTH / omega) ** 0.6, 0.05, 40.0))
-            alpha_p, sea_ice, snow, Ts_sum, Tw = self._albedo(T0, elev_above, ocean, vegetation, dQ,
+            T_ice = T0 if f_run >= 1.0 else T_run + (T0 - T_run) * f_run
+            alpha_p, sea_ice, snow, Ts_sum, Tw = self._albedo(T_ice, elev_above, ocean, vegetation, dQ_ice,
                                                               B_season, p_co2, p_ch4, p_vap_guess, g)
             if aerosol_albedo:
                 alpha_p = np.clip(alpha_p + aerosol_albedo, 0.0, 0.95)
@@ -291,6 +308,7 @@ class Climate:
             if np.abs(delta).max() < tol:
                 break
         self.T0 = T0
+        self.T_run = T0.copy() if f_run >= 1.0 else T_run + (T0 - T_run) * f_run
         self.H_ocean = H
 
         # diagnostics finaux

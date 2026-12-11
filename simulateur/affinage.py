@@ -11,7 +11,9 @@ alors le passage avec un pas de temps plus court, qui donne à la fois plus d'im
 * **Vie géologique de la planète** (boucle principale de ``simulation.py``). On repart du dernier point de
   reprise avant la fenêtre (``--points-reprise``), ou à défaut du début, et l'on refait l'histoire **avec les
   pas d'origine** jusqu'au début de la fenêtre : la simulation étant déterministe, on retrouve exactement
-  l'état enregistré. Puis on avance avec un pas de ``frame_myr`` Ma (au moins ``MIN_GEOLOGY_STEP_MYR``).
+  l'état enregistré. Puis on avance avec un pas de ``frame_myr`` Ma. Sous ``MIN_GEOLOGY_STEP_MYR`` (1 000 ans),
+  la planète est suivie au ralenti par le moteur des épisodes (``realtime.py`` : climat transitoire, saisons,
+  géologie rattrapée toutes les 1 000 ans suivies), jusqu'à un jour par image (``MIN_WATCH_STEP_MYR``).
   Au-delà du début de la fenêtre, le passage recalculé est une nouvelle réalisation : les événements tirés au
   hasard (impacts, éruptions, mutations) n'y tombent pas aux mêmes instants qu'avec le pas d'origine, si bien
   qu'à la fin de la fenêtre l'état diffère un peu de l'histoire principale.
@@ -33,8 +35,10 @@ from .config import SimConfig
 from .film import FilmData, frames_to_arrays
 
 # un pas géologique plus court que ~1000 ans n'a plus de sens : le climat y est calculé à l'équilibre annuel
-# (il s'ajuste en ~1000 ans) ; en dessous, c'est le rôle des épisodes rapides (realtime.py)
+# (il s'ajuste en ~1000 ans) ; en dessous, c'est le rôle du moteur des épisodes (realtime.py), qui suit le climat
+# en régime transitoire jusqu'au jour (l'insolation y est une moyenne journalière)
 MIN_GEOLOGY_STEP_MYR = 1e-3
+MIN_WATCH_STEP_MYR = 1e-6 / 365.25
 BIRTH_STEP_SCALE = 0.2         # naissance affinée : pas 5 fois plus courts (au plus 1 K de variation par pas)
 
 
@@ -100,7 +104,8 @@ def refine_geology(cfg: SimConfig, run_dir: str, t0: float, t1: float, frame_myr
     from .simulation import Simulation, load_state
     emit = emit or (lambda kind, payload: None)
     should_stop = should_stop or (lambda: False)
-    dt = max(float(frame_myr), MIN_GEOLOGY_STEP_MYR)
+    dt = max(float(frame_myr), MIN_WATCH_STEP_MYR)
+    watch = dt < MIN_GEOLOGY_STEP_MYR                   # suivi au ralenti (moteur des épisodes)
     start = [p for (tc, p) in checkpoints(run_dir) if tc <= t0 + 1e-9]
     if start_path:
         sim = load_state(start_path)
@@ -144,14 +149,22 @@ def refine_geology(cfg: SimConfig, run_dir: str, t0: float, t1: float, frame_myr
             return [], []
         t_start = float(sim._L["t"])
     # 2) la fenêtre, avec le pas fin : une image par pas
-    c.dt_myr = c.dt_early_myr = dt
-    c.film_every_myr = dt
+    c.dt_myr = c.dt_early_myr = max(dt, MIN_GEOLOGY_STEP_MYR)
+    c.film_every_myr = 0.0 if watch else dt
     c.pause_at_myr = t1
     sim.film = []
     sent = [0]
+    seen = [-1e18]
 
     def follow_fine(s, t):
         film = s.film
+        if watch:
+            # suivi au ralenti : l'état après chaque pas, une image tous les ``dt`` au plus
+            s.watch_yr = dt * 1e6
+            f = s.frame_now()
+            if f is not None and f["t"] >= seen[0] + 0.999 * dt:
+                seen[0] = f["t"]
+                film.append(f)
         if len(film) > sent[0] and time.time() - last[0] > 0.3:
             last[0] = time.time()
             emit("frames", film[sent[0]:])
@@ -161,6 +174,10 @@ def refine_geology(cfg: SimConfig, run_dir: str, t0: float, t1: float, frame_myr
     sim.on_step = follow_fine
     sim.run()
     sim.on_step = None
+    if watch:
+        f = sim.frame_now()
+        if f is not None and f["t"] > seen[0] + 1e-12:
+            sim.film.append(f)
     if len(sim.film) > sent[0]:
         emit("frames", sim.film[sent[0]:])
     if end_path and not should_stop():

@@ -86,6 +86,12 @@ def test_vie_geologique_recalculee_finement(tmp_path):
     base = FilmData(str(tmp_path / "film.npz"))
     k = int(np.argmin(np.abs(base.t - t0)))
     assert abs(float(base.f["T"][k].astype(float).mean()) - float(frames[0]["T"].astype(float).mean())) < 15.0
+    # sous 1 000 ans par image : suivi au ralenti (climat transitoire), une image par mois
+    frames, events = refine_geology(load_config(str(tmp_path)), str(tmp_path), t0, t0 + 2e-6, 1e-6 / 12.0)
+    ts = np.array([f["t"] for f in frames])
+    assert 20 <= len(frames) <= 26
+    assert np.allclose(np.diff(ts) * 1e6, 1.0 / 12.0, atol=1e-3)
+    assert ts[-1] >= t0 + 2e-6 - 1e-9
 
 
 def test_chronologie_prefere_le_passage_le_plus_fin(tmp_path):

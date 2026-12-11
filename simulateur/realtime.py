@@ -15,6 +15,16 @@ La simulation n'a qu'une horloge, de la formation de la planète à sa destructi
 Pendant un épisode, ce qui évolue en millions d'années (continents, manteau, étoile) est gelé ; le
 climat est transitoire et résout les saisons, les éruptions explosives et les impacts sont tirés au
 hasard, l'atmosphère et la biosphère évoluent à chaque pas.
+
+**Suivi au ralenti** (simulation en direct, ``direct.py``). Quand la lecture demande des pas plus courts que
+le plus court pas géologique (``MIN_GEOLOGY_STEP_YR``, 1 000 ans), la simulation passe dans ce même moteur,
+avec ou sans vie : le pas est celui que demande la lecture (``Simulation.watch_yr``), d'un jour à 1 000 ans, et
+jamais plus long que ce qu'exige la justesse (régimes des individus et des populations quand la vie existe). La
+chimie prébiotique y avance au même rythme qu'en régime géologique. La géologie est gelée par tranches de
+``WATCH_SEGMENT_YR`` (1 000 ans) : à la fin de chaque tranche, un pas de rattrapage fait avancer ce qui évolue
+lentement (étoile, orbite, manteau, plaques, volcanisme, niveau de la mer) sur la durée de la tranche, sans
+refaire ce que la tranche a déjà calculé (climat, atmosphère, vie, chimie, impacts), puis le suivi reprend du
+même état. Le temps d'un épisode n'est donc jamais perdu pour la géologie.
 """
 
 from __future__ import annotations
@@ -33,13 +43,21 @@ MONTHS = ["mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octo
           "décembre", "janvier", "février"]     # l'année commence à l'équinoxe de printemps (nord)
 
 
-def format_year(year):
-    """« jour 5 », ou « an 12, juillet » : date dans un épisode (fin du pas)."""
+def format_year(year, phase0=0.0):
+    """« jour 5 », ou « an 12, juillet » : date dans un épisode (fin du pas). ``phase0`` : moment de l'année où
+    l'épisode a commencé (fraction d'année depuis l'équinoxe de printemps nord), pour nommer le bon mois."""
     if year < 1.0 / 12.0:
         return f"jour {max(int(round(year * 365.25)), 1)}"
-    k = int(np.floor(year * 12 + 1e-6)) - 1
-    y, m = divmod(max(k, 0), 12)
-    return f"an {y + 1}, {MONTHS[m]}"
+    m = (int(np.floor((year + phase0) * 12 + 1e-6)) - 1) % 12
+    y = int(np.floor(year - 1e-9)) + 1
+    return f"an {y}, {MONTHS[m]}"
+
+
+def year_phase(t_myr):
+    """Moment de l'année à l'instant ``t_myr`` (fraction d'année depuis l'équinoxe de printemps nord) : un
+    calendrier unique pour toute l'histoire, si bien que deux épisodes ou deux tranches de suivi successifs
+    gardent des saisons continues."""
+    return float((float(t_myr) * 1e6) % 1.0)
 
 
 def format_step(dt_yr):
@@ -81,6 +99,11 @@ CALM_TEMP = 0.1                 # … et une tendance de température de moins d
 CALM_MIN_STEP = 5.0             # le calme se juge sur des pas d'au moins 5 ans
 MAX_EPISODE_YEARS = 1000.0      # durée maximale d'un épisode
 
+# Suivi au ralenti demandé par la lecture (simulation en direct)
+MIN_GEOLOGY_STEP_YR = 1000.0    # plus court pas géologique (climat à l'équilibre annuel) : en dessous, on suit
+WATCH_SEGMENT_YR = 1000.0       # durée d'une tranche de géologie gelée pendant le suivi
+WATCH_CAUSE = "suivi au ralenti demandé par la lecture"
+
 
 @dataclass
 class EpisodeSummary:
@@ -97,15 +120,24 @@ class EpisodeSummary:
 
 
 class Episode:
-    """Suit la planète par pas courts, de la perturbation au retour au calme."""
+    """Suit la planète par pas courts, de la perturbation au retour au calme, ou tant que la lecture le demande
+    (``watch``, suivi au ralenti, par tranches de ``WATCH_SEGMENT_YR`` ans de géologie gelée)."""
 
-    def __init__(self, sim, h: dict, index: int, cause: str):
+    def __init__(self, sim, h: dict, index: int, cause: str, watch: bool = False, carry: dict | None = None):
         self.sim = sim
         self.h = h                                 # état géologique gelé au début de l'épisode
+        self.watch = bool(watch)                   # suivi au ralenti demandé par la lecture
+        self.segment_end = False                   # vrai : fin d'une tranche de suivi (le suivi continue)
+        self.year0 = 0.0                           # années déjà suivies dans les tranches précédentes
         self.summary = EpisodeSummary(index, cause, h["t"])
         self.rng = sim.rs["misc"]
         self.aerosol = 0.0
+        if carry is not None:                      # tranche suivante d'un même suivi
+            self.summary = carry["summary"]
+            self.year0 = float(carry["years"])
+            self.aerosol = float(carry["aerosol"])
         self.year = 0.0
+        self.phase0 = year_phase(h["t"])           # moment de l'année au début (calendrier de la planète)
         self.step_count = 0
         self.cell_area = sim.area2d.ravel().astype(float)
         self.arep = h["arep"]
@@ -123,17 +155,29 @@ class Episode:
         pr = sim.atm.pressures()
         p_dry = max(sum(pr.values()), 1e-6)
         self.ocs = h["ocs"]
-        if h["ocean_mask"].any():
-            self.ocs = sim.ocean_circ.solve(h["ocean_mask"], h["cl"].hadley_deg, p_dry, iters=6000, tol=1e-6)
-        self._wind_key = (round(h["cl"].hadley_deg, 1), round(p_dry, 2))
+        g = sim.grid
+        # sites de la chimie prébiotique (tant que la vie n'existe pas) : côtes, volcans aériens
+        land, ocean = h["land"], h["ocean_mask"]
+        self.coast_all = h["coast_oc"] | (land & g.dilate(ocean, 1))
+        self.subaerial = sorted({v.cell for v in h["vrep"].volcanoes if not v.submarine})
         self.dt_yr = 1.0
-        self.cl = self._climate(p_dry, pr, transient=False)
+        if carry is not None and h.get("cl") is not None:
+            # suite d'un suivi : on repart de l'état transitoire laissé par la tranche précédente (le climat garde
+            # sa mémoire thermique, les courants ne sont recalculés que si les vents changent)
+            self._wind_key = (round(h["cl"].hadley_deg, 1), round(p_dry, 2))
+            self.cl = h["cl"]
+        else:
+            if ocean.any():
+                self.ocs = sim.ocean_circ.solve(ocean, h["cl"].hadley_deg, p_dry, iters=6000, tol=1e-6)
+            self._wind_key = (round(h["cl"].hadley_deg, 1), round(p_dry, 2))
+            self.cl = self._climate(p_dry, pr, transient=False)
         self.T_prev = self.cl.T_mean
 
     # ---------------------------------------------------------------------- outils
     def _event(self, cat, msg, imp=2):
         s = self.summary
-        self.sim._add(self.t_myr, cat, f"[épisode {s.index}, {format_year(self.year)}] {msg}", imp)
+        self.sim._add(self.t_myr, cat, f"[épisode {s.index}, {format_year(self.year0 + self.year, self.phase0 - self.year0)}] "
+                                       f"{msg}", imp)
 
     @property
     def t_myr(self):
@@ -153,24 +197,40 @@ class Episode:
                                  dist_ocean=h["dist_ocean"], max_iter=600 if not transient else 120,
                                  transient_dt_s=dt * SECONDS_PER_YEAR if transient else None,
                                  aerosol_albedo=self.aerosol_mean,
-                                 season=((self.year - dt) % 1.0, dt) if transient and dt < 1.0 else None)
+                                 season=((self.phase0 + self.year - dt) % 1.0, dt) if transient and dt < 1.0 else None)
 
     # ------------------------------------------------------------- choix du pas
     def _choose_step(self):
         bio = self.sim.bio
-        n_ind = float(bio.individuals(self.cell_area).sum()) if bio is not None and bio.alive else 0.0
-        if n_ind < N_INDIVIDUAL_REGIME:
+        alive = bio is not None and bio.alive
+        n_ind = float(bio.individuals(self.cell_area).sum()) if alive else 0.0
+        if not alive:
+            # suivi au ralenti sans vie : seul le climat transitoire (Euler implicite, stable à tout pas) avance
+            self.regime = "O"
+            dt = MIN_GEOLOGY_STEP_YR
+        elif n_ind < N_INDIVIDUAL_REGIME:
             # régime des individus : au plus ~3 générations de la lignée dominante par pas
             ph = bio.phenotypes()
             tot = (bio.B * bio.weights[None, :]).sum(axis=1)
             tgen = float(bio.generation_time_yr(ph["mass"][int(np.argmax(tot))]))
             self.regime = "C"
-            return float(np.clip(3.0 * tgen, DT_DAY, DT_MIN_POP))
-        self.regime = "B"
-        dt = self.dt_next
-        if self.year < self._fine_until:
-            dt = DT_MIN_POP                          # après une grande éruption ou un impact : mois par mois
-        return float(np.clip(dt, DT_MIN_POP, DT_MAX_POP))
+            dt = float(np.clip(3.0 * tgen, DT_DAY, DT_MIN_POP))
+        else:
+            self.regime = "B"
+            dt = self.dt_next
+            if self.year < self._fine_until:
+                dt = DT_MIN_POP                          # après une grande éruption ou un impact : mois par mois
+            dt = float(np.clip(dt, DT_MIN_POP, DT_MAX_POP))
+        # la lecture au ralenti demande des pas plus courts : on les prend (jamais plus longs que la justesse ne
+        # le permet, ni plus courts qu'un jour : l'insolation est une moyenne journalière)
+        w = getattr(self.sim, "watch_yr", None)
+        if w is not None:
+            dt = min(dt, max(float(w), DT_DAY))
+        if self.watch:
+            left = WATCH_SEGMENT_YR - self.year          # la tranche de géologie gelée finit à l'heure
+            if left > 1e-9:
+                dt = min(dt, left)
+        return float(dt)
 
     def _update_controller(self, brep):
         """Vitesse des changements, mesurée sur des moyennes annuelles (les saisons ne comptent pas).
@@ -237,12 +297,12 @@ class Episode:
         rng = self.rng
         sm = self.summary
         sm.steps += 1
-        sm.years = self.year + dt
+        sm.years = self.year0 + self.year
         sm.dt_min = min(sm.dt_min, dt)
         sm.dt_max = max(sm.dt_max, dt)
         if self.regime == "C":
             sm.steps_individuals += 1
-        else:
+        elif self.regime == "B":
             sm.steps_populations += 1
 
         # ----------------------------------------------------------- éruptions explosives
@@ -270,17 +330,36 @@ class Episode:
         self.aerosol_mean = min(mean_sum / dt, 0.3)
 
         # ----------------------------------------------------------------- impacts
+        # Conséquences géologiques comme en régime géologique (bassin creusé dans la croûte, eau apportée,
+        # océan vaporisé, planète pulvérisée) ; le relief affiché reste gelé jusqu'au rattrapage géologique.
         imps = sim.impacts.step(t - sim.t_acc, dt_myr, sim.water * h["liquid_frac"])
         for imp in imps:
+            sim.impacts.apply_crater(sim.tec, imp)
+            sim.water += imp.water_delivered_kg
+            if imp.disruptive:
+                sim.fate = (f"Un impacteur de {imp.diameter_km:.0f} km pulvérise {sim.planet_name} : l'énergie "
+                            f"dépasse l'énergie de liaison gravitationnelle de la planète.")
+                sim._add(t, "fin", sim.fate, 1)
+                sim.destroyed = True
+                self._close("la planète est détruite")
+                return False
             self.aerosol = min(self.aerosol + min(0.4, 0.5 * imp.kill_fraction), 0.6)
             self.aerosol_mean = max(self.aerosol_mean, self.aerosol)
             self._fine_until = self.year + 3.0
             self._event("impact", f"Un astéroïde de {imp.diameter_km:.0f} km percute la planète : poussières et "
                                   f"suies plongent la surface dans l'obscurité.", 1)
+            if imp.ocean_vaporized > 0.9:
+                sim.prebio.reactors = []
             if bio is not None and bio.alive:
-                n = bio.catastrophe(t, imp.kill_fraction)
-                self._event("extinction", f"Hiver d'impact : {bio.last_kill*100:.0f} % de la biomasse périt, "
-                                          f"{n} espèce(s) disparaissent.", 1)
+                if imp.ocean_vaporized > 0.9 and h["ocean_mask"].any():
+                    bio.sterilize(t)
+                    self._event("extinction", "L'impact fait bouillir les océans : la surface est stérilisée.", 1)
+                else:
+                    n = bio.catastrophe(t, imp.kill_fraction)
+                    self._event("extinction", f"Hiver d'impact : {bio.last_kill*100:.0f} % de la biomasse périt, "
+                                              f"{n} espèce(s) disparaissent.", 1)
+                if self.watch and bio.alive and bio.last_kill >= 0.5:
+                    self._promote(f"impact d'un bolide de {imp.diameter_km:.0f} km")
             self._calm = 0
 
         # ------------------------------------------------------------------ climat
@@ -306,6 +385,8 @@ class Episode:
         tau_ch4 = 1.0e4 / (1.0 + (f_o2 / 1e-5) ** 0.75)
         sim.atm.n["CH4"] = sim.atm.n["CH4"] + (n_ch4_prev - sim.atm.n["CH4"]) * float(np.exp(-dt / tau_ch4))
         sim.water = max(sim.water - arep.water_lost_kg, 0.0)
+        # carbonates subduits vers le manteau : rendus au manteau au prochain pas géologique
+        sim._c_mantle_pending = getattr(sim, "_c_mantle_pending", 0.0) + arep.carbon_to_mantle
         self.arep = arep
 
         # ------------------------------------------------------------------- vie
@@ -324,15 +405,45 @@ class Episode:
             self.bio_fluxes = brep.fluxes if brep.alive else {}
             if not bio.alive and bio.refuge is None:
                 self._event("extinction", "Plus aucun être vivant ne subsiste sur la planète.", 1)
+
+        # ------------------------------------------------------- chimie prébiotique
+        # tant que la vie n'existe pas, la chimie des sites avance comme en régime géologique (par tranches de
+        # 1 Ma de temps accumulé, voir PrebioticWorld.step)
+        life_exists = bio is not None and (bio.alive or bio.refuge is not None)
+        if not life_exists and has_ocean and (bio is None or bio.extinct_time is None or t - bio.extinct_time > 0):
+            reductant = h["reductant"]
+            ev, notes = sim.prebio.step(t, dt_myr, vents=vrep.vents, ocean=h["ocean_mask"], land=h["land"], T=cl.T,
+                                        precip=cl.precip, volcano_cells_subaerial=self.subaerial,
+                                        coast=self.coast_all, reductant=reductant, f_o2=arep.f_o2,
+                                        uv=arep.uv_surface, liquid_water=has_ocean)
+            for n in notes:
+                sim._add(t, "chimie", n, 2)
+            if ev is not None:
+                sim._abiogenesis(t, ev, cl, h["ocean_mask"], vrep, self.ocs, h["coast_oc"], arep, reductant)
+                if sim.bio is not None and sim.bio.alive:
+                    # l'apparition de la vie est un épisode à part entière : suivie jusqu'au retour au calme
+                    self._promote("apparition de la vie")
+                    self._past = []
         self.T_prev = cl.T_mean
         self.step_count += 1
         self._record(cl, brep, dt)
 
         # ------------------------------------------------------------- fin de l'épisode ?
-        if bio is None or not bio.alive:
+        bio = sim.bio
+        alive = bio is not None and bio.alive
+        if brep is not None and alive and brep.alive:
+            self._update_controller(brep)
+        if self.watch:
+            if getattr(sim, "watch_yr", None) is None:
+                self._close("la lecture accélère")
+                return False
+            if self.year >= WATCH_SEGMENT_YR - 1e-9:
+                self._close("rattrapage géologique", segment=True)
+                return False
+            return True
+        if not alive:
             self._close("la vie s'est éteinte")
             return False
-        self._update_controller(brep)
         if self._calm >= STABLE_STEPS:
             self._close("la situation est redevenue stable")
             return False
@@ -341,17 +452,28 @@ class Episode:
             return False
         return True
 
-    def _close(self, reason):
+    def _close(self, reason, segment=False):
         self.done = True
+        self.segment_end = bool(segment)
         sm = self.summary
-        sm.years = self.year
+        sm.years = self.year0 + self.year
         sm.end_reason = reason
+
+    def _promote(self, cause):
+        """Le suivi au ralenti devient un épisode ordinaire (apparition de la vie, impact meurtrier) : il durera
+        jusqu'au retour au calme, même si la lecture accélère."""
+        if not self.watch:
+            return
+        self.watch = False
+        self.summary.cause = cause
+        self._calm = 0
+        self._event("horloge", f"Le suivi au ralenti devient un épisode rapide ({cause}).", 3)
 
     def _record(self, cl, brep, dt):
         sim = self.sim
         pr = sim.atm.pressures()
-        rec = dict(t=self.t_myr, episode=self.summary.index, year=self.year, dt_years=dt,
-                   regime=1.0 if self.regime == "C" else 2.0, T_mean=cl.T_mean, T_min=float(cl.T.min()),
+        rec = dict(t=self.t_myr, episode=self.summary.index, year=self.year0 + self.year, dt_years=dt,
+                   regime={"C": 1.0, "B": 2.0}.get(self.regime, 0.0), T_mean=cl.T_mean, T_min=float(cl.T.min()),
                    T_max=float(cl.T.max()), ice_frac=cl.ice_fraction, aerosol=self.aerosol_mean,
                    p_co2=pr["CO2"], p_o2=pr["O2"], p_ch4=pr["CH4"])
         if brep is not None and brep.alive:

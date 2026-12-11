@@ -138,9 +138,10 @@
       <dt>pas de calcul</dt><dd id="d-pas"></dd>
       <dt>un pas coûte</dt><dd id="d-cout"></dd>
     </dl><p class="petit">Le pas de calcul suit la vitesse de lecture : une image tous les 1/12 de seconde de lecture,
-      ou plus si le calcul ne suit pas (au plus le pas naturel du modèle ; au moins 1 000 ans pendant la vie de la
-      planète). Le calcul garde une demi-seconde d'avance au plus : la pause l'arrête. Pendant la naissance, ralentir
-      fait recalculer finement cette avance.</p></div>
+      ou plus si le calcul ne suit pas (au plus le pas naturel du modèle). Sous 1 000 ans par pas, la planète est
+      suivie au ralenti : le climat est calculé en régime transitoire, jusqu'au jour près, et les saisons
+      apparaissent sous un an par pas. Le calcul garde une demi-seconde d'avance au plus : la pause l'arrête.
+      Ralentir nettement fait recalculer finement cette avance.</p></div>
     <div class="boite relecture-only"><h2>Calculs fins</h2><div id="travaux"><span class="petit">aucun</span></div>
       <p class="petit" id="note-reprises" style="display:none">Pas de points de reprise : un calcul fin de la vie
       géologique refait d'abord l'histoire depuis le début (plusieurs minutes, voire plus si la vie est apparue).
@@ -168,7 +169,9 @@ ctx.imageSmoothingEnabled = false;
 // ---------------------------------------------------------------- formats
 function fmtDuree(ma) {
   const a = ma * 1e6;
-  if (a < 1) return (a * 12).toFixed(1).replace(".", ",") + " mois";
+  if (a < 1 / 365.25) return Math.max(1, Math.round(a * 8766)) + " h";
+  if (a < 1 / 12 - 1e-9) { const j = Math.round(a * 365.25); return j + (j > 1 ? " jours" : " jour"); }
+  if (a < 1) return (a * 12).toFixed(1).replace(".", ",").replace(",0", "") + " mois";
   if (a < 1e4) return Math.round(a).toLocaleString("fr-FR") + " ans";
   if (a < 1e6) return Math.round(a / 1e3).toLocaleString("fr-FR") + " 000 ans";
   if (a < 1e9) return (a / 1e6).toLocaleString("fr-FR", {maximumSignificantDigits: 3}) + " Ma";
@@ -367,9 +370,11 @@ async function majDirect() {
                  "terminée": "terminée", "suspendue": "arrêtée et enregistrée (on peut la reprendre)", "erreur": "erreur"};
   $("d-etat").textContent = (etats[infoDirect.etat] || infoDirect.etat) + (infoDirect.message ? " — " + infoDirect.message : "");
   $("d-phase").textContent = c.phase === "épisode rapide" ?
-    `épisode rapide (${c.episode || ""}), an ${Math.floor(c.annee || 0) + 1}` : (c.phase || "");
+    `épisode rapide (${c.episode || ""}), an ${Math.floor(c.annee || 0) + 1}` :
+    c.phase === "suivi au ralenti" ? `suivi au ralenti (climat transitoire), an ${Math.floor(c.annee || 0) + 1}` :
+    (c.phase || "");
   $("d-front").textContent = frontiere != null ? fmtDate(frontiere) : "—";
-  $("d-pas").textContent = c.pas_myr ? fmtDuree(c.pas_myr) : (c.phase === "épisode rapide" ? "de quelques jours à 10 ans" : "—");
+  $("d-pas").textContent = c.pas_myr ? fmtDuree(c.pas_myr) : "—";
   $("d-cout").textContent = c.cout_pas_s != null ? `${c.cout_pas_s < 0.001 ? "< 1 ms" : c.cout_pas_s < 1 ? Math.round(1000 * c.cout_pas_s) + " ms" : c.cout_pas_s.toFixed(1).replace(".", ",") + " s"} de calcul` : "—";
   if (infoDirect.etat !== "en cours") {
     $("arreter").disabled = true;
@@ -511,6 +516,7 @@ function boucle(maintenant) {
         $("attente").textContent = infoDirect && infoDirect.etat !== "en cours" ? `simulation ${infoDirect.etat}` :
           (c.phase === "accrétion" ? "accrétion des embryons planétaires…" :
            c.phase === "épisode rapide" ? `épisode rapide (${c.episode || ""}), an ${Math.floor(c.annee || 0) + 1} : la planète est suivie mois après mois…` :
+           c.phase === "suivi au ralenti" ? `suivi au ralenti, an ${Math.floor(c.annee || 0) + 1} : le climat est calculé pas à pas…` :
            "le calcul avance…");
       }
     }
