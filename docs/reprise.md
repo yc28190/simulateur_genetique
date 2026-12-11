@@ -58,7 +58,7 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
 |---|---|
 | `star.py`, `accretion.py`, `formation.py` | étoile, accrétion N-corps, océan de magma |
 | `interior.py`, `tectonics.py`, `volcanism.py` | manteau, noyau, dynamo ; plaques ; volcans, sources hydrothermales |
-| `climate.py`, `ocean.py`, `atmosphere.py`, `impacts.py` | climat 2D, courants, cycles C-O-CH4-H, impacts |
+| `climate.py`, `ocean.py`, `atmosphere.py`, `impacts.py`, `vapeur.py` | climat 2D, courants, cycles C-O-CH4-H, impacts, atmosphère de vapeur après un impact qui vaporise l'océan |
 | `prebiotic.py` | chimie prébiotique aléatoire, réseaux autocatalytiques, vésicules |
 | `biochem.py` | biochimie propre à chaque planète : réactions redox universelles, protéines tirées au hasard, activité des gènes (rayon d'activité, activités secondaires), flux des voies (enzymes en série) |
 | `genetics.py` | génome (traits 16 bits, gènes 128 bits exprimés ou silencieux, organes), décodage du phénotype, plan du corps |
@@ -203,6 +203,21 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
 
       Les histoires divergent après le premier épisode : on ne peut pas conclure sur le coût. À mesurer sur
       plusieurs planètes (§ 5, point 12 (e), coût des épisodes).
+19. **défauts signalés par l'utilisateur en regardant en direct** (branche `cloud`).
+    * **Calcul en avance.** Le pas suivant ne se calculait qu'à 0,5 s de la fin du pas affiché. Il se calcule
+      maintenant pendant qu'on regarde le pas courant, et un pas dure à l'écran 1,25 fois son temps de calcul.
+      Les coûts des pas géologiques et des pas suivis sont tenus à part. Le suivi au ralenti n'est choisi que
+      s'il tient la moitié de la vitesse : avec la vie, au-delà de ~46 ans/s, on prend des pas géologiques.
+      * Mesures (grille 32 × 64, analogue terrestre avec la vie, 180 Ma) : un pas géologique coûte 6 à 8,5 s
+        quelle que soit sa durée ; un pas des populations, 0,44 s ; un cliché, 0,08 s (20 Mo).
+      * Essai à 1 000 ans/s : plus d'attente après le premier pas.
+    * **Hiver d'impact** : l'épisode qui suit un impact meurtrier commence avec ses poussières. Aux vitesses
+      des pas géologiques, un hiver de quelques années reste invisible ; c'est physique.
+    * **Océan vaporisé** : rien ne se passait, l'eau restait dans l'océan. Le nouveau module `vapeur.py` suit
+      l'atmosphère de vapeur, avec la physique de la naissance. On voit le fond des mers à sec, puis la pluie
+      pendant quelques milliers d'années.
+    * Les grands impacts font un éclair dans les images (frise et écran).
+    * Tests : `tests/test_vapeur.py`.
     * Les simulations en ligne de commande changent un peu après le premier épisode : années rendues à la
       géologie, impacts, carbone, calendrier.
     * Détails : `docs/modeles_physiques.md`, section 15, « Le suivi au ralenti ». Tests : `tests/test_suivi.py`

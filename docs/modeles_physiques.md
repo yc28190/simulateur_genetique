@@ -51,16 +51,32 @@ passage avec un pas plus court :
 
 **Simulation en direct** (`direct.py`, appli web `appli.py`). La simulation tourne au rythme où on la
 regarde. Avec une vitesse de lecture v (années par seconde d'écran) et un coût de calcul c (secondes par
-pas, moyenne glissante), le pas de temps vaut
+pas), le pas de temps vaut
 
 ```
-Δt = clip(v · max(1/12 s, c), Δt_min, Δt_naturel)
+Δt = clip(v · max(1/12 s, 1,25 c), Δt_min, Δt_naturel)
 ```
+
+* **Calcul en avance.** Le pas suivant se calcule pendant qu'on regarde le pas courant. Le moteur repart dès
+  que la lecture est à moins de 0,5 s de la dernière image envoyée, **ou** dès qu'elle est entrée dans le
+  dernier pas envoyé, quelle que soit sa durée à l'écran. Un pas dure à l'écran 1,25 fois son temps de calcul :
+  le suivant est donc prêt avant la fin du courant. Avant ce changement, le moteur attendait que la lecture
+  soit à 0,5 s de la fin du pas affiché. Avec la vie, un pas géologique coûte 4 à 8 s en grille 32 × 64 : la
+  lecture s'arrêtait alors plusieurs secondes à chaque pas. Essai (analogue terrestre avec la vie, 1 000 ans/s,
+  120 s) : seules les 15 premières secondes attendent le premier pas, puis il n'y a plus d'attente.
+* **Coût par mode.** c est mesuré à part pour les pas géologiques et pour les pas du suivi au ralenti, de la fin
+  d'une attente au début de la suivante (pas, image, chronique). Un pas plus long que la moyenne est pris
+  aussitôt en compte, un plus court peu à peu.
 
 * Δt_naturel est le pas du modèle (`dt_early_myr`, `dt_myr`, 0,5 Ma pendant la naissance).
 * Δt_min vaut 1 000 ans pour un pas géologique. Un pas voulu plus court fait passer la simulation en **suivi
   au ralenti** (section 15) : le moteur des épisodes suit la planète, avec ou sans vie, au pas voulu, d'un jour
   à 1 000 ans. Le suivi cesse quand le pas voulu dépasse 2 000 ans (hystérésis).
+* Le suivi au ralenti n'est choisi que s'il tient au moins la moitié de la vitesse de lecture. Son débit vaut au
+  mieux pas maximal / coût d'un pas : le pas maximal est de 10 ans avec la vie (régime des populations) et de
+  1 000 ans sans vie. Avec la vie, un pas suivi coûte ~0,44 s (grille 32 × 64), soit au mieux ~23 ans/s : au-delà
+  de ~46 ans/s, des pas géologiques plus longs tiennent la vitesse demandée. Sans vie, un pas suivi coûte ~10 ms
+  et le suivi tient jusqu'au seuil de 1 000 ans par pas.
 * Quand le calcul est en retard sur l'instant regardé, le pas voulu vaut au moins ce retard : le calcul rejoint
   la lecture d'un seul pas.
 * La naissance (`birth_steps`, un générateur) applique ce pas comme plafond de son pas adaptatif.
@@ -479,6 +495,52 @@ environ 10 ans en présence d'O2.
     la croûte profonde et recoloniser l'océan.
   * Apport d'eau et de matière organique par les comètes.
   * Destruction de la planète si l'énergie dépasse l'énergie de liaison gravitationnelle.
+* **Hiver d'impact.** Poussières et suies ajoutent à l'albédo min(0,4 ; 0,5 × fraction tuée), qui décroît en
+  un an. Il n'est suivi que dans un épisode ou un suivi au ralenti : il dure quelques années, bien moins qu'un
+  pas géologique (au moins 1 000 ans), et n'apparaît donc pas dans les images de pas géologiques. C'est
+  physique : à la vitesse de ces pas, quelques années ne durent qu'une fraction de milliseconde à l'écran.
+  L'épisode déclenché par un impact meurtrier commence avec les poussières de cet impact : il suit l'hiver qui
+  vient de commencer. Avant cette correction, il commençait sous un ciel clair. Les autres impacts du pas
+  géologique précédent tombent n'importe quand dans ce pas, et leur hiver est fini.
+* **Éclair.** L'image du pas d'un grand impact (au moins 40 km, ou plus de 20 % de la biomasse tuée, ou plus de
+  5 % de l'océan vaporisé) porte un éclair. La visionneuse l'affiche et le marque sur la frise, même à grande
+  vitesse.
+
+### Atmosphère de vapeur après un impact (`vapeur.py`)
+
+Quand un impact vaporise plus de ~1 bar d'eau, cette eau quitte l'océan : le fond des mers se découvre sous une
+atmosphère épaisse de vapeur. C'est la physique de la naissance (`birth.py`), appliquée à la vapeur d'un
+impact (Sleep et al. 1989) :
+
+* **Départ.** La part de l'énergie de l'impact qui dépasse ce qu'il fallait pour vaporiser l'océan
+  (0,3 E − M_océan (L + c Δt)) chauffe la vapeur et la croûte. Leur capacité vaut W/A · c_p,vapeur +
+  3 × 10⁶ J/m²/K. La surface est plafonnée à 1 300 K.
+* **Refroidissement.** La vapeur rayonne OLR(T_s, p_w) : atmosphère grise, mais jamais moins que la limite de
+  Simpson-Nakajima, ~282 W/m² × (g/9,81)^0,2. Elle absorbe ASR = S (1 − 0,3)/4. Elle se refroidit à
+  dT/dt = −(OLR − ASR)/C jusqu'à la saturation.
+* **Pluie.** À la saturation, la chaleur latente fixe la température, et la vapeur se condense à
+  dm/dt = (OLR − ASR) A / L. Pour un océan terrestre entier, après ~950 K au départ :
+
+  | étoile | durée de la phase (refroidissement compris) |
+  |---|---|
+  | Soleil actuel | ~8 700 ans |
+  | Soleil jeune (72 %) | ~2 500 ans |
+
+  C'est l'ordre de grandeur de Sleep et al. (1989), quelques milliers d'années.
+* **Fin.** Quand il reste moins de 2 % de la vapeur, ou que la vapeur n'émet plus assez pour se condenser, le
+  reste revient à l'océan et le modèle de climat reprend, comme à la fin de la naissance. Une planète proche
+  du seuil d'emballement (OLR − ASR ≤ 0 pour la vapeur) rend donc sa vapeur aussitôt au climat ordinaire, qui
+  décide seul de l'emballement.
+* **Pendant la phase.**
+  * La surface est uniformément à la température de la vapeur, sans glace ni neige, sous un voile de vapeur
+    (images).
+  * La mer baisse de toute l'eau partie en vapeur. L'eau qui s'échappe dans l'espace est prise sur la vapeur.
+  * Les épisodes et le suivi au ralenti font évoluer la vapeur à chaque pas.
+  * Le pas géologique est plafonné au quart de la durée restante de la phase, mais pas en dessous de
+    1 000 ans : on voit la pluie rendre l'océan.
+* **Pendant le pas de l'impact.** Une vapeur née à la fin d'un pas ne pèse que sur l'état d'arrivée (image,
+  niveau de la mer, chronique). Pendant ce pas, l'atmosphère, la chimie et la vie ont connu le climat sans
+  vapeur.
 
 ## 12. Chimie prébiotique (`prebiotic.py`)
 
@@ -1191,6 +1253,14 @@ chaque image (`film.npz` : `chem`, et `life` pour la première cellule).
   regardées à des vitesses différentes, donnent deux histoires différentes. Ses points de reprise portent les
   pas d'origine du préréglage, pas ceux qu'a imposés la lecture : un passage recalculé en relecture n'y repart
   donc pas exactement de l'histoire vue en direct.
+* **Vapeur d'impact.**
+  * Ni vapeur de roche ni fonte de la surface : la surface est plafonnée à 1 300 K. Pas de CO2 libéré par les
+    carbonates chauffés.
+  * À la fin de la pluie, le climat reprend l'état qu'il avait avant l'impact. L'océan chaud (~150 °C) ne
+    refroidit pas peu à peu.
+  * Pendant le pas de l'impact, le climat sans vapeur est calculé avec le fond des mers déjà à sec.
+  * Les seuils d'emballement de la vapeur (limite en g^0,2, albédo 0,3) et du modèle de climat (limite en g^0,12)
+    diffèrent un peu, comme à la fin de la naissance.
 * **Saisons résolues.** La glace de mer et la neige suivent la moyenne de l'année écoulée, et non la saison : la
   banquise ne s'étend pas en hiver pour reculer en été. Une glace de mer thermodynamique (gel à −1,8 °C, épaisseur
   qui croît et fond selon le bilan d'énergie) le permettrait, mais il faudrait la caler à nouveau sur le climat

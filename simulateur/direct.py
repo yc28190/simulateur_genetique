@@ -43,6 +43,7 @@ import traceback
 import numpy as np
 
 from .affinage import MIN_GEOLOGY_STEP_MYR
+from .realtime import DT_MAX_POP, MIN_GEOLOGY_STEP_YR
 from .birth import T_DISK, birth_steps
 from .config import SimConfig
 from .film import FIELDS, SCALARS
@@ -50,7 +51,10 @@ from .film import FIELDS, SCALARS
 FPS = 12.0                    # images visées par seconde de lecture
 AVANCE_S = 0.5                # avance maximale du calcul sur la lecture [s de lecture]
 WATCH_RELEASE = 2.0           # le suivi au ralenti cesse quand le pas voulu dépasse 2 × le plus court pas géologique
-SNAPSHOT_EVERY_S = 0.5        # un cliché de l'état en mémoire toutes les 0,5 s de calcul au plus
+WATCH_LAG_MAX = 2.0           # suivi au ralenti tant qu'il tient au moins la moitié de la vitesse de lecture
+PIPE = 1.25                   # marge : un pas dure à l'écran 1,25 fois son temps de calcul (calcul du suivant pendant
+                              # qu'on regarde celui-ci, sans attente)
+SNAPSHOT_EVERY_S = 1.0        # un cliché de l'état en mémoire toutes les secondes de calcul au plus
 REWIND_S = 1.0                # on revient en arrière si l'avance déjà calculée durerait plus de 1 s à regarder
 BIRTH_MAX_STEP_MYR = 0.5      # pas naturel le plus long de la naissance
 MEMOIRE_IMAGES = 150e6        # octets d'images gardées en mémoire (au-delà, les plus anciennes s'éclaircissent)
@@ -92,7 +96,10 @@ class Pacer:
     def __init__(self, ctrl, q):
         self.ctrl, self.q = ctrl, q
         self.cost = 0.05          # durée de calcul d'un pas [s] (moyenne glissante)
+        self.cost_geo = 0.05      # … d'un pas géologique
+        self.cost_watch = None    # … d'un pas du suivi au ralenti (inconnue avant le premier)
         self.sent_t = -1e18       # temps de la dernière image envoyée à la page
+        self.sent_prev = -1e18    # temps de l'image d'avant : début du dernier pas envoyé
         self.speed_ahead = None   # naissance : vitesse à laquelle l'avance a été calculée (retour en arrière)
         self._t_resume = time.time()
         self._last_state = 0.0
@@ -114,26 +121,47 @@ class Pacer:
             t = max(t, min(ext, self.sent_t))
         return t
 
-    def step_myr(self, natural_myr, minimum_myr=0.0):
-        """Pas voulu : vitesse / FPS, ou plus long si le calcul ne suit pas ; borné par le pas naturel."""
-        want = self.speed_myr * max(1.0 / FPS, self.cost)
+    def step_myr(self, natural_myr, minimum_myr=0.0, cost=None):
+        """Pas voulu : vitesse / FPS, ou plus long si le calcul ne suit pas (le pas dure alors à l'écran ``PIPE``
+        fois son temps de calcul) ; borné par le pas naturel."""
+        c = self.cost if cost is None else cost
+        want = self.speed_myr * max(1.0 / FPS, PIPE * c)
         return float(np.clip(want, minimum_myr, natural_myr))
 
-    def measure(self):
-        """Durée de calcul du pas qui vient de se faire (hors attente)."""
-        dt = time.time() - self._t_resume
-        self.cost = 0.8 * self.cost + 0.2 * min(dt, 30.0)
+    def measure(self, kind=None):
+        """Durée de calcul du pas qui vient de se faire, hors attente (pas, image, cliché) ; ``kind`` : « geo »
+        (pas géologique) ou « watch » (pas du suivi au ralenti) pour tenir leurs coûts à part : un pas géologique
+        avec la vie coûte des secondes, un pas suivi une fraction de seconde."""
+        dt = min(time.time() - self._t_resume, 30.0)
+
+        def ema(old):
+            # un pas plus long est pris aussitôt (sinon la lecture attend), un plus court ne compte que peu à peu
+            return dt if (old is None or dt > old) else 0.8 * old + 0.2 * dt
+        self.cost = ema(self.cost)
+        if kind == "geo":
+            self.cost_geo = ema(self.cost_geo)
+        elif kind == "watch":
+            self.cost_watch = ema(self.cost_watch)
+
+    def sent(self, times):
+        """Note les instants des images envoyées (dernière et avant-dernière)."""
+        ts = sorted(set([self.sent_t, self.sent_prev] + [float(x) for x in times]))
+        self.sent_t = ts[-1]
+        self.sent_prev = ts[-2] if len(ts) > 1 else -1e18
 
     def wait(self, t_myr) -> bool:
-        """Attend que la lecture ne soit plus qu'à ``AVANCE_S`` secondes derrière la dernière image envoyée ;
-        vrai = arrêter. (L'avance se mesure sur les images envoyées, que la lecture peut toujours atteindre : le
-        calcul ne peut pas attendre une lecture qui l'attendrait.)"""
+        """Attend avant de calculer le pas suivant ; vrai = arrêter. On calcule dès que la lecture n'est plus qu'à
+        ``AVANCE_S`` secondes de la dernière image envoyée, **ou** dès qu'elle a commencé le dernier pas envoyé :
+        le pas suivant se calcule pendant qu'on regarde celui-ci, quelle que soit sa durée à l'écran. (L'avance se
+        mesure sur les images envoyées, que la lecture peut toujours atteindre : le calcul ne peut pas attendre
+        une lecture qui l'attendrait.)"""
         c = self.ctrl
         while True:
             if c["stop"].value:
                 return True
-            ahead_s = (min(t_myr, self.sent_t) - self.view()) / self.speed_myr
-            if ahead_s <= AVANCE_S:
+            view = self.view()
+            ahead_s = (min(t_myr, self.sent_t) - view) / self.speed_myr
+            if ahead_s <= AVANCE_S or view >= self.sent_prev - 1e-12:
                 break
             if self.speed_ahead is not None and self.speed_myr < 0.5 * self.speed_ahead:
                 break                         # net ralentissement : l'appelant recalcule l'avance plus finement
@@ -171,7 +199,7 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
     def send_frames(frames):
         if not frames:
             return
-        pace.sent_t = max(pace.sent_t, max(float(f["t"]) for f in frames))
+        pace.sent([f["t"] for f in frames])
         q.put(("images", frames))
         kept.extend(frames)
         kept[:] = thin(kept, MEMOIRE_IMAGES)
@@ -238,7 +266,8 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
                 kept[:] = [f for f in kept if f["t"] <= t_view]
                 for key in [k for k in sent_keys if k[0] > t_view]:
                     sent_keys.discard(key)
-                pace.sent_t = max((f["t"] for f in kept), default=-1e18)
+                pace.sent_t = pace.sent_prev = -1e18
+                pace.sent([f["t"] for f in kept[-2:]])
                 gen = birth_steps(sim.acc, sim.bulk, sim.star, sim.t_acc)
                 b = next(gen)
                 try:
@@ -291,6 +320,7 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
     last = [-1e9]
     snaps: list = []                                     # clichés de l'état en mémoire : (temps, octets)
     snap_wall = [0.0]
+    last_sig: list = [None]                              # (épisode ou « geo », pas faits) au dernier appel du crochet
     rewind: list = [None]                                # cliché où revenir (net ralentissement)
     pace.speed_ahead = None
 
@@ -298,26 +328,43 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
         ep = s.episode
         in_ep = ep is not None
         watching = getattr(s, "watch_yr", None) is not None
-        if not in_ep or watching:
-            pace.measure()
         f = s.frame_now()
         spacing = pace.speed_myr / FPS
-        if f is not None and (f["t"] - last[0] >= 0.999 * spacing or not in_ep) and f["t"] > last[0] + 1e-12:
+        # une image par pas géologique ; pendant un épisode, une par écart voulu, et toujours celle d'un grand impact
+        if f is not None and f["t"] > last[0] + 1e-12 and (f["t"] - last[0] >= 0.999 * spacing or not in_ep
+                                                            or f.get("flash", 0.0) > 0.5):
             last[0] = f["t"]
             send_frames([f])
         chron_events(s)
+        # ------------------------------------------------ coût du pas qui vient de se faire, selon son mode
+        sig = (id(ep), ep.step_count, ep.watch) if in_ep else ("geo", len(s.clock))
+        prev = last_sig[0]
+        kind = None
+        if prev is not None and prev[0] == sig[0] and sig[1] == prev[1] + 1:
+            kind = "geo" if not in_ep else ("watch" if ep.watch else "episode")
+        last_sig[0] = sig
+        if kind in ("geo", "watch"):
+            pace.measure(kind)
         t_view = pace.view()
-        # ------------------------------------------------ pas voulu par la lecture
-        want = pace.speed_myr * max(1.0 / FPS, pace.cost)
-        if t_view - t > want:
-            want = t_view - t                            # derrière la lecture : on la rejoint d'un seul pas
-        # sous le plus court pas géologique, la planète est suivie par le moteur des épisodes (realtime.py)
-        if want < MIN_GEOLOGY_STEP_MYR or (watching and want < WATCH_RELEASE * MIN_GEOLOGY_STEP_MYR):
-            s.watch_yr = want * 1e6
+        gap = max(t_view - t, 0.0)               # derrière la lecture : on la rejoint d'un seul pas
+        # ------------------------------------------------ pas géologique, ou suivi au ralenti
+        # Sous le plus court pas géologique, le moteur des épisodes suit la planète (realtime.py), tant qu'il tient
+        # au moins la moitié de la vitesse de lecture : avec la vie, son pas ne dépasse pas dix ans (régime des
+        # populations) ; au-delà, des pas géologiques plus longs tiennent la vitesse demandée.
+        v = pace.speed_myr
+        cw = pace.cost_watch
+        life = s.bio is not None and s.bio.alive
+        cap_myr = (DT_MAX_POP if life else MIN_GEOLOGY_STEP_YR) * 1e-6
+        rate_watch = cap_myr / cw if cw else float("inf")         # Ma suivis par seconde de calcul, au mieux
+        want_watch = max(pace.step_myr(1e9, 0.0, cost=cw or 0.0), gap)
+        want_geo = max(pace.step_myr(1e9, 0.0, cost=pace.cost_geo), gap)
+        limit = MIN_GEOLOGY_STEP_MYR * (WATCH_RELEASE if watching else 1.0)
+        if want_watch < limit and rate_watch >= v / WATCH_LAG_MAX:
+            s.watch_yr = want_watch * 1e6
         else:
             s.watch_yr = None
-        dt_e = float(np.clip(want, MIN_GEOLOGY_STEP_MYR, early))
-        dt_l = float(np.clip(want, MIN_GEOLOGY_STEP_MYR, late))
+        dt_e = float(np.clip(want_geo, MIN_GEOLOGY_STEP_MYR, early))
+        dt_l = float(np.clip(want_geo, MIN_GEOLOGY_STEP_MYR, late))
         s.cfg.dt_early_myr, s.cfg.dt_myr = dt_e, dt_l
         age = t - getattr(s, "t0", t)
         if in_ep:
@@ -371,7 +418,8 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
         for key in [k for k in sent_keys if k[0] > t_snap + 1e-12]:
             sent_keys.discard(key)
         n_ev[0] = len(sim.chron.events)
-        pace.sent_t = max((f["t"] for f in kept), default=-1e18)
+        pace.sent_t = pace.sent_prev = -1e18
+        pace.sent([f["t"] for f in kept[-2:]])
         last[0] = pace.sent_t
         del snaps[:]
         snaps.append((t_snap, blob))

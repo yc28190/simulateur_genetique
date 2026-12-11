@@ -220,6 +220,9 @@ python -m simulateur.appli                    # ouvre http://localhost:8765 (sim
 * **En direct.** La simulation avance au rythme de la lecture :
   * Son pas de temps suit la vitesse choisie. Il vaut une image tous les 1/12 de seconde de lecture, ou plus si
     le calcul ne suit pas. Il reste borné par le pas naturel du modèle.
+  * Le pas suivant se calcule pendant qu'on regarde le pas courant : un pas dure à l'écran 1,25 fois son temps
+    de calcul, et la lecture n'attend pas. Avec la vie, un pas géologique coûte plusieurs secondes : à
+    1 000 ans/s, on voit un pas de ~7 000 ans pendant que le suivant se calcule.
   * **Suivi au ralenti.** Sous 1 000 ans par pas, le climat calculé à l'équilibre annuel n'a plus de sens. La
     planète est alors suivie, avec ou sans vie, par le moteur des épisodes rapides : climat transitoire, avec
     la mémoire thermique de l'océan, saisons sous un an par pas, jusqu'à un jour par pas. La géologie est gelée
@@ -231,7 +234,10 @@ python -m simulateur.appli                    # ouvre http://localhost:8765 (sim
     regardé. Pendant la vie de la planète, il repart d'un cliché de l'état gardé en mémoire, juste avant
     l'instant regardé, et le rejoint d'un pas.
   * Les épisodes rapides (après un impact, à l'apparition de la vie…) gardent leur horloge, de quelques jours
-    à dix ans, raccourcie si la lecture le demande. On les voit mois après mois.
+    à dix ans, raccourcie si la lecture le demande. On les voit mois après mois. Celui qui suit un impact
+    meurtrier commence avec ses poussières : on voit l'hiver d'impact.
+  * Un grand impact fait un éclair. S'il vaporise l'océan, la planète se couvre de vapeur au-dessus d'un fond
+    marin à sec, puis la pluie rend l'océan en quelques milliers d'années.
   * Le bouton « arrêter et enregistrer » écrit le dossier (rapport, film, état) : on peut la relire, ou la
     reprendre en direct plus tard.
 * **Relecture** d'une simulation terminée, avec recalcul fin des passages vus au ralenti (ci-dessous).

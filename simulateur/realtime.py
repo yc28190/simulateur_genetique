@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .events import History
+from .vapeur import absorbed_flux
 
 SECONDS_PER_YEAR = 3.156e7
 MONTHS = ["mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
@@ -172,6 +173,11 @@ class Episode:
             self._wind_key = (round(h["cl"].hadley_deg, 1), round(p_dry, 2))
             self.cl = self._climate(p_dry, pr, transient=False)
         self.T_prev = self.cl.T_mean
+        # impact qui a déclenché l'épisode (il commence juste après) : son hiver d'impact (poussières et suies) est
+        # suivi pas à pas, comme celui d'un impact tiré pendant l'épisode
+        for imp in h.get("impacts") or []:
+            self.aerosol = min(self.aerosol + min(0.4, 0.5 * imp.kill_fraction), 0.6)
+            self._fine_until = 3.0
 
     # ---------------------------------------------------------------------- outils
     def _event(self, cat, msg, imp=2):
@@ -332,10 +338,13 @@ class Episode:
         # ----------------------------------------------------------------- impacts
         # Conséquences géologiques comme en régime géologique (bassin creusé dans la croûte, eau apportée,
         # océan vaporisé, planète pulvérisée) ; le relief affiché reste gelé jusqu'au rattrapage géologique.
-        imps = sim.impacts.step(t - sim.t_acc, dt_myr, sim.water * h["liquid_frac"])
+        ocean_kg = sim._ocean_liquid_kg(h["liquid_frac"])
+        imps = sim.impacts.step(t - sim.t_acc, dt_myr, ocean_kg)
         for imp in imps:
             sim.impacts.apply_crater(sim.tec, imp)
             sim.water += imp.water_delivered_kg
+            if imp.diameter_km >= 40.0 or imp.kill_fraction > 0.2 or imp.ocean_vaporized > 0.05:
+                sim._flash_t = t
             if imp.disruptive:
                 sim.fate = (f"Un impacteur de {imp.diameter_km:.0f} km pulvérise {sim.planet_name} : l'énergie "
                             f"dépasse l'énergie de liaison gravitationnelle de la planète.")
@@ -350,6 +359,9 @@ class Episode:
                                   f"suies plongent la surface dans l'obscurité.", 1)
             if imp.ocean_vaporized > 0.9:
                 sim.prebio.reactors = []
+            if imp.ocean_vaporized > 0.0 and h["ocean_mask"].any():
+                sim._impact_steam(t, imp, ocean_kg)
+                ocean_kg = sim._ocean_liquid_kg(h["liquid_frac"])
             if bio is not None and bio.alive:
                 if imp.ocean_vaporized > 0.9 and h["ocean_mask"].any():
                     bio.sterilize(t)
@@ -365,7 +377,17 @@ class Episode:
         # ------------------------------------------------------------------ climat
         pr = sim.atm.pressures()
         p_dry = max(sum(pr.values()), 1e-6)
-        cl = self._climate(p_dry, pr, transient=True)
+        steam = getattr(sim, "steam", None)
+        if steam is not None and abs(steam.t_start - t) > 1e-12:
+            # vapeur d'un impact précédent : elle rayonne et retombe en pluie pendant le pas ; la surface est la
+            # sienne tant qu'elle dure (une vapeur née à la fin de ce pas n'a pas encore évolué)
+            steam.advance(dt * SECONDS_PER_YEAR, absorbed_flux(h["S"]), pr["CO2"] * 1e5)
+            if steam.done:
+                sim._end_steam(t)
+        if getattr(sim, "steam", None) is not None:
+            cl = sim._steam_climate(self.cl)
+        else:
+            cl = self._climate(p_dry, pr, transient=True)
         self.cl = cl
         has_ocean = bool(h["ocean_mask"].any() and cl.liquid_fraction > 0.02 and cl.T_mean < 640.0)
         key = (round(cl.hadley_deg, 1), round(p_dry, 2))

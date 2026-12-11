@@ -28,6 +28,7 @@ import pickle
 import signal
 import threading
 import time
+import dataclasses
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -37,8 +38,8 @@ from .atmosphere import W_LAND_EARTH, Atmosphere
 from .biosphere import BioEnv, Biosphere
 from .climate import Climate
 from .config import RandomStreams, SimConfig
-from .constants import (AU, EARTH_OCEAN_MASS, L_SUN, M_EARTH, M_SUN, R_EARTH, R_SUN, RHO_SEAWATER,
-                        MYR, SIGMA_SB)
+from .constants import (AU, CP_WATER, EARTH_OCEAN_MASS, L_SUN, L_VAP, M_EARTH, M_SUN, R_EARTH, R_SUN,
+                        RHO_SEAWATER, MYR, SIGMA_SB, YEAR)
 from .events import Chronicle, History, format_time
 from .formation import form_planet
 from .birth import T_DISK, simulate_birth
@@ -49,9 +50,10 @@ from .interior import REGIME_NAMES, Interior
 from .names import NameGenerator
 from .ocean import OceanCirculation, solve_sea_level
 from .prebiotic import SITE_NAMES, PrebioticWorld
-from .realtime import N_INDIVIDUAL_REGIME, WATCH_CAUSE, Episode, format_step, format_year
+from .realtime import MIN_GEOLOGY_STEP_YR, N_INDIVIDUAL_REGIME, WATCH_CAUSE, Episode, format_step, format_year
 from .star import PHASE_NAMES, Star
 from .tectonics import Tectonics
+from .vapeur import MIN_STEAM_PA, ImpactSteam, absorbed_flux
 from .volcanism import EARTH_NEW_CRUST_AREA, Volcanism
 
 EARTH_CONT_VOL = 7.0e15     # aire × épaisseur de la croûte continentale terrestre [m²·km]
@@ -153,6 +155,8 @@ class Simulation:
         self._watch_carry = None        # suivi en cours entre deux tranches (résumé, années, aérosols)
         self._geo_owed_myr = 0.0        # durée des épisodes que la géologie doit encore rattraper [Ma]
         self._c_mantle_pending = 0.0    # carbone des carbonates subduits, à rendre au manteau [mol]
+        self.steam = None               # atmosphère de vapeur laissée par un impact (vapeur.py)
+        self._flash_t = None            # instant du dernier grand impact (éclair dans les images)
         self._paused = False
         self._finished = False
         self._runtime = 0.0
@@ -444,6 +448,12 @@ class Simulation:
                 t_ms_end = star.t_zams + star.t_ms * 0.97
                 if t < t_ms_end:
                     dt = min(dt, max(t_ms_end - t, cfg.dt_myr))
+            steam = getattr(self, "steam", None)
+            if steam is not None:
+                # la pluie qui rend l'océan dure quelques milliers d'années : on la suit par au moins quatre pas
+                S_now = s.luminosity * L_SUN / (4 * np.pi * (self.a_au * AU) ** 2)
+                rem = steam.remaining_s(absorbed_flux(S_now), self.atm.pressures()["CO2"] * 1e5) / MYR
+                dt = min(dt, max(rem / 4.0, MIN_GEOLOGY_STEP_YR * 1e-6))
             if t + dt > cfg.max_time_myr:
                 dt = cfg.max_time_myr - t
             if catch_up:
@@ -566,11 +576,19 @@ class Simulation:
 
             # ----------------------------------------------------------------- impacts
             stress = []
+            # la vapeur d'un impact précédent rayonne et retombe en pluie pendant le pas
+            if getattr(self, "steam", None) is not None and dt > 0:
+                self.steam.advance(dt * MYR, absorbed_flux(S), self.atm.pressures()["CO2"] * 1e5)
+                if self.steam.done:
+                    self._end_steam(t_new)
+            ocean_kg = self._ocean_liquid_kg(liquid_frac)
             # (un rattrapage ne tire pas d'impacts : le suivi pas à pas les a déjà tirés)
-            imps = [] if catch_up else self.impacts.step(t_new - self.t_acc, dt, self.water * liquid_frac)
+            imps = [] if catch_up else self.impacts.step(t_new - self.t_acc, dt, ocean_kg)
             for imp in imps:
                 self.impacts.apply_crater(self.tec, imp)
                 self.water += imp.water_delivered_kg
+                if imp.diameter_km >= 40.0 or imp.kill_fraction > 0.2 or imp.ocean_vaporized > 0.05:
+                    self._flash_t = t_new
                 if imp.disruptive:
                     self.fate = (f"Un impacteur de {imp.diameter_km:.0f} km pulvérise {self.planet_name} : "
                                  f"l'énergie dépasse l'énergie de liaison gravitationnelle de la planète.")
@@ -606,6 +624,9 @@ class Simulation:
                                                                f"{n} espèce(s) disparaissent.", 2 if n >= 5 else 3)
                 if imp.ocean_vaporized > 0.9:
                     self.prebio.reactors = []
+                if has_ocean and imp.ocean_vaporized > 0.0:
+                    self._impact_steam(t_new, imp, ocean_kg)
+                    ocean_kg = self._ocean_liquid_kg(liquid_frac)
             if self.destroyed:
                 t = t_new
                 break
@@ -615,7 +636,7 @@ class Simulation:
 
             # ------------------------------------------------------------ niveau marin
             elevation = self.tec.elevation(t_new)
-            V_liq = self.water * liquid_frac / RHO_SEAWATER
+            V_liq = self._ocean_liquid_kg(liquid_frac) / RHO_SEAWATER       # sans la vapeur d'un impact
             ice_vol = 0.0
             if cl is not None:
                 ice_vol = float((cl.snow * (~ocean_mask) * self.area2d).sum() * 1500.0)
@@ -671,7 +692,15 @@ class Simulation:
             currents = (ocs.u, ocs.v) if (ocs is not None and ocean_mask.any()) else None
             # eau passée presque entièrement en vapeur : l'air est humide partout, même sans mer
             humid_everywhere = p_w_max > 1.0 and liquid_frac < 0.5
-            if not catch_up:        # rattrapage : le climat est celui, transitoire, que le suivi a laissé
+            # Vapeur d'impact : la surface est la sienne (chaude, fond des mers à sec). Une vapeur née à la fin de ce
+            # pas n'agit que sur l'état d'arrivée (image, niveau de la mer) : pendant le pas, il n'y en avait pas.
+            steam_now = getattr(self, "steam", None)
+            fresh_steam = steam_now is not None and abs(steam_now.t_start - t_new) < 1e-12
+            if catch_up:
+                pass                # rattrapage : le climat est celui, transitoire, que le suivi a laissé
+            elif steam_now is not None and not fresh_steam and cl is not None:
+                cl = self._steam_climate(cl)
+            else:
                 cl = self.climate.solve(S=S, obliquity=self.obliquity, ecc=self.ecc, rotation_period_h=self.rotation_h,
                                         elevation=elevation, sea_level=sea, ocean=ocean_mask,
                                         vegetation=veg if veg is not None else np.zeros(g.shape),
@@ -679,6 +708,9 @@ class Simulation:
                                         water_factor=water_factor, currents=currents,
                                         dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
                                         max_iter=cfg.climate_iterations)
+            cl_step = cl                        # climat qu'ont connu, pendant le pas, l'atmosphère, la chimie et la vie
+            if fresh_steam and not catch_up:
+                cl = self._steam_climate(cl)
             liquid_frac = cl.liquid_fraction if p_w_max > 0 else 0.0
             T_surf = cl.T_mean
             had_ocean = has_ocean
@@ -701,12 +733,16 @@ class Simulation:
             spreading_rel = trep.new_crust_area / max(dts, 1e-9) / EARTH_NEW_CRUST_AREA
             relief = np.clip(elevation - sea, 0.0, None)
             if not catch_up:        # rattrapage : l'atmosphère a déjà été suivie pas à pas
-                arep = self.atm.step(dt, volc=vrep, climate=cl, land_mask=land, cell_area=self.area2d, relief=relief,
-                                     ocean_volume=V_liq if has_ocean else 0.0, liquid_water=has_ocean,
+                ocean_step = had_ocean if fresh_steam else has_ocean
+                V_step = self.water * liquid_frac / RHO_SEAWATER if fresh_steam else V_liq
+                arep = self.atm.step(dt, volc=vrep, climate=cl_step, land_mask=land, cell_area=self.area2d,
+                                     relief=relief, ocean_volume=V_step if ocean_step else 0.0, liquid_water=ocean_step,
                                      spreading_rel=spreading_rel, bio=bio_fluxes or {}, xuv_flux=xuv,
                                      field_strength=ist.field_strength, T_eq=T_eq, regime=regime)
                 self._c_mantle_pending += arep.carbon_to_mantle
                 self.water = max(self.water - arep.water_lost_kg, 0.0)
+                if getattr(self, "steam", None) is not None and not fresh_steam:
+                    self.steam.W = max(self.steam.W - arep.water_lost_kg, 0.0)
                 if T_eq > 700.0:
                     self.water *= float(np.exp(-dt / (10.0 * (1000.0 / T_eq) ** 6)))
 
@@ -721,8 +757,8 @@ class Simulation:
             if not catch_up and not life_exists and has_ocean and (self.bio is None or self.bio.extinct_time is None
                                                                    or t_new - self.bio.extinct_time > 0):
                 subaerial = sorted({v.cell for v in vrep.volcanoes if not v.submarine})
-                ev, notes = self.prebio.step(t_new, dt, vents=vrep.vents, ocean=ocean_mask, land=land, T=cl.T,
-                                             precip=cl.precip, volcano_cells_subaerial=subaerial, coast=coast_all,
+                ev, notes = self.prebio.step(t_new, dt, vents=vrep.vents, ocean=ocean_mask, land=land, T=cl_step.T,
+                                             precip=cl_step.precip, volcano_cells_subaerial=subaerial, coast=coast_all,
                                              reductant=reductant, f_o2=arep.f_o2, uv=arep.uv_surface,
                                              liquid_water=has_ocean)
                 for n in notes:
@@ -747,7 +783,7 @@ class Simulation:
                     hint.append("changement climatique brutal")
                 if cl.T_mean > 330.0:
                     hint.append("chaleur extrême")
-                env = self._bio_env(cl, ocean_mask if has_ocean else np.zeros(g.shape, bool), vrep, ocs,
+                env = self._bio_env(cl_step, ocean_mask if has_ocean else np.zeros(g.shape, bool), vrep, ocs,
                                     coast_oc, arep, reductant)
                 # régime stable : écologie à l'équilibre, mutations fixées à leur taux théorique
                 brep = self.bio.step_stable(t_new, dt * 1e6, env, self.area2d.ravel(),
@@ -804,7 +840,11 @@ class Simulation:
                      ocs=ocs, arep=arep, reductant=reductant, coast_oc=coast_oc,
                      dist_ocean=np.zeros(g.shape) if humid_everywhere else dist_ocean,
                      p_w_max=p_w_max, water_factor=water_factor, liquid_frac=liquid_frac,
-                     spreading_rel=spreading_rel, bio_fluxes=bio_fluxes)
+                     spreading_rel=spreading_rel, bio_fluxes=bio_fluxes,
+                     # l'impact qui déclenche l'épisode le précède immédiatement : son hiver est suivi (les autres
+                     # impacts du pas sont tombés n'importe quand dans le pas, leur hiver de quelques années est fini)
+                     impacts=[pending_impact] if (pending_impact is not None and start_cause is not None
+                                                  and start_cause.startswith("impact")) else [])
             self._h_last = h
             if start_cause is not None and self.bio is not None and self.bio.alive and has_ocean:
                 self._start_episode(h, start_cause)
@@ -919,6 +959,62 @@ class Simulation:
         self._add(ep.t_myr, "horloge", f"Fin de l'épisode {sm.index} après {sm.years:.1f} ans ({sm.end_reason}) : "
                                        f"{sm.steps} pas, de {format_step(sm.dt_min)} à {format_step(sm.dt_max)}. "
                                        f"Le temps accélère de nouveau.", 2)
+
+    # ============================================================ vapeur d'impact
+    def _ocean_liquid_kg(self, liquid_frac):
+        """Eau liquide en surface [kg] : l'eau de surface, moins la vapeur du climat et celle d'un impact."""
+        st = getattr(self, "steam", None)
+        return max(self.water * float(liquid_frac) - (st.W if st is not None else 0.0), 0.0)
+
+    def _impact_steam(self, t, imp, ocean_kg):
+        """Un impact vaporise une part de l'océan : au-delà de ~1 bar, une atmosphère de vapeur se forme
+        (``vapeur.py``) ; l'énergie de l'impact au-delà de celle qui a vaporisé l'eau la chauffe."""
+        W = float(imp.ocean_vaporized) * float(ocean_kg)
+        if W * self.g / self.A < MIN_STEAM_PA:
+            return
+        excess = 0.0
+        if imp.ocean_vaporized >= 0.999:
+            excess = max(0.3 * imp.energy - max(ocean_kg, 1.0) * (L_VAP + CP_WATER * 80.0), 0.0)
+        new = getattr(self, "steam", None) is None
+        if new:
+            self.steam = ImpactSteam(0.0, 0.0, self.A, self.g, t)
+            # état du modèle de climat juste avant l'impact : il le reprendra à la fin de la pluie (sans cela, le
+            # climat calculé sur un fond de mer à sec, froid, ferait basculer la planète dans la glace au retour
+            # de l'océan, qui revient chaud)
+            c = self.climate
+            self.steam.climate_before = (None if c.T0 is None else c.T0.copy(),
+                                         None if getattr(c, "T_run", None) is None else c.T_run.copy())
+        self.steam.add(W, excess)
+        if new:
+            dry = "le fond des océans est à sec" if imp.ocean_vaporized >= 0.999 else \
+                f"{imp.ocean_vaporized*100:.0f} % de l'océan est parti en vapeur"
+            self._add(t, "océan", f"Une atmosphère de vapeur de {self.steam.p_bar:.0f} bar enveloppe la planète : "
+                                  f"{dry}, la surface est à {self.steam.T - 273.15:.0f} °C. La vapeur rayonne "
+                                  f"vers l'espace et retombera en pluie.", 1 if self.steam.p_bar > 10 else 2)
+
+    def _end_steam(self, t):
+        st = self.steam
+        self.steam = None
+        before = getattr(st, "climate_before", None)
+        if before is not None and before[0] is not None:
+            self.climate.T0 = before[0].copy()
+            self.climate.T_run = None if before[1] is None else before[1].copy()
+        years = (t - st.t_start) * 1e6
+        self._add(t, "océan", f"La vapeur de l'impact s'est condensée : après {years:,.0f} ans de pluie, l'océan est "
+                              f"revenu.".replace(",", " "), 2)
+
+    def _steam_climate(self, cl):
+        """Climat pendant la phase de vapeur : surface à la température de la vapeur, ni glace ni neige ; il pleut
+        tant que la vapeur se condense. Le reste (insolation, circulation) est celui du dernier climat calculé, et
+        l'état du modèle de climat n'est pas touché : à la fin de la phase, il reprend là où il en était."""
+        st = self.steam
+        g = self.grid
+        T = np.full(g.shape, float(st.T))
+        zeros = np.zeros(g.shape)
+        rain = getattr(st, "rain_kg_s", 0.0) * YEAR / (self.A * 1000.0) if st.raining else 0.0     # m/an
+        return dataclasses.replace(cl, T0=T, T=T.copy(), T_summer=T.copy(), T_winter=T.copy(), sea_ice=zeros,
+                                   snow=zeros.copy(), precip=np.full(g.shape, max(rain, 1e-6)),
+                                   T_mean=float(st.T), p_vapor=float(st.p_bar), runaway=False, ice_fraction=0.0)
 
     # ============================================================ suivi au ralenti
     def _start_watch(self, h):
@@ -1123,7 +1219,9 @@ class Simulation:
             self._add(t, "océan", f"Premiers océans : la vapeur d'eau se condense ; la mer couvre "
                                   f"{g.fraction(ocean_mask)*100:.0f} % de la surface (T = {cl.T_mean-273.15:.0f} °C).", 1)
         elif had_ocean and not has_ocean:
-            if cl.T_mean > 400:
+            if getattr(self, "steam", None) is not None:
+                why = "un impact les a vaporisés"
+            elif cl.T_mean > 400:
                 why = "ils se sont évaporés (emballement de l'effet de serre)"
             elif self.water < 0.01 * self.water0:
                 why = "l'eau a été perdue dans l'espace ou piégée dans le manteau"
@@ -1166,7 +1264,7 @@ class Simulation:
             F["molten"] = True
             self._add(t, "climat", f"La surface fond à nouveau : un océan de magma couvre la planète "
                                    f"(T = {cl.T_mean:.0f} K).", 1)
-        hot = has_ocean and cl.T_mean > 333.0
+        hot = has_ocean and cl.T_mean > 333.0 and getattr(self, "steam", None) is None
         if hot and not F.get("hot_ocean"):
             F["hot_ocean"] = True
             # chaleur due au CO2 (jeune planète, volcanisme) ou à l'étoile qui brille davantage
@@ -1332,7 +1430,14 @@ class Simulation:
         ep = self.episode
         if ep is not None and getattr(ep, "cl", None) is not None:
             h = ep.h
-            return self._frame_dict(ep.t_myr, h["elevation"], h["sea"], h["ocean_mask"], ep.cl)
+            sea, mask = h["sea"], h["ocean_mask"]
+            if getattr(self, "steam", None) is not None:
+                # vapeur d'impact pendant un épisode : la mer baisse de ce qui est parti en vapeur
+                V = self._ocean_liquid_kg(h["liquid_frac"]) / RHO_SEAWATER
+                sea = solve_sea_level(h["elevation"], self.area2d, V, 0.0) if V > 1e9 else \
+                    float(h["elevation"].min()) - 1.0
+                mask = h["elevation"] < sea
+            return self._frame_dict(ep.t_myr, h["elevation"], sea, mask, ep.cl)
         L = self._L
         if not L or L.get("cl") is None or L.get("elevation") is None:
             return None
@@ -1360,7 +1465,10 @@ class Simulation:
             "vegetation": u8(bio.vegetation.reshape(g.shape)) if alive else np.zeros(g.shape, np.uint8),
             # biomasse en échelle logarithmique : 0 → 10⁻⁶, 255 → 1 (unités internes)
             "biomass": u8((np.log10(np.maximum(bm, 1e-6)) + 6.0) / 6.0) if alive else np.zeros(g.shape, np.uint8),
-            "steam": 0.0, "flash": 0.0, **dict(zip(("teff", "s_rel"), self._star_light(t))),
+            # vapeur d'un impact (voile clair) ; éclair au pas d'un grand impact
+            "steam": float(self.steam.p_bar) if getattr(self, "steam", None) is not None else 0.0,
+            "flash": 1.0 if (getattr(self, "_flash_t", None) is not None and abs(t - self._flash_t) < 1e-9) else 0.0,
+            **dict(zip(("teff", "s_rel"), self._star_light(t))),
         }
 
     # ================================================================== résumé
