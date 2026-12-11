@@ -38,12 +38,14 @@ MAX_PARALLEL = 2               # calculs fins menés en même temps (un cœur ch
 def format_events(evs, t_min, t_max):
     """Événements pour la page : importance ≤ 2, hors horloge, avec titre et sous-titre pour les grands."""
     caps = captions(evs, t_min, t_max, max_n=100_000)
-    title = {round(c["t"], 9): c for c in caps}
+    # un titre appartient à son événement (date et message) : les événements d'un même pas de calcul ont la même
+    # date, et une clé par la seule date donnait à un astéroïde le titre d'un autre événement du même instant
+    title = {(round(c["t"], 9), c["msg"]): c for c in caps}
     out = []
     for e in evs:
         if e["importance"] > 2 or e["category"] == "horloge":
             continue
-        c = title.get(round(e["time"], 9))
+        c = title.get((round(e["time"], 9), e["message"]))
         out.append(dict(t=e["time"], cat=e["category"], msg=e["message"], imp=e["importance"],
                         zoom=e.get("zoom", False), titre=c["title"] if c else None,
                         sous_titre=c["sub"] if c else None))

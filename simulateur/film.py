@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -463,20 +464,22 @@ def captions(events, t_min, t_max, max_n=24):
                 or any(s in e["message"] for s in SKIP)):
             continue
         msg = e["message"]
-        title = next((tt for key, tt in TITLES if msg.lower().startswith(key.lower())), None)
+        # pendant un épisode rapide, le message commence par « [épisode 3, an 4, mai] » : on titre sur la suite
+        core = re.sub(r"^\[[^\]]*\]\s*", "", msg)
+        title = next((tt for key, tt in TITLES if core.lower().startswith(key.lower())), None)
         if title is None:                    # titre par défaut : la première proposition, coupée à un mot
-            title = msg.split(" :")[0].split(" (")[0].split(". ")[0].upper()
+            title = core.split(" :")[0].split(" (")[0].split(". ")[0].upper()
             if len(title) > 36:
                 title = title[:36].rsplit(" ", 1)[0] + "…"
         if sum(1 for c in out if c["title"] == title) >= REPEAT.get(title, 1):
             continue
-        sub = msg.split(" : ", 1)[1] if " : " in msg else msg
+        sub = core.split(" : ", 1)[1] if " : " in core else core
         sub = sub.split(" ; ")[0].split(". ")[0]
         if len(sub) > 78:
             sub = sub[:76].rsplit(" ", 1)[0] + "…"
         if out and out[-1]["title"] == title and e["time"] - out[-1]["t"] < 30:
             continue
-        out.append({"t": e["time"], "title": title, "sub": sub})
+        out.append({"t": e["time"], "title": title, "sub": sub, "msg": msg})
     return out[:max_n]
 
 

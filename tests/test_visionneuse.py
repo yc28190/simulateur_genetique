@@ -166,3 +166,21 @@ def test_chimie_prebiotique_independante_du_pas():
     gros = PrebioticWorld(g, np.random.default_rng(1), 2, 4)
     gros.step(11.0, 1.0, **kw)
     assert fin.total_reactor_time == gros.total_reactor_time > 0
+
+
+def test_chaque_titre_appartient_a_son_evenement():
+    """Les événements d'un même pas de calcul ont la même date : un astéroïde tombé au même instant que
+    l'allumage de l'étoile ne doit pas reprendre son titre (défaut signalé dans la visionneuse)."""
+    from simulateur.visionneuse import format_events
+    t = 40.0
+    evs = [dict(time=t, category="étoile", importance=1,
+                message="L'étoile atteint la séquence principale : la fusion de l'hydrogène s'allume."),
+           dict(time=t, category="impact", importance=2,
+                message="Un astéroïde de 42 km percute la planète (cratère de 239 km, 2.0e+25 J)."),
+           dict(time=t + 1.0, category="vie", importance=1,
+                message="[épisode 3, an 4, mai] Nouveau métabolisme — fermentation : une lignée apparaît.")]
+    out = format_events(evs, 0.0, 100.0)
+    titres = {e["msg"][:12]: e["titre"] for e in out}
+    assert titres["L'étoile att"] == "L'ÉTOILE S'ALLUME"
+    assert titres["Un astéroïde"] is None
+    assert titres["[épisode 3, "] == "NOUVEAU MÉTABOLISME"

@@ -165,6 +165,10 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
       de l'embryon changent.
     * Limite qui demeure : entre deux impacts, un océan « installé » garde la température qu'il avait à
       l'installation (le climat n'est pas recalculé avant la boucle principale).
+    * Autre défaut signalé : un astéroïde affichait de nouveau le grand titre précédent (« L'ÉTOILE
+      S'ALLUME »). Les titres étaient rattachés aux événements par leur seule date, que partagent tous les
+      événements d'un même pas. Ils le sont maintenant par date et message. Les événements d'épisode
+      (« [épisode 3, an 4, mai] … ») sont titrés sur leur contenu.
 
 Demandes successives de l'utilisateur (résumées) :
 
