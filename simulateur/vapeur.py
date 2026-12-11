@@ -23,6 +23,9 @@ ALBEDO_STEAM = 0.3          # albédo d'une atmosphère de vapeur (nuages, diffu
 MIN_STEAM_PA = 1.0e5        # en dessous de ~1 bar, la vapeur ne domine pas : le climat ordinaire suffit
 T_MAX_STEAM = 1300.0        # au-delà, la surface fondrait (non modélisé hors de la naissance) [K]
 DONE_FRACTION = 0.02        # la phase s'achève quand il reste moins de 2 % de la vapeur
+# Vaporiser la zone éclairée de l'océan (~200 m d'eau, 2 × 10⁵ kg/m²) stérilise sa surface (Sleep et al. 1989) ;
+# en dessous, la vie des eaux plus profondes survit à une courte phase de vapeur (quelques années à un siècle)
+PHOTIC_KG_M2 = 2.0e5
 
 
 def absorbed_flux(S):
@@ -43,6 +46,7 @@ class ImpactSteam:
         self.done = False
         self.raining = False
         self.rain_kg_s = 0.0            # pluie pendant le dernier sous-pas [kg/s]
+        self.elapsed_s = 0.0            # durée de la phase jusqu'ici [s]
 
     # ------------------------------------------------------------------ état
     def p_w(self):
@@ -52,6 +56,11 @@ class ImpactSteam:
     @property
     def p_bar(self):
         return self.p_w() / 1e5
+
+    @property
+    def sterilizing(self):
+        """Assez de vapeur pour avoir vaporisé la zone éclairée de l'océan : la surface est stérilisée."""
+        return self.W0 / self.A >= PHOTIC_KG_M2
 
     def heat_capacity(self):
         """Capacité thermique de la vapeur et de la croûte qui suit la surface [J/(m² K)]."""
@@ -69,6 +78,11 @@ class ImpactSteam:
         self.done = False
 
     # ------------------------------------------------------------------ évolution
+    def condensable(self, asr, p_c_pa=0.0):
+        """La vapeur émet plus qu'elle n'absorbe : elle peut se refroidir et retomber en pluie. Sinon (quelques bar
+        seulement, ou étoile trop brillante), elle est déjà à l'équilibre avec le climat ordinaire, qui la garde."""
+        return olr(self.T, self.p_w(), self.g, p_c_pa) - asr > 0.0
+
     def remaining_s(self, asr, p_c_pa=0.0):
         """Durée restante estimée de la phase [s] : refroidissement jusqu'à la saturation, puis pluie."""
         p = self.p_w()
@@ -115,6 +129,7 @@ class ImpactSteam:
                 self.done = True
                 break
             self.T = t_saturation(self.p_w())
+        self.elapsed_s += float(dt_s) - max(left, 0.0)
         if self.done:
             cond += self.W
             self.W = 0.0

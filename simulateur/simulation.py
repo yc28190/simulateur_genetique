@@ -625,7 +625,7 @@ class Simulation:
                 if imp.ocean_vaporized > 0.9:
                     self.prebio.reactors = []
                 if has_ocean and imp.ocean_vaporized > 0.0:
-                    self._impact_steam(t_new, imp, ocean_kg)
+                    self._impact_steam(t_new, imp, ocean_kg, S)
                     ocean_kg = self._ocean_liquid_kg(liquid_frac)
             if self.destroyed:
                 t = t_new
@@ -770,8 +770,12 @@ class Simulation:
 
             # ---------------------------------------------------------------- biosphère
             brep = None
+            # pendant la phase de vapeur, la vie de surface est suspendue (stérilisée, elle n'est pas recolonisée)
+            steam_block = getattr(self, "steam", None) is not None and not fresh_steam
             if catch_up:
                 pass                # la vie a déjà été suivie pas à pas
+            elif steam_block:
+                bio_fluxes = self._relax_fluxes(bio_fluxes, {}, dt)
             elif (self.bio is not None and (self.bio.alive or self.bio.refuge is not None)
                     and start_cause != "apparition de la vie"):
                 hint = list(dict.fromkeys(stress))
@@ -966,9 +970,11 @@ class Simulation:
         st = getattr(self, "steam", None)
         return max(self.water * float(liquid_frac) - (st.W if st is not None else 0.0), 0.0)
 
-    def _impact_steam(self, t, imp, ocean_kg):
+    def _impact_steam(self, t, imp, ocean_kg, S):
         """Un impact vaporise une part de l'océan : au-delà de ~1 bar, une atmosphère de vapeur se forme
-        (``vapeur.py``) ; l'énergie de l'impact au-delà de celle qui a vaporisé l'eau la chauffe."""
+        (``vapeur.py``) ; l'énergie de l'impact au-delà de celle qui a vaporisé l'eau la chauffe. Une vapeur qui
+        n'émet pas assez pour se condenser seule (quelques bar) reste à l'équilibre avec le climat ordinaire : pas
+        de phase de vapeur à part."""
         W = float(imp.ocean_vaporized) * float(ocean_kg)
         if W * self.g / self.A < MIN_STEAM_PA:
             return
@@ -977,6 +983,10 @@ class Simulation:
             excess = max(0.3 * imp.energy - max(ocean_kg, 1.0) * (L_VAP + CP_WATER * 80.0), 0.0)
         new = getattr(self, "steam", None) is None
         if new:
+            trial = ImpactSteam(0.0, 0.0, self.A, self.g, t)
+            trial.add(W, excess)
+            if not trial.condensable(absorbed_flux(S), self.atm.pressures()["CO2"] * 1e5):
+                return
             self.steam = ImpactSteam(0.0, 0.0, self.A, self.g, t)
             # état du modèle de climat juste avant l'impact : il le reprendra à la fin de la pluie (sans cela, le
             # climat calculé sur un fond de mer à sec, froid, ferait basculer la planète dans la glace au retour
@@ -985,9 +995,20 @@ class Simulation:
             self.steam.climate_before = (None if c.T0 is None else c.T0.copy(),
                                          None if getattr(c, "T_run", None) is None else c.T_run.copy())
         self.steam.add(W, excess)
+        # Vaporiser la zone éclairée de l'océan (~200 m d'eau) stérilise sa surface (Sleep et al. 1989) : seule une
+        # lignée des profondeurs peut survivre et recoloniser (Biosphere.sterilize). En dessous, la vie des eaux plus
+        # profondes survit ; elle est suspendue pendant la phase de vapeur (le modèle n'a pas de profondeur).
+        bio = self.bio
+        if self.steam.sterilizing and bio is not None and bio.B.shape[0] > 0:
+            bio.sterilize(t)
+            self._add(t, "extinction", "La vapeur de l'impact ébouillante la surface des océans : seule la vie des "
+                                       "profondeurs peut survivre." if bio.refuge is not None else
+                      "La vapeur de l'impact ébouillante la surface des océans : aucune lignée ne survit.", 1)
         if new:
+            frac = imp.ocean_vaporized * 100.0
             dry = "le fond des océans est à sec" if imp.ocean_vaporized >= 0.999 else \
-                f"{imp.ocean_vaporized*100:.0f} % de l'océan est parti en vapeur"
+                (f"{frac:.0f} % de l'océan est parti en vapeur" if frac >= 1.0 else
+                 f"{frac:.1f} % de l'océan est parti en vapeur".replace(".", ","))
             self._add(t, "océan", f"Une atmosphère de vapeur de {self.steam.p_bar:.0f} bar enveloppe la planète : "
                                   f"{dry}, la surface est à {self.steam.T - 273.15:.0f} °C. La vapeur rayonne "
                                   f"vers l'espace et retombera en pluie.", 1 if self.steam.p_bar > 10 else 2)
@@ -999,9 +1020,9 @@ class Simulation:
         if before is not None and before[0] is not None:
             self.climate.T0 = before[0].copy()
             self.climate.T_run = None if before[1] is None else before[1].copy()
-        years = (t - st.t_start) * 1e6
-        self._add(t, "océan", f"La vapeur de l'impact s'est condensée : après {years:,.0f} ans de pluie, l'océan est "
-                              f"revenu.".replace(",", " "), 2)
+        years = st.elapsed_s / YEAR
+        dur = f"{years:,.0f} ans".replace(",", " ") if years >= 1.0 else f"{years * 12:.0f} mois"
+        self._add(t, "océan", f"La vapeur de l'impact s'est condensée : après {dur}, l'océan est revenu.", 2)
 
     def _steam_climate(self, cl):
         """Climat pendant la phase de vapeur : surface à la température de la vapeur, ni glace ni neige ; il pleut

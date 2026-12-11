@@ -531,6 +531,16 @@ impact (Sleep et al. 1989) :
   reste revient à l'océan et le modèle de climat reprend, comme à la fin de la naissance. Une planète proche
   du seuil d'emballement (OLR − ASR ≤ 0 pour la vapeur) rend donc sa vapeur aussitôt au climat ordinaire, qui
   décide seul de l'emballement.
+* **Vapeur trop faible.** Sous quelques bar, la vapeur n'émet pas assez pour se condenser seule : la limite de
+  Simpson-Nakajima ne vaut que si la vapeur domine (facteur p/(p + 1 bar)). Elle est alors à l'équilibre avec
+  le climat ordinaire, qui la garde : pas de phase de vapeur à part.
+* **La vie.**
+  * Vaporiser la zone éclairée de l'océan, ~200 m d'eau (2 × 10⁵ kg/m²), stérilise sa surface (Sleep et al.
+    1989). Seule une lignée chimiolithotrophe des profondeurs peut survivre, une fois sur deux, et recoloniser
+    après la pluie (`Biosphere.sterilize`).
+  * En dessous, la vie des eaux plus profondes survit. Le modèle, sans profondeur, la suspend pendant la phase
+    de vapeur, qui dure de quelques années à un siècle. Elle reprend ensuite telle quelle.
+  * Pendant la phase, la surface stérilisée n'est pas recolonisée.
 * **Pendant la phase.**
   * La surface est uniformément à la température de la vapeur, sans glace ni neige, sous un voile de vapeur
     (images).
@@ -1257,7 +1267,11 @@ chaque image (`film.npz` : `chem`, et `life` pour la première cellule).
   * Ni vapeur de roche ni fonte de la surface : la surface est plafonnée à 1 300 K. Pas de CO2 libéré par les
     carbonates chauffés.
   * À la fin de la pluie, le climat reprend l'état qu'il avait avant l'impact. L'océan chaud (~150 °C) ne
-    refroidit pas peu à peu.
+    refroidit pas peu à peu. Sans cette reprise, le climat calculé au pas de l'impact, sur un fond de mer à
+    sec, laissait un état froid, et le retour de l'océan faisait basculer la planète dans la glace (−35 °C au
+    lieu de +11 °C dans l'essai).
+  * Le modèle n'a pas de profondeur : sous le seuil de la zone éclairée, la vie est suspendue pendant la vapeur,
+    au lieu de survivre en profondeur et de mourir en surface.
   * Pendant le pas de l'impact, le climat sans vapeur est calculé avec le fond des mers déjà à sec.
   * Les seuils d'emballement de la vapeur (limite en g^0,2, albédo 0,3) et du modèle de climat (limite en g^0,12)
     diffèrent un peu, comme à la fin de la naissance.

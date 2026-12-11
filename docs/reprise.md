@@ -216,6 +216,11 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
     * **Océan vaporisé** : rien ne se passait, l'eau restait dans l'océan. Le nouveau module `vapeur.py` suit
       l'atmosphère de vapeur, avec la physique de la naissance. On voit le fond des mers à sec, puis la pluie
       pendant quelques milliers d'années.
+      * La surface est stérilisée, avec un refuge possible en profondeur, si la zone éclairée (~200 m) est
+        vaporisée. En dessous, la vie est suspendue pendant la vapeur.
+      * À la fin de la pluie, le climat reprend son état d'avant l'impact.
+      * Conséquence sur la graine d'essai 13 (`_petite`) : à 127 Ma, un impact de 120 km (13 bar de vapeur)
+        suspend la vie pendant la pluie ; elle reprend ensuite.
     * Les grands impacts font un éclair dans les images (frise et écran).
     * Tests : `tests/test_vapeur.py`.
     * Les simulations en ligne de commande changent un peu après le premier épisode : années rendues à la

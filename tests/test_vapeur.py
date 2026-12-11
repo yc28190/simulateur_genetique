@@ -58,7 +58,7 @@ def test_impact_qui_vaporise_l_ocean():
     sim = _planete_avec_ocean()
     water0 = sim.water
     w = sim.grid.weights
-    T_avant = float((np.asarray(sim.frame_now()["T"], float) * w).sum())
+    temoin = copy.deepcopy(sim)                                    # la même planète, sans l'impact
     once = [_impact(1.0)]
     real = sim.impacts.step
     sim.impacts.step = lambda t, dt, ocean: [once.pop()] if once else real(t, dt, ocean)
@@ -83,10 +83,17 @@ def test_impact_qui_vaporise_l_ocean():
     assert 500 < years < 50000 and len(times) >= 4                 # quelques milliers d'années, au moins 4 pas
     assert abs(sim.water - water0) < 0.02 * water0                 # (moins l'eau échappée dans l'espace)
     assert any("vapeur de l'impact s'est condensée" in e.message for e in sim.chron.events)
-    # l'océan revenu, le climat reprend son état d'avant l'impact (pas de bascule dans la glace)
+    # l'océan revenu, le climat reprend son cours : pas de bascule dans la glace (comparé à la planète témoin)
     sim.run()
     T_apres = float((np.asarray(sim.frame_now()["T"], float) * w).sum())
-    assert abs(T_apres - T_avant) < 6.0, (T_avant, T_apres)
+    T_temoin = []
+    temoin.cfg.max_steps = 1
+    while True:                                                    # trajectoire de la témoin sur le même intervalle
+        T_temoin.append(float((np.asarray(temoin.frame_now()["T"], float) * w).sum()))
+        if temoin._L["t"] >= sim._L["t"]:
+            break
+        temoin.run()
+    assert min(T_temoin) - 6.0 < T_apres < max(T_temoin) + 6.0, (T_temoin, T_apres)
 
 
 def test_hiver_d_impact_au_debut_du_suivi():

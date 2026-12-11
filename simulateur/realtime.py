@@ -208,7 +208,7 @@ class Episode:
     # ------------------------------------------------------------- choix du pas
     def _choose_step(self):
         bio = self.sim.bio
-        alive = bio is not None and bio.alive
+        alive = bio is not None and bio.alive and bio.B.shape[0] > 0     # (surface stérilisée : refuge seul)
         n_ind = float(bio.individuals(self.cell_area).sum()) if alive else 0.0
         if not alive:
             # suivi au ralenti sans vie : seul le climat transitoire (Euler implicite, stable à tout pas) avance
@@ -360,7 +360,7 @@ class Episode:
             if imp.ocean_vaporized > 0.9:
                 sim.prebio.reactors = []
             if imp.ocean_vaporized > 0.0 and h["ocean_mask"].any():
-                sim._impact_steam(t, imp, ocean_kg)
+                sim._impact_steam(t, imp, ocean_kg, h["S"])
                 ocean_kg = sim._ocean_liquid_kg(h["liquid_frac"])
             if bio is not None and bio.alive:
                 if imp.ocean_vaporized > 0.9 and h["ocean_mask"].any():
@@ -413,7 +413,7 @@ class Episode:
 
         # ------------------------------------------------------------------- vie
         brep = None
-        if bio is not None and bio.alive:
+        if bio is not None and bio.alive and getattr(sim, "steam", None) is None:   # suspendue sous la vapeur
             env = sim._bio_env(cl, h["ocean_mask"] if has_ocean else np.zeros(g.shape, bool), vrep, self.ocs,
                                h["coast_oc"], arep, h["reductant"])
             hint = []

@@ -74,13 +74,13 @@ def test_suivi_au_ralenti_sans_vie_saisons_et_rattrapage_geologique():
 def test_suivi_au_ralenti_avec_vie():
     """Avec la vie, le pas reste celui de la lecture (un mois), jamais plus long que la justesse ne le permet."""
     sim = Simulation(_petite(13, water_mass_fraction=6e-4, max_time_myr=130.0))
-    _jusqua(sim, 125.0)
-    if sim.episode is not None:                                # on attend la fin de l'épisode d'origine
-        sim.cfg.max_steps = 4000
-        while sim.episode is not None:
-            sim.cfg.max_steps = 50
-            sim.run()
-        sim.cfg.max_steps = None
+    # premier instant où la vie existe, hors épisode et hors vapeur d'impact
+    _jusqua(sim, 60.0)
+    sim.cfg.max_steps = 1
+    while not (sim.bio is not None and sim.bio.alive and sim.episode is None and sim.steam is None):
+        assert sim._L["t"] < 130.0 - 1e-6, "pas de vie installée avant 130 Ma"
+        sim.run()
+    sim.cfg.max_steps = None
     assert sim.bio is not None and sim.bio.alive
     n0 = sim.fine.n
     _pas(sim, 30, 1.0 / 12.0)
