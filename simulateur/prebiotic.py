@@ -362,6 +362,7 @@ class AbiogenesisEvent:
     sequences: list = field(default_factory=list)
     expression: float = 0.0     # part de la masse des polymères du réacteur tenue par le réseau
     n_vesicles: int = 0
+    catalysts: list = field(default_factory=list)   # catalyseurs du réseau enfermé (vue rapprochée)
 
 
 SITE_NAMES = {"vent": "source hydrothermale sous-marine", "pool": "mare volcanique",
@@ -380,6 +381,34 @@ class PrebioticWorld:
         self.first_vesicle_time = None
         self.max_length = 0
         self.total_reactor_time = 0
+
+    def summary(self, n_mol=40):
+        """État des réacteurs pour les vues rapprochées de la visionneuse (site, molécules) : sans tirage
+        aléatoire, il ne change rien à la simulation. ``None`` sans réacteur."""
+        if not self.reactors:
+            return None
+        out = []
+        for r in self.reactors:
+            raf = r.best_raf or set()
+            cats = sorted({c for c, _, _ in raf})
+            top = sorted(r.counts.items(), key=lambda kv: (-kv[1], kv[0]))[:n_mol]
+            # les catalyseurs du réseau, rares mais essentiels, en plus des molécules les plus nombreuses
+            listed = {q for q, _ in top}
+            top += [(q, r.counts.get(q, 0)) for q in cats if q not in listed]
+            saline = getattr(r, "saline", r.kind != "pool")
+            cvc = CVC_SALINE if saline else CVC_FRESH
+            out.append({
+                "site": r.kind, "cellule": int(r.cell), "T": float(getattr(r, "T_env", r.T_site)),
+                "amphiphiles": int(r.lipids), "seuil_vesicules": int(cvc),
+                "vesicules": int(min(max((r.lipids - cvc) // LIPIDS_PER_VESICLE, 0), MAX_VESICLES)),
+                "reseau": len(raf), "expression": float(r.best_expression), "catalyseurs": cats[:12],
+                # [séquence, nombre, catalyseur du réseau, capable de catalyser]
+                "molecules": [[q, int(v), q in cats, bool(self.laws.catalytic_sites(q))] for q, v in top],
+                "n_molecules": int(sum(r.counts.values())),
+                "plus_long": max((len(q) for q in r.counts), default=0)})
+        main = max(range(len(out)), key=lambda i: (out[i]["reseau"], out[i]["vesicules"], out[i]["amphiphiles"]))
+        return {"reacteurs": out, "principal": int(main), "premier_reseau": self.first_raf_time,
+                "premieres_vesicules": self.first_vesicle_time}
 
     def candidate_sites(self, *, vents, ocean, land, T, precip, volcano_cells_subaerial, coast):
         out = []
@@ -465,6 +494,7 @@ class PrebioticWorld:
         best = None
         for r in self.reactors:
             env = self.env_for(r, T=T, reductant=reductant, f_o2=f_o2, uv=uv)
+            r.T_env, r.saline = float(env.T), bool(env.saline)          # pour les vues rapprochées
             if env.T < 250.0 or env.T > 420.0:
                 continue
             steps = int(self.n_steps * min(max(dt, 1.0), 10.0) / 5.0) + 1
@@ -488,6 +518,7 @@ class PrebioticWorld:
         if best is not None:
             r, (raf, inside), env, expr, n_ves = best
             ev = AbiogenesisEvent(time=t, cell=r.cell, kind=r.kind, T=env.T, raf_size=len(raf),
-                                  sequences=inside[:12], expression=float(expr), n_vesicles=n_ves)
+                                  sequences=inside[:12], expression=float(expr), n_vesicles=n_ves,
+                                  catalysts=sorted({c for c, _, _ in raf}))
             return ev, notes
         return None, notes

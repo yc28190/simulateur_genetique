@@ -238,6 +238,24 @@ python -m simulateur.appli                    # ouvre http://localhost:8765 (sim
     trois premières sont en orange, turquoise et violet, couleurs distinctes deux à deux même pour les
     daltoniens ; les autres sont en gris discret. La glace reste visible.
   * Une simulation lancée avant cet ajout n'a pas ces données : il faut la relancer pour voir ses espèces.
+* **Les vues rapprochées.** Les boutons sous l'image, ou les touches 1 à 5, passent de la planète à plus
+  petit :
+  * **Site** : le réacteur prébiotique le plus avancé. Pour une source hydrothermale, des cheminées dont les
+    fissures rougeoient selon la température de l'eau. Pour les autres sites, une mare volcanique ou un rivage.
+    Les bulles sont les vésicules réellement formées ; sous le seuil, on ne voit que de fines gouttelettes.
+  * **Molécules** : un pore du réacteur. Les polymères sont dessinés maillon par maillon (A ambre, B cyan) et
+    tirés selon leur abondance. Les catalyseurs du réseau autocatalytique brillent. Les molécules grasses sont
+    des têtards, et les vésicules des anneaux formés de ces têtards.
+  * **Première cellule** : la vésicule qui a enfermé le premier réseau capable de se reproduire, avec ses
+    catalyseurs et ses polymères.
+  * **Cellules** : une goutte d'eau peuplée des espèces dominantes, en proportion de leur biomasse, à
+    l'échelle (barre d'échelle). Celles qui nagent nagent, certaines se divisent, une prédatrice englobe une
+    proie.
+
+  La légende sous l'image donne les chiffres de la simulation : température, molécules, vésicules, réseau,
+  échelle. Le décor et les mouvements sont tirés au hasard ; les quantités, les tailles et les formes viennent
+  de la simulation. Chaque vue n'est proposée que lorsqu'elle existe : la chimie avant la vie, les cellules
+  après.
 
 Une simulation en direct dépend des vitesses choisies pendant qu'on la regarde, puisque le pas en découle.
 Elle n'est donc pas reproductible par sa seule graine, contrairement à une simulation lancée en ligne de

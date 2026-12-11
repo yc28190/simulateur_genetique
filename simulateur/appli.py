@@ -21,11 +21,13 @@ import re
 import threading
 import urllib.parse
 import webbrowser
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .config import PRESETS, SimConfig, make_config
 from .direct import LiveRun
 from .film import Globe
+from . import zooms
 from .portraits import draw as draw_portrait
 from .visionneuse import ColorBook, Visionneuse, format_events, life_lut, life_payload, render_png
 
@@ -75,6 +77,17 @@ class Appli:
             return {"vie": False, "absent": True}
         summ, _ = r.life_at(t)
         return life_payload(summ, self.colors_of(r), t, d_param)
+
+    # ------------------------------------------------------------------ vues rapprochées
+    def zoom_views(self, r, t):
+        """Vues rapprochées disponibles à l'instant ``t`` (site, molécules, première cellule, cellules)."""
+        life, _ = r.life_at(t)
+        return zooms.describe(r.chem_at(t), life, t)
+
+    def zoom_image(self, r, view, t, clock, d_param):
+        life, _ = r.life_at(t)
+        seed = zlib.crc32(str(d_param).encode())
+        return zooms.render(view, r.chem_at(t), life, t, clock, seed=seed)
 
     def portrait(self, r, t, sid, key):
         if key in self.portraits:
@@ -248,6 +261,14 @@ def make_handler(app: Appli):
                 elif u.path == "/api/vie":
                     r = app.get(q.get("d"))
                     self._json(app.life(r, float(q.get("t", 0)), q.get("d")))
+                elif u.path == "/api/zooms":
+                    r = app.get(q.get("d"))
+                    self._json(app.zoom_views(r, float(q.get("t", 0))))
+                elif u.path == "/api/zoom":
+                    r = app.get(q.get("d"))
+                    png = app.zoom_image(r, q.get("vue", "site"), float(q.get("t", 0)), float(q.get("clock", 0)),
+                                         q.get("d"))
+                    self._send(200, png, "image/png")
                 elif u.path == "/api/portrait":
                     r = app.get(q.get("d"))
                     png = app.portrait(r, float(q.get("t", 0)), int(q.get("id", -1)), q.get("h", ""))

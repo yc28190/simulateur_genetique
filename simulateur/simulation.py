@@ -948,6 +948,13 @@ class Simulation:
         sp = self.bio.seed(t, ev.cell, ev.kind, ev.T, ev.sequences, env, expression=ev.expression)
         la = np.degrees(self.grid.LAT.ravel()[ev.cell])
         lo = np.degrees(self.grid.LON.ravel()[ev.cell])
+        # la première cellule, pour la vue rapprochée de la visionneuse : ce qu'elle a enfermé
+        self.first_cell = {"t": float(t), "site": ev.kind, "T": float(ev.T), "reseau": int(ev.raf_size),
+                           "expression": float(ev.expression), "vesicules": int(ev.n_vesicles), "espece": sp.name,
+                           "lat": float(la), "lon": float(lo),
+                           # [séquence, catalyseur de son réseau] : ses catalyseurs, puis ses polymères les plus nombreux
+                           "molecules": [[q, True] for q in getattr(ev, "catalysts", [])[:10]]
+                                        + [[q, False] for q in ev.sequences[:16] if q not in getattr(ev, "catalysts", [])]}
         seqs = ", ".join(ev.sequences[:3])
         again = " de nouveau" if self.flags.get("life_dead") else ""
         self.flags["life_dead"] = False
@@ -1226,8 +1233,12 @@ class Simulation:
         u8 = lambda x: np.clip(np.rint(np.asarray(x, dtype=np.float64) * 255.0), 0, 255).astype(np.uint8)
         bm = bio.biomass_map() if alive else np.zeros(g.shape)
         life, life_map = bio.life_summary() if alive else (None, None)
+        if life is not None and getattr(self, "first_cell", None):
+            life["premiere_cellule"] = self.first_cell
+        chem = self.prebio.summary() if not alive and getattr(self, "prebio", None) is not None else None
         return {
             "life": life, "life_map": life_map if life_map is not None else np.zeros(g.shape, np.uint8),
+            "chem": chem,
             "t": float(t), "sea": float(sea),
             "elevation": np.asarray(elevation, dtype=np.float16),
             "ocean": np.asarray(ocean_mask, dtype=bool).copy(),

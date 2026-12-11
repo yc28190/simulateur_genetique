@@ -200,6 +200,7 @@ def frames_to_arrays(frames) -> dict:
     data["life_map"] = np.stack([np.asarray(f["life_map"], np.uint8) if f.get("life_map") is not None
                                  else np.zeros(shape, np.uint8) for f in frames])
     data["life"] = json.dumps([f.get("life") for f in frames], ensure_ascii=False, default=_json_default)
+    data["chem"] = json.dumps([f.get("chem") for f in frames], ensure_ascii=False, default=_json_default)
     return data
 
 
@@ -233,6 +234,20 @@ class FilmData:
             raw = z["life"]
             self.life = json.loads(str(raw)) if not isinstance(raw, list) else raw
         self.life_map = np.asarray(z["life_map"]) if "life_map" in files else None
+        self.chem = None                       # la chimie prébiotique (vues rapprochées), si enregistrée
+        if "chem" in files:
+            raw = z["chem"]
+            self.chem = json.loads(str(raw)) if not isinstance(raw, list) else raw
+
+    def nearest(self, t_myr):
+        k, _ = self.bracket(t_myr)
+        if k + 1 < len(self.t) and abs(self.t[k + 1] - t_myr) < abs(t_myr - self.t[k]):
+            k += 1
+        return k
+
+    def chem_at(self, t_myr):
+        """État de la chimie prébiotique de l'image la plus proche (ou None)."""
+        return None if self.chem is None else self.chem[self.nearest(t_myr)]
 
     def life_at(self, t_myr):
         """(espèces dominantes, carte de leurs territoires) de l'image la plus proche de ``t_myr`` ;

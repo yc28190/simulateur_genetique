@@ -1066,6 +1066,20 @@ fonction qui change de plus de 0,1, ou un plan du corps qui change.
   C'est un dessin schématique ; seules les proportions et les organes viennent de la simulation. La couleur
   du cytoplasme indique la famille du métabolisme.
 
+**Vues rapprochées** (`zooms.py`). La visionneuse dessine quatre échelles plus petites que le globe :
+* **Site et molécules.** Ils montrent le réacteur prébiotique le plus avancé (`PrebioticWorld.summary`) :
+  température, molécules grasses et seuil des vésicules, nombre de vésicules, réseau autocatalytique et ses
+  catalyseurs, polymères les plus nombreux. Ce résumé ne tire aucun nombre aléatoire et ne change donc rien
+  à la simulation.
+* **Première cellule.** Elle montre ce qu'a enfermé la vésicule qui a donné la vie (`Simulation.first_cell`) :
+  les catalyseurs de son réseau, puis ses polymères les plus nombreux.
+* **Cellules.** Ce sont les espèces dominantes de `life_summary`, à une échelle linéaire. Une cellule typique
+  y fait ~12 pixels, le plus grand organisme 80 au plus.
+
+Le décor (positions, trajectoires, cellules en division) est tiré d'une graine fixe et animé par l'horloge de
+l'écran. Les quantités, les tailles et les formes viennent de la simulation. Ces résumés sont enregistrés à
+chaque image (`film.npz` : `chem`, et `life` pour la première cellule).
+
 ## 17. Fin de la planète
 
 * **Engloutissement.** Il a lieu quand le rayon de la géante rouge dépasse le périhélie. Avant cela, les

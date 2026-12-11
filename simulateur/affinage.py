@@ -197,6 +197,8 @@ def save_zoom(z: Zoom, run_dir) -> str:
     if z.data.life is not None:
         arrays["life"] = json.dumps(z.data.life, ensure_ascii=False)
         arrays["life_map"] = z.data.life_map
+    if z.data.chem is not None:
+        arrays["chem"] = json.dumps(z.data.chem, ensure_ascii=False)
     np.savez_compressed(path, events=json.dumps(z.events, ensure_ascii=False),
                         meta=json.dumps(dict(t0=z.t0, t1=z.t1, frame_myr=z.frame_myr, kind=z.kind)), **arrays)
     z.path = path

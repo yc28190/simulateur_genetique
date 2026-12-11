@@ -180,6 +180,7 @@ def _run_live(cfg_dict, out_dir, ctrl, q, resume):
             old = [{**{k: fd.f[k][i] for k in FIELDS}, "t": float(fd.t[i]), "sea": float(fd.sea[i]),
                     **{k: float(fd.s[k][i]) for k in SCALARS},
                     "life": fd.life[i] if fd.life is not None else None,
+                    "chem": fd.chem[i] if fd.chem is not None else None,
                     "life_map": fd.life_map[i] if fd.life_map is not None else None} for i in range(len(fd.t))]
             send_frames(old)
             send_events(fd.events)
@@ -393,6 +394,13 @@ class LiveRun:
             t0, t1 = self.times[k], self.times[k + 1]
             a = float(np.clip((t - t0) / max(t1 - t0, 1e-12), 0, 1))
             return self.frames[k], self.frames[k + 1], a, (t1 - t0)
+
+    def chem_at(self, t):
+        br = self.bracket(t)
+        if br is None:
+            return None
+        f0, f1, a, _ = br
+        return (f1 if a >= 0.5 else f0).get("chem")
 
     def life_at(self, t):
         """(espèces dominantes, carte de leurs territoires) de l'image la plus proche de ``t``."""

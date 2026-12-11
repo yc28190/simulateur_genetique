@@ -75,6 +75,7 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
 | `affinage.py`, `visionneuse.py` (+ `visionneuse.html`) | recalcul fin d'un passage ; visionneuse interactive dans le navigateur (`python -m simulateur.visionneuse DOSSIER`) |
 | `appli.py` (+ `accueil.html`), `direct.py` | appli web (`python -m simulateur.appli`) : liste, formulaire, simulation en direct au rythme de la lecture |
 | `portraits.py` | portraits en pixel art des espèces, d'après leur corps simulé (la vie visible) |
+| `zooms.py` | vues rapprochées de la visionneuse : site, molécules, première cellule, cellules |
 
 ## 5. Historique
 
@@ -169,6 +170,15 @@ python -m pytest -q tests/test_popgen.py                  # génétique des popu
       S'ALLUME »). Les titres étaient rattachés aux événements par leur seule date, que partagent tous les
       événements d'un même pas. Ils le sont maintenant par date et message. Les événements d'épisode
       (« [épisode 3, an 4, mai] … ») sont titrés sur leur contenu.
+17. **vues rapprochées** (branche `cloud`), sur le modèle des captures de vidéos fournies par l'utilisateur
+    (cheminées, pore, première cellule, cellules).
+    * Chaque image enregistre l'état des réacteurs prébiotiques (`PrebioticWorld.summary`) et, après
+      l'apparition de la vie, la première cellule (`Simulation.first_cell`, avec les catalyseurs de son réseau :
+      `AbiogenesisEvent.catalysts`).
+    * Dans l'appli, quatre vues dessinées par `zooms.py`, avec un sélecteur et les touches 1 à 5.
+    * Tests : `tests/test_zooms.py`.
+    * L'utilisateur a choisi de ne pas compléter le message « Premier ensemble autocatalytique » : un réseau
+      autocatalytique n'est pas encore la vie (il manque la membrane et la division).
 
 Demandes successives de l'utilisateur (résumées) :
 

@@ -118,12 +118,13 @@ def _colony(d, e, col, rng):
         _cell(d, W / 2 + x, H / 2 + y, r, r, col, rng, granules=1)
 
 
-def _multicell(d, e, col, rng):
+def _multicell(d, e, col, rng, cx=None, cy=None, a=26.0):
     L = max(e.get("L", 1.0), 1e-12)
     hb = float(np.clip(e.get("hauteur", L * 0.4) / L, 0.15, 0.9))
-    a = 26.0                                               # demi-longueur du corps
-    b = float(np.clip(a * hb, 6, 22))
-    cx, cy = W / 2 - 4, H / 2 + 2
+    # a : demi-longueur du corps (26 px dans un portrait ; à l'échelle dans une scène)
+    b = float(np.clip(a * hb, min(6, a * 0.25), max(22, a * 0.9)))
+    cx = W / 2 - 4 if cx is None else cx
+    cy = H / 2 + 2 if cy is None else cy
     plant = e.get("organisation") == "algue ou plante"
     body = _shade(col, 1.1) if not plant else _rgb("#4f9a3c")
     organs = e.get("organes") or []

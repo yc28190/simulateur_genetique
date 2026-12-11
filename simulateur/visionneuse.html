@@ -28,6 +28,16 @@
   #titre .t { display: inline-block; font-weight: 800; font-size: 22px; letter-spacing: .08em; color: #fff;
               text-shadow: 2px 2px 0 #000; }
   #titre .s { color: #dfe3f5; font-size: 13px; text-shadow: 1px 1px 0 #000; margin-top: 4px; }
+  #vue-legende { left: 0; right: 0; bottom: 10px; text-align: center; display: none; }
+  #vue-legende .t { display: inline-block; font-weight: 800; font-size: 20px; letter-spacing: .1em; color: #fff;
+                    text-shadow: 2px 2px 0 #000; }
+  #vue-legende .s { color: #dfe3f5; font-size: 12.5px; text-shadow: 1px 1px 0 #000; margin: 3px 40px 0; }
+  #vues { display: flex; gap: 0; margin-top: 8px; }
+  #vues button { border-radius: 0; border-left-width: 0; font-size: 13px; }
+  #vues button:first-child { border-left-width: 1px; border-radius: 4px 0 0 4px; }
+  #vues button:last-child { border-radius: 0 4px 4px 0; }
+  #vues button.actif { background: #2a3566; border-color: var(--bleu); }
+  #vues button:disabled { color: #555b78; cursor: default; }
   #attente { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; background: rgba(11, 13, 26, .9);
              border: 1px solid var(--zoom); color: var(--zoom); display: none; font-size: 13px; }
   .commandes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
@@ -86,6 +96,14 @@
       <div class="ov mono" id="reso"></div>
       <div class="ov" id="titre"><div class="t" id="titre-t"></div><div class="s" id="titre-s"></div></div>
       <div class="ov mono" id="attente">calcul fin en cours…</div>
+      <div class="ov" id="vue-legende"><div class="t mono" id="vue-t"></div><div class="s" id="vue-s"></div></div>
+    </div>
+    <div id="vues" role="group" aria-label="vue">
+      <button data-vue="planete" class="actif" title="La planète vue de l'espace (touche 1)">Planète</button>
+      <button data-vue="site" title="Le site de la chimie prébiotique (touche 2)">Site</button>
+      <button data-vue="molecules" title="Les molécules d'un pore du réacteur (touche 3)">Molécules</button>
+      <button data-vue="cellule" title="La première cellule (touche 4)">Première cellule</button>
+      <button data-vue="cellules" title="Les êtres vivants, à l'échelle (touche 5)">Cellules</button>
     </div>
     <div class="commandes">
       <button class="principal" id="lecture" title="Lecture / pause (espace)">▶</button>
@@ -103,7 +121,7 @@
     <div id="frise"><canvas id="frise-c"></canvas></div>
     <div id="frise-legende"><span>naissance (échelle dilatée)</span><span id="leg-mid"></span><span>vie de la planète</span></div>
     <p class="petit"><kbd>espace</kbd> lecture/pause · <kbd>↑</kbd><kbd>↓</kbd> vitesse ×2/÷2 (avec <kbd>maj</kbd> : ×10)
-      · <kbd>←</kbd><kbd>→</kbd> une seconde de lecture · clic sur la frise ou la chronique : y aller</p>
+      · <kbd>←</kbd><kbd>→</kbd> une seconde de lecture · <kbd>1</kbd> à <kbd>5</kbd> : vues · clic sur la frise ou la chronique : y aller</p>
   </section>
   <aside>
     <div class="boite" id="etat"><h2>Planète à cet instant</h2><dl>
@@ -381,6 +399,41 @@ $("arreter").onclick = async () => {
   await api("/api/direct/arreter", {method: "POST", body: "{}"});
 };
 
+// ---------------------------------------------------------------- vues rapprochées
+let vue = "planete", vuesT = null, vuesEnVol = false, vuesDispo = {};
+function choisirVue(v) {
+  if (v !== "planete" && !vuesDispo[v]) return;
+  vue = v;
+  for (const b of document.querySelectorAll("#vues button")) b.classList.toggle("actif", b.dataset.vue === vue);
+  majLegendeVue();
+}
+function majLegendeVue() {
+  const info = vue === "planete" ? null : vuesDispo[vue];
+  $("vue-legende").style.display = info ? "block" : "none";
+  if (info) { $("vue-t").textContent = info.titre; $("vue-s").textContent = info.texte; }
+}
+for (const b of document.querySelectorAll("#vues button")) b.onclick = () => choisirVue(b.dataset.vue);
+addEventListener("keydown", (e) => {
+  const k = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].indexOf(e.code);
+  if (k >= 0 && e.target.tagName !== "INPUT") choisirVue(["planete", "site", "molecules", "cellule", "cellules"][k]);
+});
+async function majVues() {
+  if (vuesEnVol || (vuesT !== null && Math.abs(t - vuesT) < 1e-12)) return;
+  vuesEnVol = true;
+  try {
+    vuesDispo = await (await api(`/api/zooms?t=${t}`)).json();
+    vuesT = t;
+    for (const b of document.querySelectorAll("#vues button"))
+      if (b.dataset.vue !== "planete") b.disabled = !vuesDispo[b.dataset.vue];
+    if (vue !== "planete" && !vuesDispo[vue]) {          // la vue n'existe plus à cet instant : la plus proche
+      const repli = {molecules: "cellule", cellule: "cellules", site: "planete", cellules: "planete"}[vue];
+      choisirVue(vuesDispo[repli] ? repli : "planete");
+    }
+    majLegendeVue();
+  } catch (e) { /* on réessaiera */ } finally { vuesEnVol = false; }
+}
+setInterval(majVues, 500);
+
 // ---------------------------------------------------------------- êtres vivants
 let vieT = null, vieEnVol = false, vieCle = "";
 async function majVie() {
@@ -478,7 +531,8 @@ async function demanderImage() {
   if (enVol) return;
   enVol = true;
   const tt = t;
-  const url = `/api/image?t=${tt}&spin=${horloge * 2 * Math.PI / 24}&clock=${horloge}&flash=${flashMaintenant()}` +
+  const url = vue !== "planete" ? `/api/zoom?vue=${vue}&t=${tt}&clock=${horloge}` :
+              `/api/image?t=${tt}&spin=${horloge * 2 * Math.PI / 24}&clock=${horloge}&flash=${flashMaintenant()}` +
               ($("territoires").checked ? "&vie=1" : "");
   try {
     const r = await api(url);
@@ -486,6 +540,7 @@ async function demanderImage() {
     const bm = await createImageBitmap(await r.blob());
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(bm, 0, 0, 1280, 720);
+    if (vue !== "planete") { $("date").textContent = fmtDate(tt).toUpperCase(); enVol = false; return; }
     ecartIci = parseFloat(r.headers.get("X-Ecart-Ma"));
     ecartBase = parseFloat(r.headers.get("X-Ecart-Base-Ma"));
     zoomIci = r.headers.get("X-Zoom") === "1";

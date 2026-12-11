@@ -214,6 +214,11 @@ class Visionneuse:
             src, _ = self.chrono.source(t)
             return src.life_at(t)
 
+    def chem_at(self, t):
+        with self.lock:
+            src, _ = self.chrono.source(t)
+            return src.chem_at(t)
+
     def has_life_data(self):
         return self.chrono.base.life is not None
 
