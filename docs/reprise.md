@@ -10,7 +10,10 @@ Documents à lire ensuite, dans l'ordre :
 1. `README.md` : ce que fait le simulateur et comment le lancer ;
 2. `docs/modeles_physiques.md` : chaque modèle, ses équations et ses limites (sections 13 à 16 et 18 pour la
    vie et l'évolution) ;
-3. `outils/README.md` : les outils d'expérience (essais multi-planètes, lignées, coût, organes).
+3. `outils/README.md` : les outils d'expérience (essais multi-planètes, lignées, coût, organes) ;
+4. `docs/contexte_branche_cloud.md` : les échanges menés sur la branche `cloud` (10 et 11 décembre 2026) :
+   demandes de l'utilisateur, décisions, rendu, appli web en direct, corrections de modèle, et comment
+   récupérer ce travail sur une autre branche.
 
 ## 1. Le projet
 
